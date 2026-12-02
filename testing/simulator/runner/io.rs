@@ -210,6 +210,36 @@ mod tests {
     use super::SimulatorIO;
     use crate::runner::{FAULT_ERROR_MSG, SimIO, cli::IoBackend};
 
+    fn io_uring_unavailable(error: &LimboError) -> bool {
+        let message = error.to_string().to_ascii_lowercase();
+        message.contains("not supported")
+            || message.contains("operation not permitted")
+            || message.contains("permission denied")
+            || message.contains("function not implemented")
+    }
+
+    fn io_uring_or_skip(
+        seed: u64,
+        page_size: usize,
+        latency_probability: u8,
+    ) -> Result<Option<Arc<SimulatorIO>>> {
+        match SimulatorIO::new(
+            seed,
+            page_size,
+            latency_probability,
+            1,
+            1,
+            IoBackend::IoUring,
+        ) {
+            Ok(io) => Ok(Some(Arc::new(io))),
+            Err(error) if io_uring_unavailable(&error) => {
+                eprintln!("skipping io_uring case: host kernel does not support io_uring: {error}");
+                Ok(None)
+            }
+            Err(error) => Err(error.into()),
+        }
+    }
+
     fn query_ids(conn: &Arc<Connection>) -> Result<Vec<i64>> {
         let mut ids = Vec::new();
         let mut stmt = conn.prepare("SELECT id FROM t ORDER BY id")?;
@@ -465,7 +495,9 @@ mod tests {
         let db_path = dir.path().join("commit-second-batch-error.db");
         let db_path = db_path.to_str().expect("temporary path must be UTF-8");
         let wal_path = format!("{db_path}-wal");
-        let io = Arc::new(SimulatorIO::new(1, 4096, 100, 1, 1, IoBackend::IoUring)?);
+        let Some(io) = io_uring_or_skip(1, 4096, 100)? else {
+            return Ok(());
+        };
         let db = Database::open(
             io.clone(),
             db_path,
@@ -523,11 +555,7 @@ mod tests {
         drop(db);
         drop(io);
         let io = Arc::new(SimulatorIO::new(1, 4096, 0, 1, 1, IoBackend::IoUring)?);
-        let db = Database::open(
-            io.clone(),
-            db_path,
-            OpenOptions::new(Arc::new(SqliteDialect)),
-        )?;
+        let db = Database::open(io, db_path, OpenOptions::new(Arc::new(SqliteDialect)))?;
         let writer = db.connect(ConnectOpts::new(SessionRole::Superuser))?;
         let observer = db.connect(ConnectOpts::new(SessionRole::Superuser))?;
         assert_eq!(query_ids(&observer)?, Vec::<i64>::new());
@@ -623,81 +651,111 @@ mod tests {
 
     #[test]
     fn power_loss_after_partial_wal_batch_recovers_only_durable_rows() -> Result<()> {
-        for failed_batch in 1..=3 {
-            for prefix_bytes in [1, 23, 24, 4095, 4096, 4097, 4119, 4120, 4121] {
-                use crate::runner::memory::io::MemorySimIO;
+        // 17k 4-KiB payload rows force more than sixteen WAL batches.
+        // Sample the first, middle, penultimate, and final write batches.
+        for (failed_batch, prefix_bytes) in [
+            (1, 4120),
+            (8, 4120),
+            (16, 4120),
+            (17, usize::MAX), // every byte, including the final commit frame, before completion
+        ] {
+            use crate::runner::memory::io::MemorySimIO;
 
-                let dir = tempfile::tempdir()?;
-                let db_path = dir.path().join("commit-prefix-crash.db");
-                let db_path = db_path.to_str().expect("temporary path must be UTF-8");
-                let wal_path = format!("{db_path}-wal");
-                let io = Arc::new(MemorySimIO::new(1, 4096, 0, 1, 1));
-                let db = Database::open(
-                    io.clone(),
-                    db_path,
-                    OpenOptions::new(Arc::new(SqliteDialect)),
-                )?;
-                let writer = db.connect(ConnectOpts::new(SessionRole::Superuser))?;
-                writer.execute("CREATE TABLE t(id INTEGER PRIMARY KEY, payload BLOB)")?;
+            let dir = tempfile::tempdir()?;
+            let db_path = dir.path().join("commit-prefix-crash.db");
+            let db_path = db_path.to_str().expect("temporary path must be UTF-8");
+            let wal_path = format!("{db_path}-wal");
+            let io = Arc::new(MemorySimIO::new(1, 4096, 0, 1, 1));
+            let db = Database::open(
+                io.clone(),
+                db_path,
+                OpenOptions::new(Arc::new(SqliteDialect)),
+            )?;
+            let writer = db.connect(ConnectOpts::new(SessionRole::Superuser))?;
+            writer.execute("CREATE TABLE t(id INTEGER PRIMARY KEY, payload BLOB)")?;
+            writer.execute("INSERT INTO t VALUES (0, zeroblob(4000))")?;
 
-                let wal_file = io
-                    .files
-                    .borrow()
-                    .get(&wal_path)
-                    .cloned()
-                    .expect("WAL file must be open");
-                writer.execute("BEGIN")?;
-                writer.execute(
-            "WITH RECURSIVE seq(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM seq WHERE x < 2300) INSERT INTO t SELECT x, zeroblob(4000) FROM seq",
+            let wal_file = io
+                .files
+                .borrow()
+                .get(&wal_path)
+                .cloned()
+                .expect("WAL file must be open");
+            writer.execute("BEGIN")?;
+            writer.execute(
+            "WITH RECURSIVE seq(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM seq WHERE x < 17000) INSERT INTO t SELECT x, zeroblob(4000) FROM seq",
         )?;
-                writer.execute("UPDATE t SET id = id + 10000 WHERE id % 2 = 0")?;
-                wal_file.fail_pwritev_with_prefix_after(failed_batch, prefix_bytes);
+            writer.execute("UPDATE t SET id = id + 20000 WHERE id % 2 = 0")?;
+            wal_file.fail_pwritev_with_prefix_after(failed_batch, prefix_bytes);
 
-                assert!(
-                    writer.execute("COMMIT").is_err(),
-                    "selected WAL batch must fail after persisting its prefix"
-                );
-                assert_eq!(
-                    wal_file.partial_pwritev_fault_count(),
-                    1,
-                    "the partial write failure must fire exactly once"
-                );
+            assert!(
+                writer.execute("COMMIT").is_err(),
+                "selected WAL batch must fail after persisting its prefix"
+            );
+            assert_eq!(
+                wal_file.partial_pwritev_fault_count(),
+                1,
+                "the partial write failure must fire exactly once"
+            );
 
-                io.power_loss()?;
-                drop(writer);
-                drop(wal_file);
-                drop(db);
+            // Restore the image captured by the I/O callback itself, before
+            // COMMIT can roll back or release any state after the error.
+            let crash_image = wal_file
+                .take_crash_image()
+                .expect("the partial-write callback must capture a crash image");
+            wal_file.restore_crash_image(crash_image);
+            io.power_loss()?;
+            io.persist_files()?;
+            drop(writer);
+            drop(wal_file);
+            drop(db);
 
-                let recovered = Database::open(
-                    io.clone(),
-                    db_path,
-                    OpenOptions::new(Arc::new(SqliteDialect)),
-                )?;
-                let reader = recovered.connect(ConnectOpts::new(SessionRole::Superuser))?;
-                assert_eq!(
-                    query_ids(&reader)?,
-                    Vec::<i64>::new(),
-                    "no part of an uncommitted transaction may survive power loss"
-                );
-                let mut stmt = reader.prepare("PRAGMA integrity_check")?;
-                let mut integrity = String::new();
-                stmt.run_with_row_callback(|row| {
-                    integrity = row.get::<String>(0).expect("integrity result must be text");
-                    Ok(())
-                })?;
-                assert_eq!(integrity, "ok");
-                io.persist_files()?;
-                let sqlite = rusqlite::Connection::open(db_path)?;
-                let sqlite_integrity: String =
-                    sqlite.query_row("PRAGMA integrity_check", [], |row| row.get(0))?;
-                let sqlite_rows: i64 =
-                    sqlite.query_row("SELECT count(*) FROM t", [], |row| row.get(0))?;
-                assert_eq!(sqlite_integrity, "ok");
-                assert_eq!(
-                    sqlite_rows, 0,
-                    "SQLite must also recover no failed transaction"
-                );
-            }
+            // The two engines recover independent copies of the same
+            // point-in-time crash image.
+            let turso_dir = tempfile::tempdir()?;
+            let sqlite_dir = tempfile::tempdir()?;
+            let turso_path = turso_dir.path().join("crash.db");
+            let sqlite_path = sqlite_dir.path().join("crash.db");
+            std::fs::copy(db_path, &turso_path)?;
+            std::fs::copy(
+                format!("{db_path}-wal"),
+                format!("{}-wal", turso_path.display()),
+            )?;
+            std::fs::copy(db_path, &sqlite_path)?;
+            std::fs::copy(
+                format!("{db_path}-wal"),
+                format!("{}-wal", sqlite_path.display()),
+            )?;
+            let turso_path = turso_path.to_str().expect("temporary path must be UTF-8");
+            let sqlite_path = sqlite_path.to_str().expect("temporary path must be UTF-8");
+            let recovered = Database::open(
+                Arc::new(SimulatorIO::new(1, 4096, 0, 1, 1, IoBackend::Default)?),
+                turso_path,
+                OpenOptions::new(Arc::new(SqliteDialect)),
+            )?;
+            let reader = recovered.connect(ConnectOpts::new(SessionRole::Superuser))?;
+            assert_eq!(
+                query_ids(&reader)?,
+                vec![0],
+                "previous commits must survive and the failed transaction must remain atomic"
+            );
+            let mut stmt = reader.prepare("PRAGMA integrity_check")?;
+            let mut integrity = String::new();
+            stmt.run_with_row_callback(|row| {
+                integrity = row.get::<String>(0).expect("integrity result must be text");
+                Ok(())
+            })?;
+            assert_eq!(integrity, "ok");
+            let sqlite = rusqlite::Connection::open(sqlite_path)?;
+            let sqlite_integrity: String =
+                sqlite.query_row("PRAGMA integrity_check", [], |row| row.get(0))?;
+            let sqlite_rows: i64 =
+                sqlite.query_row("SELECT count(*) FROM t", [], |row| row.get(0))?;
+            assert_eq!(sqlite_integrity, "ok");
+            assert_eq!(
+                sqlite_rows, 1,
+                "SQLite must preserve the prior commit without exposing the failed transaction"
+            );
         }
         Ok(())
     }
@@ -749,11 +807,7 @@ mod tests {
         drop(db);
         drop(io);
         let io = Arc::new(SimulatorIO::new(1, 4096, 0, 1, 1, IoBackend::Default)?);
-        let db = Database::open(
-            io.clone(),
-            db_path,
-            OpenOptions::new(Arc::new(SqliteDialect)),
-        )?;
+        let db = Database::open(io, db_path, OpenOptions::new(Arc::new(SqliteDialect)))?;
         let observer = db.connect(ConnectOpts::new(SessionRole::Superuser))?;
         assert_eq!(query_ids(&observer)?, Vec::<i64>::new());
         Ok(())

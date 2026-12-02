@@ -6,6 +6,7 @@ use std::{
     },
 };
 
+use parking_lot::Mutex;
 use rand::{Rng as _, SeedableRng};
 use rand_chacha::ChaCha8Rng;
 use tracing::{Level, instrument};
@@ -57,6 +58,7 @@ pub struct MemorySimFile {
     io_tracker: RefCell<IOTracker>,
     partial_pwritev_completion_on_call: Cell<Option<(usize, usize)>>,
     partial_pwritev_faults: Cell<usize>,
+    crash_image: Arc<Mutex<Option<FileState>>>,
     pub rng: RefCell<ChaCha8Rng>,
     pub latency_probability: u8,
     clock: Arc<SimulatorClock>,
@@ -84,6 +86,7 @@ impl MemorySimFile {
             io_tracker: RefCell::new(IOTracker::default()),
             partial_pwritev_completion_on_call: Cell::new(None),
             partial_pwritev_faults: Cell::new(0),
+            crash_image: Arc::new(Mutex::new(None)),
             rng: RefCell::new(ChaCha8Rng::seed_from_u64(seed)),
             latency_probability,
             clock,
@@ -106,6 +109,14 @@ impl MemorySimFile {
         self.partial_pwritev_faults.get()
     }
 
+    pub(crate) fn take_crash_image(&self) -> Option<FileState> {
+        self.crash_image.lock().take()
+    }
+
+    pub(crate) fn restore_crash_image(&self, image: FileState) {
+        self.state.borrow_mut().clone_from(&image);
+    }
+
     pub(super) fn reopen(&self) -> Self {
         Self {
             callbacks: self.callbacks.clone(),
@@ -116,6 +127,7 @@ impl MemorySimFile {
             io_tracker: RefCell::new(self.io_tracker.borrow().clone()),
             partial_pwritev_completion_on_call: Cell::new(None),
             partial_pwritev_faults: Cell::new(self.partial_pwritev_faults.get()),
+            crash_image: self.crash_image.clone(),
             rng: RefCell::new(self.rng.borrow().clone()),
             latency_probability: self.latency_probability,
             clock: self.clock.clone(),
@@ -198,11 +210,14 @@ impl MemorySimFile {
             }
         }
 
+        let crash_image =
+            matches!(op, OperationType::PartialWriteV { .. }).then(|| self.crash_image.clone());
         self.callbacks.lock().push(Operation {
             time: self.generate_latency(),
             op,
             fault,
             file: self.state.clone(),
+            crash_image,
         });
     }
 }
@@ -266,6 +281,11 @@ impl File for MemorySimFile {
         };
         if let Some((target, prefix_bytes)) = self.partial_pwritev_completion_on_call.get() {
             if call == target {
+                let prefix_bytes = if prefix_bytes == usize::MAX {
+                    buffers.iter().map(|buffer| buffer.len()).sum()
+                } else {
+                    prefix_bytes
+                };
                 self.partial_pwritev_completion_on_call.set(None);
                 self.partial_pwritev_faults
                     .set(self.partial_pwritev_faults.get() + 1);

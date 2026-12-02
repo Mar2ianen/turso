@@ -24,7 +24,7 @@ pub type Fd = String;
 
 const FILE_BLOCK_SIZE: usize = 4096;
 
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub(super) struct FileContents {
     blocks: Vec<Arc<[u8; FILE_BLOCK_SIZE]>>,
     pub(super) len: usize,
@@ -37,8 +37,8 @@ pub(super) struct SyncSnapshot {
     len: usize,
 }
 
-#[derive(Debug, Default)]
-pub(super) struct FileState {
+#[derive(Clone, Debug, Default)]
+pub(crate) struct FileState {
     pub(super) buffer: FileContents,
     durable: FileContents,
     dirty_blocks: BTreeSet<usize>,
@@ -149,6 +149,7 @@ pub(super) struct Operation {
     pub(super) op: OperationType,
     pub(super) fault: bool,
     pub(super) file: Arc<RefCell<FileState>>,
+    pub(super) crash_image: Option<Arc<Mutex<Option<FileState>>>>,
 }
 
 impl Operation {
@@ -211,6 +212,9 @@ impl Operation {
                     written, prefix_bytes,
                     "partial write prefix must fit input buffers"
                 );
+                if let Some(image) = self.crash_image {
+                    *image.lock() = Some(self.file.borrow().clone());
+                }
                 completion.error(CompletionError::ShortWrite);
             }
             OperationType::Sync {
