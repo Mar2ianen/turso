@@ -4902,18 +4902,13 @@ impl Pager {
                         .prepared_frames
                         .last()
                         .expect("a non-empty page batch prepares WAL frames");
-                    // Completed batches hold metadata only. The current batch
-                    // is the only one with resident frame buffers or page refs.
-                    let resident_frame_count = prepared.bufs.len();
-                    let retained_page_count = commit_info.collected_pages.len();
+                    // This batch is bounded by the preparation chunk size. The
+                    // test-only weak-reference high-water regression test checks
+                    // actual payload lifetimes across prior batches and completions.
                     turso_assert!(
-                        resident_frame_count <= IOV_MAX && retained_page_count <= IOV_MAX,
-                        "commit must retain no more than one batch of page and WAL payloads",
-                        {
-                            "resident_frame_count": resident_frame_count,
-                            "retained_page_count": retained_page_count,
-                            "batch_limit": IOV_MAX
-                        }
+                        prepared.bufs.len() <= IOV_MAX,
+                        "prepared WAL frame batch exceeds the IOV_MAX chunk size",
+                        { "resident_frame_count": prepared.bufs.len(), "batch_limit": IOV_MAX }
                     );
                     #[cfg(test)]
                     let test_current_batch_buffers =

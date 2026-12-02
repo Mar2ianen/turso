@@ -114,6 +114,12 @@ pub(super) enum OperationType {
         completion: Completion,
         offset: usize,
     },
+    PartialWriteV {
+        buffers: Vec<Arc<turso_core::Buffer>>,
+        completion: Completion,
+        offset: usize,
+        prefix_bytes: usize,
+    },
     Sync {
         completion: Completion,
         snapshot: SyncSnapshot,
@@ -130,6 +136,7 @@ impl OperationType {
             OperationType::Read { completion, .. }
             | OperationType::Write { completion, .. }
             | OperationType::WriteV { completion, .. }
+            | OperationType::PartialWriteV { completion, .. }
             | OperationType::Sync { completion, .. }
             | OperationType::Truncate { completion, .. } => completion,
         }
@@ -178,6 +185,33 @@ impl Operation {
                 });
                 drop(file);
                 completion.complete(written as i32);
+            }
+            OperationType::PartialWriteV {
+                buffers,
+                completion,
+                offset,
+                prefix_bytes,
+            } => {
+                let mut file = self.file.borrow_mut();
+                let mut pos = offset;
+                let mut remaining = prefix_bytes;
+                let mut written = 0;
+                for buffer in buffers {
+                    if remaining == 0 {
+                        break;
+                    }
+                    let bytes = &buffer.as_slice()[..buffer.len().min(remaining)];
+                    let count = file.write(pos, bytes);
+                    written += count;
+                    pos += count;
+                    remaining -= count;
+                }
+                drop(file);
+                assert_eq!(
+                    written, prefix_bytes,
+                    "partial write prefix must fit input buffers"
+                );
+                completion.error(CompletionError::ShortWrite);
             }
             OperationType::Sync {
                 completion,
