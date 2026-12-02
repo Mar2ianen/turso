@@ -148,6 +148,7 @@ impl IO for SimulatorIO {
             nr_pwrite_faults: Cell::new(0),
             nr_sync_faults: Cell::new(0),
             fail_pwritev_completion_on_call: Cell::new(None),
+            partial_pwritev_completion_on_call: Cell::new(None),
             fail_sync_completion_on_call: Cell::new(None),
             nr_pread_calls: Cell::new(0),
             nr_pwrite_calls: Cell::new(0),
@@ -464,7 +465,7 @@ mod tests {
         let db_path = dir.path().join("commit-second-batch-error.db");
         let db_path = db_path.to_str().expect("temporary path must be UTF-8");
         let wal_path = format!("{db_path}-wal");
-        let io = Arc::new(SimulatorIO::new(1, 4096, 0, 1, 1, IoBackend::Default)?);
+        let io = Arc::new(SimulatorIO::new(1, 4096, 100, 1, 1, IoBackend::Default)?);
         let db = Database::open(
             io.clone(),
             db_path,
@@ -491,13 +492,22 @@ mod tests {
             wal_file.nr_pwrite_calls.get() > wal_writes_before_update,
             "updating the rows after the oversized insert must revisit/spill WAL pages"
         );
+        let faults_before = wal_file.nr_pwrite_faults.get();
         wal_file
-            .fail_pwritev_completion_on_call
-            .set(Some(wal_file.nr_pwrite_calls.get() + 2));
+            .partial_pwritev_completion_on_call
+            .set(Some((wal_file.nr_pwrite_calls.get() + 2, 137)));
         let commit_result = writer.execute("COMMIT");
-        wal_file.fail_pwritev_completion_on_call.set(None);
+        wal_file.partial_pwritev_completion_on_call.set(None);
 
-        assert!(commit_result.is_err(), "the second WAL batch must fail");
+        assert!(
+            commit_result.is_err(),
+            "the second WAL batch must fail after a persisted byte prefix"
+        );
+        assert_eq!(
+            wal_file.nr_pwrite_faults.get(),
+            faults_before + 1,
+            "the failpoint must fire exactly once on the scheduled second batch"
+        );
         assert!(
             writer.get_auto_commit(),
             "failed COMMIT must roll back the transaction"
@@ -505,8 +515,8 @@ mod tests {
         assert_eq!(query_ids(&writer)?, Vec::<i64>::new());
         assert_eq!(query_ids(&observer)?, Vec::<i64>::new());
 
-        // Drop the database immediately after a completed early batch and a
-        // failed later batch. Reopen from the bytes that reached the files.
+        // Close and reopen after a byte-prefix write failed in the second batch.
+        // This verifies recovery from the bytes visible through the file backend.
         drop(writer);
         drop(observer);
         drop(wal_file);
@@ -530,13 +540,31 @@ mod tests {
         )?;
         writer.execute("UPDATE t SET id = id + 10000 WHERE id % 2 = 0")?;
         writer.execute("COMMIT")?;
+        writer.execute("PRAGMA wal_checkpoint(PASSIVE)")?;
         assert_eq!(query_ids(&observer)?, Vec::<i64>::new());
         observer.execute("ROLLBACK")?;
 
         let final_ids = query_ids(&observer)?;
-        assert_eq!(final_ids.len(), 2300);
-        assert_eq!(final_ids.first(), Some(&1));
-        assert_eq!(final_ids.last(), Some(&12300));
+        let mut expected_ids = (1..=2300)
+            .map(|id| if id % 2 == 0 { id + 10000 } else { id })
+            .collect::<Vec<i64>>();
+        expected_ids.sort_unstable();
+        assert_eq!(
+            final_ids, expected_ids,
+            "retry must preserve the exact row set"
+        );
+        let mut payload_stmt = observer.prepare(
+            "SELECT count(*) FROM t WHERE length(payload) = 4000 AND payload = zeroblob(4000)",
+        )?;
+        let mut exact_payload_count = 0;
+        payload_stmt.run_with_row_callback(|row| {
+            exact_payload_count = row.get::<i64>(0).expect("payload count must be an integer");
+            Ok(())
+        })?;
+        assert_eq!(
+            exact_payload_count, 2300,
+            "retry must preserve every payload byte"
+        );
         let mut stmt = observer.prepare("SELECT count(*) FROM t")?;
         let mut count = 0;
         stmt.run_with_row_callback(|row| {
@@ -709,6 +737,7 @@ mod tests {
             .find(|file| file.path == wal_path)
             .cloned()
             .expect("WAL file must be open");
+        let sync_faults_before = wal_file.nr_sync_faults.get();
         wal_file
             .fail_sync_completion_on_call
             .set(Some(wal_file.nr_sync_calls.get() + 1));
@@ -721,6 +750,11 @@ mod tests {
         assert!(
             commit_result.is_err(),
             "injected WAL fsync failure must fail COMMIT"
+        );
+        assert_eq!(
+            wal_file.nr_sync_faults.get(),
+            sync_faults_before + 1,
+            "the fsync failpoint must fire exactly once"
         );
         assert_eq!(query_ids(&writer)?, Vec::<i64>::new());
         assert_eq!(query_ids(&observer)?, Vec::<i64>::new());

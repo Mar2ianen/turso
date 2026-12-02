@@ -21,6 +21,8 @@ use crate::sync::atomic::{
     AtomicBool, AtomicIsize, AtomicU16, AtomicU32, AtomicU64, AtomicU8, AtomicUsize, Ordering,
 };
 use crate::sync::Arc;
+#[cfg(test)]
+use crate::sync::Weak;
 use crate::sync::{Mutex, RwLock};
 use crate::types::IOResultOr;
 use crate::types::{IOCompletions, WalState};
@@ -1350,6 +1352,14 @@ struct CommitInfo {
     page_sources: Vec<PageSource>,
     page_source_cursor: usize,
     prepared_frames: Vec<PreparedFrames>,
+    #[cfg(test)]
+    test_previous_batch_buffers: Vec<Weak<Buffer>>,
+    #[cfg(test)]
+    test_retained_buffer_count: usize,
+    #[cfg(test)]
+    test_batch_count: usize,
+    #[cfg(test)]
+    test_batch_max_buffers: usize,
 }
 
 /// Represents a dirty page that will be committed to the log.
@@ -1380,6 +1390,13 @@ impl CommitInfo {
         self.completion_group = None;
         self.collected_pages.reserve(n.min(IOV_MAX));
         self.prepared_frames.reserve(n.div_ceil(IOV_MAX));
+        #[cfg(test)]
+        {
+            self.test_previous_batch_buffers.clear();
+            self.test_retained_buffer_count = 0;
+            self.test_batch_count = 0;
+            self.test_batch_max_buffers = 0;
+        }
     }
 }
 
@@ -2048,6 +2065,14 @@ impl Pager {
                 prepared_frames: Vec::new(),
                 page_sources: Vec::new(),
                 page_source_cursor: 0,
+                #[cfg(test)]
+                test_previous_batch_buffers: Vec::new(),
+                #[cfg(test)]
+                test_retained_buffer_count: 0,
+                #[cfg(test)]
+                test_batch_count: 0,
+                #[cfg(test)]
+                test_batch_max_buffers: 0,
             }),
             syncing: Arc::new(AtomicBool::new(false)),
             checkpoint_state: RwLock::new(CheckpointState::default()),
@@ -4852,6 +4877,19 @@ impl Pager {
                             { "page_id": page.get().id() }
                         );
                     }
+                    #[cfg(test)]
+                    {
+                        // Check the completed batch only after its wait arm has
+                        // returned, so the local Completion clone and backend
+                        // completion lifetimes are included in this observation.
+                        let still_live = commit_info
+                            .test_previous_batch_buffers
+                            .iter()
+                            .filter(|buffer| buffer.upgrade().is_some())
+                            .count();
+                        commit_info.test_retained_buffer_count += still_live;
+                        commit_info.test_previous_batch_buffers.clear();
+                    }
                     let is_last = commit_info.page_source_cursor == commit_info.page_sources.len();
                     self.prepare_collected_frames(
                         &mut commit_info,
@@ -4877,11 +4915,22 @@ impl Pager {
                             "batch_limit": IOV_MAX
                         }
                     );
+                    #[cfg(test)]
+                    let test_current_batch_buffers =
+                        prepared.bufs.iter().map(Arc::downgrade).collect::<Vec<_>>();
                     let wal_file = wal.wal_file()?;
                     let mut batch = WriteBatch::new(wal_file);
                     batch.writev(prepared.offset, &prepared.bufs);
                     let mut group = CompletionGroup::new(|_| {});
                     batch.submit(Some(&mut group))?;
+                    #[cfg(test)]
+                    {
+                        let current_count = test_current_batch_buffers.len();
+                        commit_info.test_batch_count += 1;
+                        commit_info.test_batch_max_buffers =
+                            commit_info.test_batch_max_buffers.max(current_count);
+                        commit_info.test_previous_batch_buffers = test_current_batch_buffers;
+                    }
                     commit_info.group = Some(group);
                     commit_info.completion_group = None;
                     commit_info.state = if is_last {
@@ -6880,28 +6929,51 @@ mod tests {
 
     #[test]
     fn large_commit_releases_each_bounded_batch_before_collecting_the_next() {
-        let pager = pager_with_cache_capacity(2, IOV_MAX as u32 + 32);
-        assert!(pager.dirty_pages.read().len() as usize > IOV_MAX);
-        // Page 1 is pinned by this reference and must be finalized through its
-        // cache entry after the WAL batch payload has been released.
-        let resident_page = pager.cache_get(1).unwrap().unwrap();
-        assert!(resident_page.is_dirty());
+        for database_pages in [
+            IOV_MAX.saturating_sub(1).max(1),
+            IOV_MAX,
+            IOV_MAX + 1,
+            IOV_MAX * 2 + 1,
+        ] {
+            let pager = pager_with_cache_capacity(2, database_pages as u32);
+            assert_eq!(pager.dirty_pages.read().len(), database_pages as u64);
+            // Page 1 is pinned by this reference and must be finalized through its
+            // cache entry after the WAL batch payload has been released.
+            let resident_page = pager.cache_get(1).unwrap().unwrap();
+            assert!(resident_page.is_dirty());
 
-        pager
-            .io
-            .block(|| {
-                pager.commit_wal(
-                    crate::storage::wal::WalAutoActions::empty(),
-                    0,
-                    crate::SyncMode::Full,
-                    true,
-                )
-            })
-            .unwrap();
+            pager
+                .io
+                .block(|| {
+                    pager.commit_wal(
+                        crate::storage::wal::WalAutoActions::empty(),
+                        0,
+                        crate::SyncMode::Full,
+                        true,
+                    )
+                })
+                .unwrap();
 
-        assert!(pager.dirty_pages.read().is_empty());
-        assert!(!resident_page.is_dirty());
-        assert!(resident_page.has_wal_tag());
+            assert!(pager.dirty_pages.read().is_empty());
+            let commit_info = pager.commit_info.read();
+            let expected_batches = database_pages.div_ceil(IOV_MAX);
+            assert_eq!(commit_info.test_batch_count, expected_batches);
+            assert!(commit_info.test_batch_max_buffers <= IOV_MAX);
+            assert_eq!(
+                commit_info.test_retained_buffer_count, 0,
+                "completed batch retained payloads at boundary {database_pages}"
+            );
+            assert!(
+                commit_info
+                    .test_previous_batch_buffers
+                    .iter()
+                    .all(|buffer| buffer.upgrade().is_none()),
+                "the final batch payload must be released after its completion"
+            );
+            drop(commit_info);
+            assert!(!resident_page.is_dirty());
+            assert!(resident_page.has_wal_tag());
+        }
     }
 
     #[test]
