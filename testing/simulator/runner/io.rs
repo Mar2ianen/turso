@@ -201,8 +201,8 @@ mod tests {
     use anyhow::Result;
     use turso_core::io::FileSyncType;
     use turso_core::{
-        Completion, ConnectOpts, Connection, Database, IO, LimboError, OpenFlags, OpenOptions,
-        PageCodec, PageCodecContext, PageCodecId,
+        Completion, ConnectOpts, Connection, Database, DatabaseOpts, EncryptionKey, EncryptionOpts,
+        IO, LimboError, OpenFlags, OpenOptions, PageCodec, PageCodecContext, PageCodecId,
     };
     use turso_sqlite::SqliteDialect;
 
@@ -322,6 +322,68 @@ mod tests {
             db.connect(ConnectOpts::new(SessionRole::Superuser).with_page_codec(codec_trait))?;
         assert_eq!(query_ids(&reopened)?.len(), 2300);
         assert!(codec.decodes.load(Ordering::Relaxed) > 0);
+        Ok(())
+    }
+
+    #[test]
+    fn encrypted_multi_batch_commit_survives_reopen() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let db_path = dir.path().join("commit-encrypted.db");
+        let db_path = db_path.to_str().expect("temporary path must be UTF-8");
+        let wal_path = format!("{db_path}-wal");
+        let io = Arc::new(SimulatorIO::new(1, 4096, 0, 1, 1, IoBackend::Default)?);
+        let encryption = EncryptionOpts {
+            cipher: "aegis256".into(),
+            hexkey: "01".repeat(32),
+        };
+        let key = EncryptionKey::new_256([1; 32]);
+        let options = || {
+            OpenOptions::new(Arc::new(SqliteDialect))
+                .db_opts(DatabaseOpts::new().with_encryption(true))
+                .encryption(encryption.clone())
+        };
+        let connect_opts =
+            || ConnectOpts::new(SessionRole::Superuser).with_encryption_key(Some(key.clone()));
+        let db = Database::open(io.clone(), db_path, options())?;
+        let writer = db.connect(connect_opts())?;
+        writer.execute("CREATE TABLE t(id INTEGER PRIMARY KEY, payload BLOB)")?;
+        let wal_file = io
+            .files
+            .borrow()
+            .iter()
+            .find(|file| file.path == wal_path)
+            .cloned()
+            .expect("WAL file must be open");
+        let writes_before = wal_file.nr_pwrite_calls.get();
+
+        writer.execute("BEGIN")?;
+        writer.execute(
+            "WITH RECURSIVE seq(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM seq WHERE x < 2300) INSERT INTO t SELECT x, zeroblob(4000) FROM seq",
+        )?;
+        writer.execute("COMMIT")?;
+
+        assert!(
+            wal_file.nr_pwrite_calls.get() - writes_before >= 3,
+            "the encrypted transaction must span multiple WAL write batches"
+        );
+        assert_eq!(query_ids(&writer)?.len(), 2300);
+        let mut integrity = String::new();
+        writer
+            .prepare("PRAGMA integrity_check")?
+            .run_with_row_callback(|row| {
+                integrity = row.get::<String>(0).expect("integrity result must be text");
+                Ok(())
+            })?;
+        assert_eq!(integrity, "ok");
+        drop(writer);
+        drop(wal_file);
+        drop(db);
+        drop(io);
+
+        let io = Arc::new(SimulatorIO::new(1, 4096, 0, 1, 1, IoBackend::Default)?);
+        let db = Database::open(io, db_path, options())?;
+        let reopened = db.connect(connect_opts())?;
+        assert_eq!(query_ids(&reopened)?.len(), 2300);
         Ok(())
     }
 
