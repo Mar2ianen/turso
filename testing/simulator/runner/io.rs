@@ -545,10 +545,14 @@ mod tests {
         observer.execute("ROLLBACK")?;
 
         let final_ids = query_ids(&observer)?;
-        let mut expected_ids = (1..=2300)
-            .map(|id| if id % 2 == 0 { id + 10000 } else { id })
-            .collect::<Vec<i64>>();
-        expected_ids.sort_unstable();
+        let sqlite_ref = rusqlite::Connection::open_in_memory()?;
+        sqlite_ref.execute_batch(
+            "CREATE TABLE t(id INTEGER PRIMARY KEY, payload BLOB);             WITH RECURSIVE seq(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM seq WHERE x < 2300)             INSERT INTO t SELECT x, zeroblob(4000) FROM seq;             UPDATE t SET id = id + 10000 WHERE id % 2 = 0;",
+        )?;
+        let mut sqlite_ids_stmt = sqlite_ref.prepare("SELECT id FROM t ORDER BY id")?;
+        let expected_ids = sqlite_ids_stmt
+            .query_map([], |row| row.get::<_, i64>(0))?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
         assert_eq!(
             final_ids, expected_ids,
             "retry must preserve the exact row set"
