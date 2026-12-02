@@ -465,7 +465,7 @@ mod tests {
         let db_path = dir.path().join("commit-second-batch-error.db");
         let db_path = db_path.to_str().expect("temporary path must be UTF-8");
         let wal_path = format!("{db_path}-wal");
-        let io = Arc::new(SimulatorIO::new(1, 4096, 100, 1, 1, IoBackend::Default)?);
+        let io = Arc::new(SimulatorIO::new(1, 4096, 100, 1, 1, IoBackend::IoUring)?);
         let db = Database::open(
             io.clone(),
             db_path,
@@ -522,7 +522,7 @@ mod tests {
         drop(wal_file);
         drop(db);
         drop(io);
-        let io = Arc::new(SimulatorIO::new(1, 4096, 0, 1, 1, IoBackend::Default)?);
+        let io = Arc::new(SimulatorIO::new(1, 4096, 0, 1, 1, IoBackend::IoUring)?);
         let db = Database::open(
             io.clone(),
             db_path,
@@ -576,6 +576,129 @@ mod tests {
             Ok(())
         })?;
         assert_eq!(count, 2300, "retry must commit every row exactly once");
+        Ok(())
+    }
+
+    #[test]
+    fn power_loss_cancels_pending_write_and_keeps_its_buffer_alive_until_release() -> Result<()> {
+        use crate::runner::memory::io::MemorySimIO;
+        use std::sync::Weak;
+        use turso_core::{Buffer, Completion};
+
+        let io = MemorySimIO::new(1, 4096, 0, 1, 1);
+        let file = io.open_file("pending-write.wal", OpenFlags::Create, false)?;
+        let buffer = Arc::new(Buffer::new(vec![0x5a; 4096]));
+        let weak_buffer: Weak<Buffer> = Arc::downgrade(&buffer);
+        let completion = Completion::new_write(|_| {});
+        completion.keep_write_buffer_alive(buffer.clone());
+        let _submitted =
+            turso_core::File::pwritev(file.as_ref(), 0, vec![buffer.clone()], completion.clone())?;
+        drop(buffer);
+
+        assert!(weak_buffer.upgrade().is_some());
+        io.power_loss()?;
+        assert!(completion.finished());
+        assert!(
+            completion.failed(),
+            "power loss must cancel the pending write"
+        );
+        assert!(
+            weak_buffer.upgrade().is_some(),
+            "the completion must retain its write buffer until its owner is dropped"
+        );
+
+        drop(completion);
+        assert!(
+            weak_buffer.upgrade().is_some(),
+            "the returned I/O completion must also retain the buffer"
+        );
+        drop(_submitted);
+        drop(file);
+        assert!(
+            weak_buffer.upgrade().is_none(),
+            "the buffer must be released after the cancelled completion is dropped"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn power_loss_after_partial_wal_batch_recovers_only_durable_rows() -> Result<()> {
+        for failed_batch in 1..=3 {
+            for prefix_bytes in [1, 23, 24, 4095, 4096, 4097, 4119, 4120, 4121] {
+                use crate::runner::memory::io::MemorySimIO;
+
+                let dir = tempfile::tempdir()?;
+                let db_path = dir.path().join("commit-prefix-crash.db");
+                let db_path = db_path.to_str().expect("temporary path must be UTF-8");
+                let wal_path = format!("{db_path}-wal");
+                let io = Arc::new(MemorySimIO::new(1, 4096, 0, 1, 1));
+                let db = Database::open(
+                    io.clone(),
+                    db_path,
+                    OpenOptions::new(Arc::new(SqliteDialect)),
+                )?;
+                let writer = db.connect(ConnectOpts::new(SessionRole::Superuser))?;
+                writer.execute("CREATE TABLE t(id INTEGER PRIMARY KEY, payload BLOB)")?;
+
+                let wal_file = io
+                    .files
+                    .borrow()
+                    .get(&wal_path)
+                    .cloned()
+                    .expect("WAL file must be open");
+                writer.execute("BEGIN")?;
+                writer.execute(
+            "WITH RECURSIVE seq(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM seq WHERE x < 2300) INSERT INTO t SELECT x, zeroblob(4000) FROM seq",
+        )?;
+                writer.execute("UPDATE t SET id = id + 10000 WHERE id % 2 = 0")?;
+                wal_file.fail_pwritev_with_prefix_after(failed_batch, prefix_bytes);
+
+                assert!(
+                    writer.execute("COMMIT").is_err(),
+                    "selected WAL batch must fail after persisting its prefix"
+                );
+                assert_eq!(
+                    wal_file.partial_pwritev_fault_count(),
+                    1,
+                    "the partial write failure must fire exactly once"
+                );
+
+                io.power_loss()?;
+                drop(writer);
+                drop(wal_file);
+                drop(db);
+
+                let recovered = Database::open(
+                    io.clone(),
+                    db_path,
+                    OpenOptions::new(Arc::new(SqliteDialect)),
+                )?;
+                let reader = recovered.connect(ConnectOpts::new(SessionRole::Superuser))?;
+                assert_eq!(
+                    query_ids(&reader)?,
+                    Vec::<i64>::new(),
+                    "no part of an uncommitted transaction may survive power loss"
+                );
+                let mut stmt = reader.prepare("PRAGMA integrity_check")?;
+                let mut integrity = String::new();
+                stmt.run_with_row_callback(|row| {
+                    integrity = row.get::<String>(0).expect("integrity result must be text");
+                    Ok(())
+                })?;
+                assert_eq!(integrity, "ok");
+                io.persist_files()?;
+                let sqlite = rusqlite::Connection::open(db_path)?;
+                let sqlite_integrity: String =
+                    sqlite.query_row("PRAGMA integrity_check", [], |row| row.get(0))?;
+                let sqlite_rows: i64 =
+                    sqlite.query_row("SELECT count(*) FROM t", [], |row| row.get(0))?;
+                assert_eq!(sqlite_integrity, "ok");
+                assert_eq!(
+                    sqlite_rows, 0,
+                    "SQLite must also recover no failed transaction"
+                );
+            }
+        }
         Ok(())
     }
 

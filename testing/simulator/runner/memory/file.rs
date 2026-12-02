@@ -55,6 +55,8 @@ pub struct MemorySimFile {
     generation: Arc<AtomicU64>,
     opened_generation: u64,
     io_tracker: RefCell<IOTracker>,
+    partial_pwritev_completion_on_call: Cell<Option<(usize, usize)>>,
+    partial_pwritev_faults: Cell<usize>,
     pub rng: RefCell<ChaCha8Rng>,
     pub latency_probability: u8,
     clock: Arc<SimulatorClock>,
@@ -80,6 +82,8 @@ impl MemorySimFile {
             generation,
             opened_generation,
             io_tracker: RefCell::new(IOTracker::default()),
+            partial_pwritev_completion_on_call: Cell::new(None),
+            partial_pwritev_faults: Cell::new(0),
             rng: RefCell::new(ChaCha8Rng::seed_from_u64(seed)),
             latency_probability,
             clock,
@@ -91,6 +95,17 @@ impl MemorySimFile {
         self.fault.set(fault);
     }
 
+    pub(crate) fn fail_pwritev_with_prefix_after(&self, call_offset: usize, prefix_bytes: usize) {
+        assert!(call_offset > 0 && prefix_bytes > 0);
+        let target = self.io_tracker.borrow().pwritev_calls + call_offset;
+        self.partial_pwritev_completion_on_call
+            .set(Some((target, prefix_bytes)));
+    }
+
+    pub(crate) fn partial_pwritev_fault_count(&self) -> usize {
+        self.partial_pwritev_faults.get()
+    }
+
     pub(super) fn reopen(&self) -> Self {
         Self {
             callbacks: self.callbacks.clone(),
@@ -99,6 +114,8 @@ impl MemorySimFile {
             generation: self.generation.clone(),
             opened_generation: self.generation.load(Ordering::Acquire),
             io_tracker: RefCell::new(self.io_tracker.borrow().clone()),
+            partial_pwritev_completion_on_call: Cell::new(None),
+            partial_pwritev_faults: Cell::new(self.partial_pwritev_faults.get()),
             rng: RefCell::new(self.rng.borrow().clone()),
             latency_probability: self.latency_probability,
             clock: self.clock.clone(),
@@ -173,7 +190,9 @@ impl MemorySimFile {
             match &op {
                 OperationType::Read { .. } => io_tracker.pread_faults += 1,
                 OperationType::Write { .. } => io_tracker.pwrite_faults += 1,
-                OperationType::WriteV { .. } => io_tracker.pwritev_faults += 1,
+                OperationType::WriteV { .. } | OperationType::PartialWriteV { .. } => {
+                    io_tracker.pwritev_faults += 1
+                }
                 OperationType::Sync { .. } => io_tracker.sync_faults += 1,
                 OperationType::Truncate { .. } => io_tracker.truncate_faults += 1,
             }
@@ -240,7 +259,26 @@ impl File for MemorySimFile {
         if buffers.len() == 1 {
             return self.pwrite(pos, buffers[0].clone(), c);
         }
-        self.io_tracker.borrow_mut().pwritev_calls += 1;
+        let call = {
+            let mut tracker = self.io_tracker.borrow_mut();
+            tracker.pwritev_calls += 1;
+            tracker.pwritev_calls
+        };
+        if let Some((target, prefix_bytes)) = self.partial_pwritev_completion_on_call.get() {
+            if call == target {
+                self.partial_pwritev_completion_on_call.set(None);
+                self.partial_pwritev_faults
+                    .set(self.partial_pwritev_faults.get() + 1);
+                let op = OperationType::PartialWriteV {
+                    buffers,
+                    completion: c.clone(),
+                    offset: pos as usize,
+                    prefix_bytes,
+                };
+                self.insert_op(op);
+                return Ok(c);
+            }
+        }
         let op = OperationType::WriteV {
             buffers,
             completion: c.clone(),
