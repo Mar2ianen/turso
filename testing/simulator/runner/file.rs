@@ -36,6 +36,8 @@ pub(crate) struct SimulatorFile {
     /// Absolute `pwritev` call number that should complete with an I/O error.
     /// This is distinct from `fault`, which models a submission failure.
     pub(crate) fail_pwritev_completion_on_call: Cell<Option<usize>>,
+    /// Inject a completed short write after persisting this many prefix bytes.
+    pub(crate) partial_pwritev_completion_on_call: Cell<Option<(usize, usize)>>,
     pub(crate) fail_sync_completion_on_call: Cell<Option<usize>>,
 
     pub(crate) page_size: usize,
@@ -240,6 +242,35 @@ impl File for SimulatorFile {
             self.nr_pwrite_faults.set(self.nr_pwrite_faults.get() + 1);
             c.error(turso_core::CompletionError::ShortWrite);
             return Ok(c);
+        }
+        if let Some((call, prefix_bytes)) = self.partial_pwritev_completion_on_call.get() {
+            if call == self.nr_pwrite_calls.get() {
+                self.partial_pwritev_completion_on_call.set(None);
+                self.nr_pwrite_faults.set(self.nr_pwrite_faults.get() + 1);
+                let mut prefix = Vec::with_capacity(prefix_bytes);
+                for buffer in &buffers {
+                    let remaining = prefix_bytes.saturating_sub(prefix.len());
+                    if remaining == 0 {
+                        break;
+                    }
+                    prefix.extend_from_slice(&buffer.as_slice()[..buffer.len().min(remaining)]);
+                }
+                if prefix.len() != prefix_bytes || prefix.is_empty() {
+                    return Err(turso_core::LimboError::InternalError(format!(
+                        "invalid deterministic pwritev prefix length: requested {prefix_bytes}, available {}",
+                        prefix.len()
+                    )));
+                }
+                let outer = c.clone();
+                let inner_completion = turso_core::Completion::new_write(move |_| {
+                    outer.error(turso_core::CompletionError::ShortWrite);
+                });
+                let partial = Arc::new(turso_core::Buffer::new(prefix));
+                match self.inner.pwritev(pos, vec![partial], inner_completion) {
+                    Ok(_) => return Ok(c),
+                    Err(error) => return Err(error),
+                }
+            }
         }
         if self.fault.get() {
             tracing::debug!("pwritev fault");
