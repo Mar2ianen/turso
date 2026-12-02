@@ -147,6 +147,8 @@ impl IO for SimulatorIO {
             nr_pread_faults: Cell::new(0),
             nr_pwrite_faults: Cell::new(0),
             nr_sync_faults: Cell::new(0),
+            fail_pwritev_completion_on_call: Cell::new(None),
+            fail_sync_completion_on_call: Cell::new(None),
             nr_pread_calls: Cell::new(0),
             nr_pwrite_calls: Cell::new(0),
             nr_sync_calls: Cell::new(0),
@@ -281,6 +283,280 @@ mod tests {
             vec![2],
             "a later transaction must not publish the failed row"
         );
+        Ok(())
+    }
+
+    #[test]
+    fn failed_second_wal_batch_rolls_back_and_allows_retry() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let db_path = dir.path().join("commit-second-batch-error.db");
+        let db_path = db_path.to_str().expect("temporary path must be UTF-8");
+        let wal_path = format!("{db_path}-wal");
+        let io = Arc::new(SimulatorIO::new(1, 4096, 0, 1, 1, IoBackend::Default)?);
+        let db = Database::open(
+            io.clone(),
+            db_path,
+            OpenOptions::new(Arc::new(SqliteDialect)),
+        )?;
+        let writer = db.connect(ConnectOpts::new(SessionRole::Superuser))?;
+        let observer = db.connect(ConnectOpts::new(SessionRole::Superuser))?;
+        writer.execute("CREATE TABLE t(id INTEGER PRIMARY KEY, payload BLOB)")?;
+
+        let wal_file = io
+            .files
+            .borrow()
+            .iter()
+            .find(|file| file.path == wal_path)
+            .cloned()
+            .expect("WAL file must be open");
+        writer.execute("BEGIN")?;
+        writer.execute(
+            "WITH RECURSIVE seq(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM seq WHERE x < 2300) INSERT INTO t SELECT x, zeroblob(4000) FROM seq",
+        )?;
+        let wal_writes_before_update = wal_file.nr_pwrite_calls.get();
+        writer.execute("UPDATE t SET id = id + 10000 WHERE id % 2 = 0")?;
+        assert!(
+            wal_file.nr_pwrite_calls.get() > wal_writes_before_update,
+            "updating the rows after the oversized insert must revisit/spill WAL pages"
+        );
+        wal_file
+            .fail_pwritev_completion_on_call
+            .set(Some(wal_file.nr_pwrite_calls.get() + 2));
+        let commit_result = writer.execute("COMMIT");
+        wal_file.fail_pwritev_completion_on_call.set(None);
+
+        assert!(commit_result.is_err(), "the second WAL batch must fail");
+        assert!(
+            writer.get_auto_commit(),
+            "failed COMMIT must roll back the transaction"
+        );
+        assert_eq!(query_ids(&writer)?, Vec::<i64>::new());
+        assert_eq!(query_ids(&observer)?, Vec::<i64>::new());
+
+        // Drop the database immediately after a completed early batch and a
+        // failed later batch. Reopen from the bytes that reached the files.
+        drop(writer);
+        drop(observer);
+        drop(wal_file);
+        drop(db);
+        drop(io);
+        let io = Arc::new(SimulatorIO::new(1, 4096, 0, 1, 1, IoBackend::Default)?);
+        let db = Database::open(
+            io.clone(),
+            db_path,
+            OpenOptions::new(Arc::new(SqliteDialect)),
+        )?;
+        let writer = db.connect(ConnectOpts::new(SessionRole::Superuser))?;
+        let observer = db.connect(ConnectOpts::new(SessionRole::Superuser))?;
+        assert_eq!(query_ids(&observer)?, Vec::<i64>::new());
+
+        observer.execute("BEGIN")?;
+        assert_eq!(query_ids(&observer)?, Vec::<i64>::new());
+        writer.execute("BEGIN")?;
+        writer.execute(
+            "WITH RECURSIVE seq(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM seq WHERE x < 2300) INSERT INTO t SELECT x, zeroblob(4000) FROM seq",
+        )?;
+        writer.execute("UPDATE t SET id = id + 10000 WHERE id % 2 = 0")?;
+        writer.execute("COMMIT")?;
+        assert_eq!(query_ids(&observer)?, Vec::<i64>::new());
+        observer.execute("ROLLBACK")?;
+
+        let final_ids = query_ids(&observer)?;
+        assert_eq!(final_ids.len(), 2300);
+        assert_eq!(final_ids.first(), Some(&1));
+        assert_eq!(final_ids.last(), Some(&12300));
+        let mut stmt = observer.prepare("SELECT count(*) FROM t")?;
+        let mut count = 0;
+        stmt.run_with_row_callback(|row| {
+            count = row.get::<i64>(0).expect("count must be an integer");
+            Ok(())
+        })?;
+        assert_eq!(count, 2300, "retry must commit every row exactly once");
+        Ok(())
+    }
+
+    #[test]
+    fn third_wal_batch_failure_leaves_the_first_two_batches_uncommitted() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let db_path = dir.path().join("commit-third-batch-error.db");
+        let db_path = db_path.to_str().expect("temporary path must be UTF-8");
+        let wal_path = format!("{db_path}-wal");
+        let io = Arc::new(SimulatorIO::new(1, 4096, 0, 1, 1, IoBackend::Default)?);
+        let db = Database::open(
+            io.clone(),
+            db_path,
+            OpenOptions::new(Arc::new(SqliteDialect)),
+        )?;
+        let writer = db.connect(ConnectOpts::new(SessionRole::Superuser))?;
+        let observer = db.connect(ConnectOpts::new(SessionRole::Superuser))?;
+        writer.execute("CREATE TABLE t(id INTEGER PRIMARY KEY, payload BLOB)")?;
+        let wal_file = io
+            .files
+            .borrow()
+            .iter()
+            .find(|file| file.path == wal_path)
+            .cloned()
+            .expect("WAL file must be open");
+
+        writer.execute("BEGIN")?;
+        writer.execute(
+            "WITH RECURSIVE seq(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM seq WHERE x < 2300) INSERT INTO t SELECT x, zeroblob(4000) FROM seq",
+        )?;
+        wal_file
+            .fail_pwritev_completion_on_call
+            .set(Some(wal_file.nr_pwrite_calls.get() + 3));
+        let commit_result = writer.execute("COMMIT");
+        wal_file.fail_pwritev_completion_on_call.set(None);
+
+        assert!(commit_result.is_err(), "third WAL batch must fail");
+        assert_eq!(
+            wal_file.nr_pwrite_faults.get(),
+            1,
+            "the failpoint must fire on the scheduled third batch"
+        );
+        assert_eq!(query_ids(&observer)?, Vec::<i64>::new());
+
+        drop(writer);
+        drop(observer);
+        drop(wal_file);
+        drop(db);
+        drop(io);
+        let io = Arc::new(SimulatorIO::new(1, 4096, 0, 1, 1, IoBackend::Default)?);
+        let db = Database::open(
+            io.clone(),
+            db_path,
+            OpenOptions::new(Arc::new(SqliteDialect)),
+        )?;
+        let observer = db.connect(ConnectOpts::new(SessionRole::Superuser))?;
+        assert_eq!(query_ids(&observer)?, Vec::<i64>::new());
+        Ok(())
+    }
+
+    #[test]
+    fn savepoint_rollback_after_multi_batch_spill_commits_only_later_rows() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let db_path = dir.path().join("commit-savepoint-spill.db");
+        let db_path = db_path.to_str().expect("temporary path must be UTF-8");
+        let io = Arc::new(SimulatorIO::new(1, 4096, 0, 1, 1, IoBackend::Default)?);
+        let db = Database::open(io, db_path, OpenOptions::new(Arc::new(SqliteDialect)))?;
+        let writer = db.connect(ConnectOpts::new(SessionRole::Superuser))?;
+        writer.execute("CREATE TABLE t(id INTEGER PRIMARY KEY, payload BLOB)")?;
+        writer.execute("BEGIN")?;
+        writer.execute("SAVEPOINT before_bulk")?;
+        writer.execute(
+            "WITH RECURSIVE seq(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM seq WHERE x < 2300) INSERT INTO t SELECT x, zeroblob(4000) FROM seq",
+        )?;
+        writer.execute("ROLLBACK TO before_bulk")?;
+        writer.execute("RELEASE before_bulk")?;
+        writer.execute("INSERT INTO t VALUES(7, zeroblob(100))")?;
+        writer.execute("COMMIT")?;
+
+        assert_eq!(query_ids(&writer)?, vec![7]);
+        let mut stmt = writer.prepare("PRAGMA integrity_check")?;
+        let mut integrity = String::new();
+        stmt.run_with_row_callback(|row| {
+            integrity = row.get::<String>(0).expect("integrity result must be text");
+            Ok(())
+        })?;
+        assert_eq!(integrity, "ok");
+        Ok(())
+    }
+
+    #[test]
+    fn failed_spilled_page_read_during_commit_rolls_back_and_allows_retry() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let db_path = dir.path().join("commit-spilled-read-error.db");
+        let db_path = db_path.to_str().expect("temporary path must be UTF-8");
+        let wal_path = format!("{db_path}-wal");
+        let io = Arc::new(SimulatorIO::new(1, 4096, 0, 1, 1, IoBackend::Default)?);
+        let db = Database::open(
+            io.clone(),
+            db_path,
+            OpenOptions::new(Arc::new(SqliteDialect)),
+        )?;
+        let writer = db.connect(ConnectOpts::new(SessionRole::Superuser))?;
+        let observer = db.connect(ConnectOpts::new(SessionRole::Superuser))?;
+        writer.execute("CREATE TABLE t(id INTEGER PRIMARY KEY, payload BLOB)")?;
+        let wal_file = io
+            .files
+            .borrow()
+            .iter()
+            .find(|file| file.path == wal_path)
+            .cloned()
+            .expect("WAL file must be open");
+
+        writer.execute("BEGIN")?;
+        writer.execute(
+            "WITH RECURSIVE seq(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM seq WHERE x < 2300) INSERT INTO t SELECT x, zeroblob(4000) FROM seq",
+        )?;
+        let pread_faults_before = wal_file.nr_pread_faults.get();
+        io.inject_fault_selective(&[(&wal_path, true)]);
+        let commit_result = writer.execute("COMMIT");
+        io.inject_fault_selective(&[(&wal_path, false)]);
+
+        assert!(
+            commit_result.is_err(),
+            "spilled-page WAL reread must fail COMMIT"
+        );
+        assert_eq!(
+            wal_file.nr_pread_faults.get(),
+            pread_faults_before + 1,
+            "commit must reach the injected WAL read"
+        );
+        assert_eq!(query_ids(&writer)?, Vec::<i64>::new());
+        assert_eq!(query_ids(&observer)?, Vec::<i64>::new());
+
+        writer.execute("BEGIN")?;
+        writer.execute("INSERT INTO t VALUES(99999, zeroblob(100))")?;
+        writer.execute("COMMIT")?;
+        assert_eq!(query_ids(&observer)?, vec![99999]);
+        Ok(())
+    }
+
+    #[test]
+    fn failed_wal_sync_rolls_back_and_allows_retry() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let db_path = dir.path().join("commit-sync-error.db");
+        let db_path = db_path.to_str().expect("temporary path must be UTF-8");
+        let wal_path = format!("{db_path}-wal");
+        let io = Arc::new(SimulatorIO::new(1, 4096, 0, 1, 1, IoBackend::Default)?);
+        let db = Database::open(
+            io.clone(),
+            db_path,
+            OpenOptions::new(Arc::new(SqliteDialect)),
+        )?;
+        let writer = db.connect(ConnectOpts::new(SessionRole::Superuser))?;
+        let observer = db.connect(ConnectOpts::new(SessionRole::Superuser))?;
+        writer.execute("PRAGMA data_sync_retry=ON")?;
+        writer.execute("CREATE TABLE t(id INTEGER PRIMARY KEY)")?;
+
+        let wal_file = io
+            .files
+            .borrow()
+            .iter()
+            .find(|file| file.path == wal_path)
+            .cloned()
+            .expect("WAL file must be open");
+        wal_file
+            .fail_sync_completion_on_call
+            .set(Some(wal_file.nr_sync_calls.get() + 1));
+
+        writer.execute("BEGIN")?;
+        writer.execute("INSERT INTO t VALUES(1)")?;
+        let commit_result = writer.execute("COMMIT");
+        wal_file.fail_sync_completion_on_call.set(None);
+
+        assert!(
+            commit_result.is_err(),
+            "injected WAL fsync failure must fail COMMIT"
+        );
+        assert_eq!(query_ids(&writer)?, Vec::<i64>::new());
+        assert_eq!(query_ids(&observer)?, Vec::<i64>::new());
+
+        writer.execute("BEGIN")?;
+        writer.execute("INSERT INTO t VALUES(2)")?;
+        writer.execute("COMMIT")?;
+        assert_eq!(query_ids(&observer)?, vec![2]);
         Ok(())
     }
 

@@ -33,6 +33,11 @@ pub(crate) struct SimulatorFile {
     /// Number of `sync` function calls with injected fault.
     pub(crate) nr_sync_faults: Cell<usize>,
 
+    /// Absolute `pwritev` call number that should complete with an I/O error.
+    /// This is distinct from `fault`, which models a submission failure.
+    pub(crate) fail_pwritev_completion_on_call: Cell<Option<usize>>,
+    pub(crate) fail_sync_completion_on_call: Cell<Option<usize>>,
+
     pub(crate) page_size: usize,
 
     pub(crate) rng: RefCell<ChaCha8Rng>,
@@ -190,6 +195,14 @@ impl File for SimulatorFile {
         sync_type: turso_core::io::FileSyncType,
     ) -> Result<turso_core::Completion> {
         self.nr_sync_calls.set(self.nr_sync_calls.get() + 1);
+        if self.fail_sync_completion_on_call.get() == Some(self.nr_sync_calls.get()) {
+            self.nr_sync_faults.set(self.nr_sync_faults.get() + 1);
+            c.error(turso_core::CompletionError::IOError(
+                std::io::ErrorKind::Other,
+                "injected sync completion failure",
+            ));
+            return Ok(c);
+        }
         if self.fault.get() {
             // TODO: Enable this when https://github.com/tursodatabase/turso/issues/2091 is fixed.
             tracing::debug!(
@@ -223,6 +236,11 @@ impl File for SimulatorFile {
         c: turso_core::Completion,
     ) -> Result<turso_core::Completion> {
         self.nr_pwrite_calls.set(self.nr_pwrite_calls.get() + 1);
+        if self.fail_pwritev_completion_on_call.get() == Some(self.nr_pwrite_calls.get()) {
+            self.nr_pwrite_faults.set(self.nr_pwrite_faults.get() + 1);
+            c.error(turso_core::CompletionError::ShortWrite);
+            return Ok(c);
+        }
         if self.fault.get() {
             tracing::debug!("pwritev fault");
             self.nr_pwrite_faults.set(self.nr_pwrite_faults.get() + 1);
