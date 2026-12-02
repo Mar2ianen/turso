@@ -192,13 +192,17 @@ impl IO for SimulatorIO {
 
 #[cfg(all(test, target_os = "linux"))]
 mod tests {
-    use std::sync::Arc;
+    use std::sync::{
+        Arc,
+        atomic::{AtomicUsize, Ordering},
+    };
     use turso_core::SessionRole;
 
     use anyhow::Result;
     use turso_core::io::FileSyncType;
     use turso_core::{
         Completion, ConnectOpts, Connection, Database, IO, LimboError, OpenFlags, OpenOptions,
+        PageCodec, PageCodecContext, PageCodecId,
     };
     use turso_sqlite::SqliteDialect;
 
@@ -213,6 +217,112 @@ mod tests {
             Ok(())
         })?;
         Ok(ids)
+    }
+
+    #[derive(Debug, Default)]
+    struct XorPageCodec {
+        encodes: AtomicUsize,
+        decodes: AtomicUsize,
+    }
+
+    impl PageCodec for XorPageCodec {
+        fn codec_id(&self) -> PageCodecId {
+            PageCodecId::new(*b"t16-xor-codec---")
+        }
+
+        fn required_reserved_bytes(&self) -> u8 {
+            0
+        }
+
+        fn encode_page(
+            &self,
+            _context: PageCodecContext,
+            input: &[u8],
+            output: &mut [u8],
+        ) -> turso_core::Result<()> {
+            self.encodes.fetch_add(1, Ordering::Relaxed);
+            output.copy_from_slice(input);
+            for byte in output.iter_mut().skip(100) {
+                *byte ^= 0xa5;
+            }
+            Ok(())
+        }
+
+        fn decode_page(
+            &self,
+            _context: PageCodecContext,
+            input: &[u8],
+            output: &mut [u8],
+        ) -> turso_core::Result<()> {
+            self.decodes.fetch_add(1, Ordering::Relaxed);
+            output.copy_from_slice(input);
+            for byte in output.iter_mut().skip(100) {
+                *byte ^= 0xa5;
+            }
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn multi_batch_commit_round_trips_page_codec_pages() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let db_path = dir.path().join("commit-page-codec.db");
+        let db_path = db_path.to_str().expect("temporary path must be UTF-8");
+        let wal_path = format!("{db_path}-wal");
+        let io = Arc::new(SimulatorIO::new(1, 4096, 0, 1, 1, IoBackend::Default)?);
+        let codec = Arc::new(XorPageCodec::default());
+        let codec_trait: Arc<dyn PageCodec> = codec.clone();
+        let options = OpenOptions::new(Arc::new(SqliteDialect)).page_codec(codec_trait.clone());
+        let db = Database::open(io.clone(), db_path, options)?;
+        let writer = db.connect(
+            ConnectOpts::new(SessionRole::Superuser).with_page_codec(codec_trait.clone()),
+        )?;
+        writer.execute("CREATE TABLE t(id INTEGER PRIMARY KEY, payload BLOB)")?;
+        let wal_file = io
+            .files
+            .borrow()
+            .iter()
+            .find(|file| file.path == wal_path)
+            .cloned()
+            .expect("WAL file must be open");
+        let writes_before = wal_file.nr_pwrite_calls.get();
+
+        writer.execute("BEGIN")?;
+        writer.execute(
+            "WITH RECURSIVE seq(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM seq WHERE x < 2300) INSERT INTO t SELECT x, zeroblob(4000) FROM seq",
+        )?;
+        writer.execute("COMMIT")?;
+
+        assert!(
+            wal_file.nr_pwrite_calls.get() - writes_before >= 3,
+            "the test transaction must span multiple WAL write batches"
+        );
+        assert!(codec.encodes.load(Ordering::Relaxed) > 0);
+        assert_eq!(query_ids(&writer)?.len(), 2300);
+        let mut integrity = String::new();
+        writer
+            .prepare("PRAGMA integrity_check")?
+            .run_with_row_callback(|row| {
+                integrity = row.get::<String>(0).expect("integrity result must be text");
+                Ok(())
+            })?;
+        assert_eq!(integrity, "ok");
+        drop(writer);
+        drop(wal_file);
+        drop(db);
+        drop(io);
+
+        let io = Arc::new(SimulatorIO::new(1, 4096, 0, 1, 1, IoBackend::Default)?);
+        let db = Database::open(
+            io,
+            db_path,
+            OpenOptions::new(Arc::new(SqliteDialect)).page_codec(codec_trait.clone()),
+        )?;
+        let reopened =
+            db.connect(ConnectOpts::new(SessionRole::Superuser).with_page_codec(codec_trait))?;
+        assert_eq!(query_ids(&reopened)?.len(), 2300);
+        assert!(codec.decodes.load(Ordering::Relaxed) > 0);
+        Ok(())
     }
 
     #[test]
