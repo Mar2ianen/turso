@@ -90,17 +90,30 @@ pub struct CrashSnapshot {
 
 struct UnreliableIoState {
     files: Mutex<HashMap<String, Arc<Mutex<FileShadow>>>>,
-    /// When set, the next fsync of this file (with pending writes) is the
-    /// simulated power-loss point.
-    armed_path: Mutex<Option<String>>,
+    armed_crash: Mutex<Option<ArmedCrash>>,
     snapshot: Mutex<Option<CrashSnapshot>>,
+}
+
+#[derive(Clone, Copy)]
+enum PersistenceMode {
+    AlternatingWrites,
+    AllWrites,
+}
+
+struct ArmedCrash {
+    path: String,
+    persistence_mode: PersistenceMode,
 }
 
 impl UnreliableIoState {
     /// Builds the post-crash disk image: durable bytes everywhere, plus an
     /// alternating subset of the unsynced writes to the crash-target file
     /// (torn writeback), and none of the unsynced writes to any other file.
-    fn build_crash_snapshot(&self, crash_path: &str) -> CrashSnapshot {
+    fn build_crash_snapshot(
+        &self,
+        crash_path: &str,
+        persistence_mode: PersistenceMode,
+    ) -> CrashSnapshot {
         let files = self.files.lock().unwrap();
         let mut images = HashMap::new();
         let mut persisted = 0usize;
@@ -112,7 +125,9 @@ impl UnreliableIoState {
                 let mut write_idx = 0usize;
                 for op in &shadow.unsynced {
                     if matches!(op, UnsyncedOp::Write { .. }) {
-                        if write_idx % 2 == 0 {
+                        if matches!(persistence_mode, PersistenceMode::AllWrites)
+                            || write_idx % 2 == 0
+                        {
                             op.apply(&mut image);
                             persisted += 1;
                         } else {
@@ -137,6 +152,34 @@ pub struct UnreliableIo {
     state: Arc<UnreliableIoState>,
 }
 
+#[test]
+fn arming_torn_write_crash_after_all_write_crash_resets_mode() {
+    let io = UnreliableIo::new();
+    let path = "test.db-wal";
+    let mut shadow = FileShadow::default();
+    for pos in 0..4 {
+        shadow.unsynced.push(UnsyncedOp::Write {
+            pos,
+            data: vec![pos as u8],
+        });
+    }
+    io.state
+        .files
+        .lock()
+        .unwrap()
+        .insert(path.to_string(), Arc::new(Mutex::new(shadow)));
+
+    io.arm_crash_on_sync_with_all_writes(path);
+    io.arm_crash_on_sync(path);
+
+    let armed = io.state.armed_crash.lock().unwrap();
+    let persistence_mode = armed.as_ref().unwrap().persistence_mode;
+    drop(armed);
+    let snapshot = io.state.build_crash_snapshot(path, persistence_mode);
+    assert_eq!(snapshot.writes_persisted, 2);
+    assert_eq!(snapshot.writes_dropped, 2);
+}
+
 impl Default for UnreliableIo {
     fn default() -> Self {
         Self::new()
@@ -149,7 +192,7 @@ impl UnreliableIo {
             inner: Arc::new(turso_core::MemoryIO::new()),
             state: Arc::new(UnreliableIoState {
                 files: Mutex::new(HashMap::new()),
-                armed_path: Mutex::new(None),
+                armed_crash: Mutex::new(None),
                 snapshot: Mutex::new(None),
             }),
         }
@@ -166,7 +209,19 @@ impl UnreliableIo {
     /// Arm the power-loss trigger: the next fsync of `path` that has
     /// pending (unsynced) writes captures the crash snapshot.
     pub fn arm_crash_on_sync(&self, path: &str) {
-        *self.state.armed_path.lock().unwrap() = Some(path.to_string());
+        *self.state.armed_crash.lock().unwrap() = Some(ArmedCrash {
+            path: path.to_string(),
+            persistence_mode: PersistenceMode::AlternatingWrites,
+        });
+    }
+
+    /// Capture every pending write on the armed file. This models the legal
+    /// pre-fsync crash outcome where all submitted WAL writes reached storage.
+    pub fn arm_crash_on_sync_with_all_writes(&self, path: &str) {
+        *self.state.armed_crash.lock().unwrap() = Some(ArmedCrash {
+            path: path.to_string(),
+            persistence_mode: PersistenceMode::AllWrites,
+        });
     }
 
     pub fn take_crash_snapshot(&self) -> Option<CrashSnapshot> {
@@ -352,15 +407,23 @@ impl File for UnreliableFile {
         // Simulated power loss: crash while the armed file's fsync is in
         // flight, i.e. after its writes were submitted but before any of them
         // were made durable.
-        let crash_here = {
-            let armed = self.state.armed_path.lock().unwrap();
-            armed.as_deref() == Some(self.path.as_str())
-                && !self.shadow.lock().unwrap().unsynced.is_empty()
+        let crash_mode = {
+            let armed = self.state.armed_crash.lock().unwrap();
+            armed.as_ref().and_then(|scenario| {
+                (scenario.path == self.path && !self.shadow.lock().unwrap().unsynced.is_empty())
+                    .then_some(scenario.persistence_mode)
+            })
         };
-        if crash_here {
+        if let Some(persistence_mode) = crash_mode {
             let mut snapshot = self.state.snapshot.lock().unwrap();
-            if snapshot.is_none() {
-                *snapshot = Some(self.state.build_crash_snapshot(&self.path));
+            // Header initialization may fsync before the first transaction
+            // frames. In exact-frame mode retain the latest pre-fsync image,
+            // so the test can validate the commit-frame sync point.
+            if snapshot.is_none() || matches!(persistence_mode, PersistenceMode::AllWrites) {
+                *snapshot = Some(
+                    self.state
+                        .build_crash_snapshot(&self.path, persistence_mode),
+                );
             }
         }
         self.shadow.lock().unwrap().promote_all();

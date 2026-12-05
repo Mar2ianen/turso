@@ -4,12 +4,23 @@ use std::{
     sync::Arc,
 };
 
+#[cfg(test)]
+use std::sync::Weak;
+
 use rand::Rng as _;
 use rand_chacha::ChaCha8Rng;
 use tracing::{Level, instrument};
 use turso_core::{File, Result};
 
 use crate::runner::{FAULT_ERROR_MSG, clock::SimulatorClock};
+
+#[cfg(test)]
+pub(crate) struct CapturedPwritev {
+    pub(crate) completion: turso_core::Completion,
+    pub(crate) expected_end: u64,
+    pub(crate) buffers: Vec<Weak<turso_core::Buffer>>,
+}
+
 pub(crate) struct SimulatorFile {
     pub path: String,
     pub(crate) inner: Arc<dyn File>,
@@ -33,6 +44,11 @@ pub(crate) struct SimulatorFile {
     /// Number of `sync` function calls with injected fault.
     pub(crate) nr_sync_faults: Cell<usize>,
 
+    /// Absolute `pwritev` call number that should complete with an I/O error.
+    /// This is distinct from `fault`, which models a submission failure.
+    pub(crate) fail_pwritev_completion_on_call: Cell<Option<usize>>,
+    pub(crate) fail_sync_completion_on_call: Cell<Option<usize>>,
+
     pub(crate) page_size: usize,
 
     pub(crate) rng: RefCell<ChaCha8Rng>,
@@ -40,6 +56,10 @@ pub(crate) struct SimulatorFile {
     pub latency_probability: u8,
 
     pub sync_completion: RefCell<Option<turso_core::Completion>>,
+    #[cfg(test)]
+    pub(crate) capture_next_pwritev: Cell<bool>,
+    #[cfg(test)]
+    pub(crate) captured_pwritev: RefCell<Option<CapturedPwritev>>,
     pub queued_io: RefCell<Vec<DelayedIo>>,
     pub clock: Arc<SimulatorClock>,
 }
@@ -63,6 +83,16 @@ unsafe impl Send for SimulatorFile {}
 unsafe impl Sync for SimulatorFile {}
 
 impl SimulatorFile {
+    #[cfg(test)]
+    pub(crate) fn arm_pwritev_capture(&self) {
+        self.capture_next_pwritev.set(true);
+    }
+
+    #[cfg(test)]
+    pub(crate) fn take_captured_pwritev(&self) -> Option<CapturedPwritev> {
+        self.captured_pwritev.borrow_mut().take()
+    }
+
     pub(crate) fn inject_fault(&self, fault: bool) {
         self.fault.replace(fault);
     }
@@ -190,6 +220,14 @@ impl File for SimulatorFile {
         sync_type: turso_core::io::FileSyncType,
     ) -> Result<turso_core::Completion> {
         self.nr_sync_calls.set(self.nr_sync_calls.get() + 1);
+        if self.fail_sync_completion_on_call.get() == Some(self.nr_sync_calls.get()) {
+            self.nr_sync_faults.set(self.nr_sync_faults.get() + 1);
+            c.error(turso_core::CompletionError::IOError(
+                std::io::ErrorKind::Other,
+                "injected sync completion failure",
+            ));
+            return Ok(c);
+        }
         if self.fault.get() {
             // TODO: Enable this when https://github.com/tursodatabase/turso/issues/2091 is fixed.
             tracing::debug!(
@@ -223,6 +261,25 @@ impl File for SimulatorFile {
         c: turso_core::Completion,
     ) -> Result<turso_core::Completion> {
         self.nr_pwrite_calls.set(self.nr_pwrite_calls.get() + 1);
+        #[cfg(test)]
+        if self.capture_next_pwritev.replace(false) {
+            let expected_end = pos
+                + buffers
+                    .iter()
+                    .map(|buffer| buffer.len() as u64)
+                    .sum::<u64>();
+            let weak_buffers = buffers.iter().map(Arc::downgrade).collect();
+            *self.captured_pwritev.borrow_mut() = Some(CapturedPwritev {
+                completion: c.clone(),
+                expected_end,
+                buffers: weak_buffers,
+            });
+        }
+        if self.fail_pwritev_completion_on_call.get() == Some(self.nr_pwrite_calls.get()) {
+            self.nr_pwrite_faults.set(self.nr_pwrite_faults.get() + 1);
+            c.error(turso_core::CompletionError::ShortWrite);
+            return Ok(c);
+        }
         if self.fault.get() {
             tracing::debug!("pwritev fault");
             self.nr_pwrite_faults.set(self.nr_pwrite_faults.get() + 1);

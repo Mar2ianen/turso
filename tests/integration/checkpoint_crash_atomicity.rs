@@ -31,6 +31,171 @@ use turso_sqlite::SqliteDialect;
 use crate::unreliable_io::UnreliableIo;
 use turso_core::SessionRole;
 
+fn assert_complete_wal_commit_image(wal: &[u8]) {
+    // Keep this frame-count threshold aligned with the implementation's
+    // per-batch page limit; this is not a byte budget.
+    const COMMIT_BATCH_FRAMES: usize = 1024;
+
+    use turso_core::storage::sqlite3_ondisk::{
+        checksum_wal, WalHeader, WAL_FRAME_HEADER_SIZE, WAL_HEADER_SIZE, WAL_MAGIC_BE, WAL_MAGIC_LE,
+    };
+
+    assert!(wal.len() >= WAL_HEADER_SIZE);
+    let header = WalHeader {
+        magic: u32::from_be_bytes(wal[0..4].try_into().unwrap()),
+        file_format: u32::from_be_bytes(wal[4..8].try_into().unwrap()),
+        page_size: u32::from_be_bytes(wal[8..12].try_into().unwrap()),
+        checkpoint_seq: u32::from_be_bytes(wal[12..16].try_into().unwrap()),
+        salt_1: u32::from_be_bytes(wal[16..20].try_into().unwrap()),
+        salt_2: u32::from_be_bytes(wal[20..24].try_into().unwrap()),
+        checksum_1: u32::from_be_bytes(wal[24..28].try_into().unwrap()),
+        checksum_2: u32::from_be_bytes(wal[28..32].try_into().unwrap()),
+    };
+    assert!(matches!(header.magic, WAL_MAGIC_BE | WAL_MAGIC_LE));
+    assert!(matches!(
+        header.page_size,
+        512 | 1024 | 2048 | 4096 | 8192 | 16384 | 32768 | 65536
+    ));
+    let native_endian = cfg!(target_endian = "big") == (header.magic & 1 != 0);
+    let header_sum = checksum_wal(&wal[..24], &header, (0, 0), native_endian);
+    assert_eq!(
+        header_sum,
+        (header.checksum_1, header.checksum_2),
+        "WAL header checksum mismatch"
+    );
+
+    let frame_size = WAL_FRAME_HEADER_SIZE + header.page_size as usize;
+    assert_eq!(
+        (wal.len() - WAL_HEADER_SIZE) % frame_size,
+        0,
+        "truncated WAL frame"
+    );
+    assert!(
+        (wal.len() - WAL_HEADER_SIZE) / frame_size > COMMIT_BATCH_FRAMES,
+        "with cache spilling disabled, the transaction's COMMIT must span multiple frame batches"
+    );
+    let mut rolling = header_sum;
+    let mut saw_commit_marker = false;
+    for (index, frame) in wal[WAL_HEADER_SIZE..].chunks_exact(frame_size).enumerate() {
+        assert_eq!(
+            u32::from_be_bytes(frame[8..12].try_into().unwrap()),
+            header.salt_1
+        );
+        assert_eq!(
+            u32::from_be_bytes(frame[12..16].try_into().unwrap()),
+            header.salt_2
+        );
+        let frame_header_sum = checksum_wal(&frame[..8], &header, rolling, native_endian);
+        rolling = checksum_wal(
+            &frame[WAL_FRAME_HEADER_SIZE..],
+            &header,
+            frame_header_sum,
+            native_endian,
+        );
+        let stored = (
+            u32::from_be_bytes(frame[16..20].try_into().unwrap()),
+            u32::from_be_bytes(frame[20..24].try_into().unwrap()),
+        );
+        assert_eq!(rolling, stored, "WAL frame {} checksum mismatch", index + 1);
+        saw_commit_marker = u32::from_be_bytes(frame[4..8].try_into().unwrap()) != 0;
+    }
+    assert!(saw_commit_marker, "snapshot has no complete commit frame");
+}
+
+#[test]
+fn complete_commit_frame_image_recovers_all_transaction_contents() -> anyhow::Result<()> {
+    let db_path_sim = "complete-commit-frame-image.db";
+    const ROWS: usize = 20_000;
+    let io = Arc::new(UnreliableIo::new());
+    let db = Database::open_file_with_flags(
+        io.clone(),
+        db_path_sim,
+        OpenFlags::default(),
+        DatabaseOpts::new(),
+        None,
+        Arc::new(SqliteDialect),
+    )?;
+    let conn = db.connect(ConnectOpts::new(SessionRole::Superuser))?;
+    conn.execute("PRAGMA synchronous=FULL")?;
+    conn.execute("CREATE TABLE t(id INTEGER PRIMARY KEY, v TEXT NOT NULL)")?;
+    conn.execute("BEGIN")?;
+    for id in 0..ROWS {
+        conn.execute(format!("INSERT INTO t VALUES({id}, 'old-{id}')"))?;
+    }
+    conn.execute("COMMIT")?;
+    conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")?;
+    io.mark_all_durable();
+
+    // Keep every changed page resident until COMMIT. Otherwise earlier spill
+    // frames could make the WAL exceed IOV_MAX without exercising a multi-batch
+    // COMMIT path.
+    conn.execute("PRAGMA cache_size=100000")?;
+    conn.execute("PRAGMA cache_spill=OFF")?;
+    let frames_before_transaction = conn.wal_state()?.max_frame;
+    conn.execute("BEGIN")?;
+    for id in 0..ROWS {
+        let value = format!("new-{id}-{}", "x".repeat(240));
+        conn.execute(format!("UPDATE t SET v='{value}' WHERE id={id}"))?;
+    }
+    assert_eq!(
+        conn.wal_state()?.max_frame,
+        frames_before_transaction,
+        "cache_spill=OFF must leave all transaction frames for COMMIT"
+    );
+    io.arm_crash_on_sync_with_all_writes(&format!("{db_path_sim}-wal"));
+    conn.execute("COMMIT")?;
+    let snapshot = io
+        .take_crash_snapshot()
+        .expect("commit WAL fsync did not capture an image");
+    let wal = snapshot
+        .files
+        .get(&format!("{db_path_sim}-wal"))
+        .expect("WAL missing from crash image");
+    assert_complete_wal_commit_image(wal);
+
+    // Materialize independent copies before either recovery engine can modify
+    // its database/WAL pair.
+    let turso_dir = tempfile::TempDir::new()?;
+    let sqlite_dir = tempfile::TempDir::new()?;
+    let turso_db_path = turso_dir.path().join("recovered.db");
+    let sqlite_db_path = sqlite_dir.path().join("recovered.db");
+    let db_image = snapshot.files.get(db_path_sim).expect("database missing");
+    std::fs::write(&turso_db_path, db_image)?;
+    std::fs::write(turso_dir.path().join("recovered.db-wal"), wal)?;
+    std::fs::write(&sqlite_db_path, db_image)?;
+    std::fs::write(sqlite_dir.path().join("recovered.db-wal"), wal)?;
+    assert_eq!(
+        std::fs::read(&turso_db_path)?,
+        std::fs::read(&sqlite_db_path)?
+    );
+    assert_eq!(
+        std::fs::read(turso_dir.path().join("recovered.db-wal"))?,
+        std::fs::read(sqlite_dir.path().join("recovered.db-wal"))?
+    );
+    let recovered_db = Database::open_file(
+        Arc::new(turso_core::PlatformIO::new()?),
+        turso_db_path.to_str().unwrap(),
+        Arc::new(SqliteDialect),
+    )?;
+    let recovered = recovered_db.connect(ConnectOpts::new(SessionRole::Superuser))?;
+    let rows = query_rows(&recovered, "SELECT id, v FROM t ORDER BY id")?;
+    assert_eq!(rows.len(), ROWS);
+    for (id, row) in rows.iter().enumerate() {
+        assert_eq!(row, &format!("{id}|new-{id}-{}", "x".repeat(240)));
+    }
+
+    let sqlite = rusqlite::Connection::open(&sqlite_db_path)?;
+    let sqlite_rows: Vec<(i64, String)> = sqlite
+        .prepare("SELECT id, v FROM t ORDER BY id")?
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
+        .collect::<Result<_, _>>()?;
+    assert_eq!(sqlite_rows.len(), ROWS);
+    for (id, value) in sqlite_rows {
+        assert_eq!(value, format!("new-{id}-{}", "x".repeat(240)));
+    }
+    Ok(())
+}
+
 fn query_rows(conn: &Arc<turso_core::Connection>, sql: &str) -> anyhow::Result<Vec<String>> {
     let mut stmt = conn.prepare(sql)?;
     let mut rows = Vec::new();

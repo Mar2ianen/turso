@@ -17,7 +17,10 @@ use crate::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Orderin
 use crate::sync::RwLock;
 use bitflags::bitflags;
 use std::fmt::{Debug, Formatter};
-use std::{fmt, sync::Arc};
+use std::{
+    fmt,
+    sync::{Arc, Weak},
+};
 
 use super::buffer_pool::BufferPool;
 use super::pager::{PageRef, Pager};
@@ -463,14 +466,22 @@ pub struct PreparedFrames {
     pub offset: u64,
     /// Serialized frame buffers
     pub bufs: Vec<Arc<Buffer>>,
-    /// Per-frame metadata: (page_ref, frame_id, cumulative_checksum)
-    pub metadata: Vec<(PageRef, u64, (u32, u32))>,
+    /// Metadata required to publish each frame after its write completes.
+    pub metadata: Vec<PreparedFrameMetadata>,
     /// Checksum after all frames in this batch
     pub final_checksum: (u32, u32),
     /// Max frame ID after this batch
     pub final_max_frame: u64,
     /// Epoch at preparation time
     pub epoch: u32,
+}
+
+/// Compact metadata retained after a frame batch has been written.
+pub struct PreparedFrameMetadata {
+    pub page_id: u32,
+    pub page: Weak<super::pager::Page>,
+    pub frame_id: u64,
+    pub checksum: (u32, u32),
 }
 
 /// Metadata published by the coordination backend once a WAL commit becomes visible.
@@ -741,7 +752,7 @@ pub trait Wal: Debug + Send + Sync {
     /// and advance max_frame to make committed frames visible to readers.
     fn commit_prepared_frames(&self, prepared: &[PreparedFrames]);
 
-    /// Mark in-memory pages clean and set WAL tags after durable commit.
+    /// Mark live in-memory pages clean and set their WAL tags after durable commit.
     fn finalize_committed_pages(&self, prepared: &[PreparedFrames]);
 
     /// Return a handle to the underlying File.
@@ -4741,7 +4752,12 @@ impl Wal for WalFile {
                 &page_transform,
             )?;
             bufs.push(frame_buf);
-            metadata.push((page.clone(), next_frame_id, checksum));
+            metadata.push(PreparedFrameMetadata {
+                page_id: page_number,
+                page: Arc::downgrade(page),
+                frame_id: next_frame_id,
+                checksum,
+            });
             rolling_checksum = checksum;
             next_frame_id += 1;
         }
@@ -4766,9 +4782,13 @@ impl Wal for WalFile {
     )]
     fn commit_prepared_frames(&self, batches: &[PreparedFrames]) {
         for batch in batches {
-            for (page, frame_id, checksum) in &batch.metadata {
+            for metadata in &batch.metadata {
                 // Update WAL index mapping page -> frame
-                self.complete_append_frame(page.get().id() as u64, *frame_id, *checksum);
+                self.complete_append_frame(
+                    metadata.page_id as u64,
+                    metadata.frame_id,
+                    metadata.checksum,
+                );
             }
             // Update rolling checksum
             self.set_last_checksum(batch.final_checksum);
@@ -4778,12 +4798,14 @@ impl Wal for WalFile {
         }
     }
 
-    /// Mark pages clean and set WAL tags after durable commit.
-    fn finalize_committed_pages(&self, prepared: &[PreparedFrames]) {
-        for batch in prepared {
-            for (page, frame_id, _) in &batch.metadata {
-                page.clear_dirty();
-                page.set_wal_tag(*frame_id, batch.epoch);
+    /// Mark live in-memory pages clean and set their WAL tags after durable commit.
+    fn finalize_committed_pages(&self, batches: &[PreparedFrames]) {
+        for batch in batches {
+            for metadata in &batch.metadata {
+                if let Some(page) = metadata.page.upgrade() {
+                    page.clear_dirty();
+                    page.set_wal_tag(metadata.frame_id, batch.epoch);
+                }
             }
         }
     }
@@ -6349,9 +6371,9 @@ pub mod test {
         AuthoritySnapshotValidation, ShmWalCoordination,
     };
     use super::{
-        CheckpointLocks, InProcessWalCoordination, ReadGuardKind, RollbackTo, TryBeginReadResult,
-        Wal, WalAutoActions, WalCommitState, WalConnectionState, WalCoordination, WalFile,
-        WalSnapshot, NO_LOCK_HELD,
+        CheckpointLocks, InProcessWalCoordination, PreparedFrameMetadata, PreparedFrames,
+        ReadGuardKind, RollbackTo, TryBeginReadResult, Wal, WalAutoActions, WalCommitState,
+        WalConnectionState, WalCoordination, WalFile, WalSnapshot, NO_LOCK_HELD,
     };
     use crate::dialect::cannot_parse::DialectThatCannotParse;
     use crate::security::roles::SessionRole;
@@ -6367,6 +6389,7 @@ pub mod test {
             buffer_pool::BufferPool,
             database::{DatabaseFile, DatabaseStorage},
             encryption::{CipherMode, EncryptionContext, EncryptionKey},
+            page_cache::{PageCache, PageCacheKey},
             page_transform::{PageCodec, PageCodecContext, PageCodecId},
             pager::{
                 allocate_new_page,
@@ -6769,6 +6792,133 @@ pub mod test {
         page
     }
 
+    fn prepared_frame_for_page(page: &PageRef, frame_id: u64, epoch: u32) -> PreparedFrames {
+        PreparedFrames {
+            offset: 0,
+            bufs: Vec::new(),
+            metadata: vec![PreparedFrameMetadata {
+                page_id: page.get().id() as u32,
+                page: Arc::downgrade(page),
+                frame_id,
+                checksum: (0, 0),
+            }],
+            final_checksum: (0, 0),
+            final_max_frame: frame_id,
+            epoch,
+        }
+    }
+
+    #[test]
+    fn weak_metadata_finalizes_external_page_identity_after_cache_replacement() {
+        let (_, wal) = make_test_wal();
+        let mut cache = PageCache::new(1);
+        let key = PageCacheKey::new(7);
+        let original = page_with_pattern(
+            7,
+            0x70,
+            &BufferPool::begin_init(&shared_wal_test_io(), BufferPool::TEST_ARENA_SIZE),
+        );
+        original.set_dirty();
+        original.set_spilled();
+        let external_owner = original.clone();
+        let prepared = prepared_frame_for_page(&original, 21, 4);
+        cache.insert(key, original).unwrap();
+
+        // The extra owner makes the spilled page ineligible for ordinary eviction.
+        let other = page_with_pattern(
+            8,
+            0x80,
+            &BufferPool::begin_init(&shared_wal_test_io(), BufferPool::TEST_ARENA_SIZE),
+        );
+        assert!(cache.insert(PageCacheKey::new(8), other).is_err());
+
+        // Cache invalidation may remove the entry while an external owner still keeps
+        // the original object alive. A later read can install a different Page for id 7.
+        cache.clear(true).unwrap();
+        let replacement = page_with_pattern(
+            7,
+            0x90,
+            &BufferPool::begin_init(&shared_wal_test_io(), BufferPool::TEST_ARENA_SIZE),
+        );
+        replacement.set_dirty();
+        replacement.set_wal_tag(99, 2);
+        cache.insert(key, replacement.clone()).unwrap();
+
+        wal.finalize_committed_pages(&[prepared]);
+
+        assert!(!external_owner.is_dirty());
+        assert_eq!(external_owner.wal_tag_pair(), (21, 4));
+        assert!(replacement.is_dirty());
+        assert_eq!(replacement.wal_tag_pair(), (99, 2));
+    }
+
+    #[test]
+    fn weak_metadata_does_not_finalize_a_reloaded_page_after_eviction() {
+        let (_, wal) = make_test_wal();
+        let mut cache = PageCache::new(1);
+        let page = page_with_pattern(
+            7,
+            0x70,
+            &BufferPool::begin_init(&shared_wal_test_io(), BufferPool::TEST_ARENA_SIZE),
+        );
+        page.set_dirty();
+        page.set_spilled();
+        let prepared = prepared_frame_for_page(&page, 21, 4);
+        cache.insert(PageCacheKey::new(7), page).unwrap();
+
+        // With no external owner, cache pressure can drop the original Page object.
+        let other = page_with_pattern(
+            8,
+            0x80,
+            &BufferPool::begin_init(&shared_wal_test_io(), BufferPool::TEST_ARENA_SIZE),
+        );
+        cache.insert(PageCacheKey::new(8), other).unwrap();
+        let reloaded = page_with_pattern(
+            7,
+            0x90,
+            &BufferPool::begin_init(&shared_wal_test_io(), BufferPool::TEST_ARENA_SIZE),
+        );
+        reloaded.set_wal_tag(99, 2);
+        cache
+            .insert(PageCacheKey::new(7), reloaded.clone())
+            .unwrap();
+
+        wal.finalize_committed_pages(&[prepared]);
+
+        assert!(!reloaded.is_dirty());
+        assert_eq!(reloaded.wal_tag_pair(), (99, 2));
+    }
+
+    #[test]
+    fn weak_metadata_finalizes_a_pinned_page_without_evicting_it() {
+        let (_, wal) = make_test_wal();
+        let mut cache = PageCache::new(1);
+        let page = page_with_pattern(
+            7,
+            0x70,
+            &BufferPool::begin_init(&shared_wal_test_io(), BufferPool::TEST_ARENA_SIZE),
+        );
+        page.set_dirty();
+        page.set_spilled();
+        page.pin();
+        let prepared = prepared_frame_for_page(&page, 21, 4);
+        cache.insert(PageCacheKey::new(7), page.clone()).unwrap();
+
+        let other = page_with_pattern(
+            8,
+            0x80,
+            &BufferPool::begin_init(&shared_wal_test_io(), BufferPool::TEST_ARENA_SIZE),
+        );
+        assert!(cache.insert(PageCacheKey::new(8), other).is_err());
+
+        wal.finalize_committed_pages(&[prepared]);
+
+        assert!(page.is_pinned());
+        assert!(!page.is_dirty());
+        assert_eq!(page.wal_tag_pair(), (21, 4));
+        page.unpin();
+    }
+
     #[derive(Debug)]
     enum TestPageCodec {
         Xor(u8),
@@ -6947,7 +7097,7 @@ pub mod test {
             .unwrap();
 
         assert_eq!(
-            prepared.metadata[0].1, 2,
+            prepared.metadata[0].frame_id, 2,
             "prepare_frames must chain after unpublished spill frames"
         );
         assert_eq!(prepared.final_max_frame, 2);
