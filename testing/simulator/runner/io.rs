@@ -159,6 +159,8 @@ impl IO for SimulatorIO {
             #[cfg(test)]
             capture_next_pwritev: Cell::new(false),
             #[cfg(test)]
+            capture_commit_marker_pwritev: Cell::new(false),
+            #[cfg(test)]
             captured_pwritev: RefCell::new(None),
             queued_io: RefCell::new(Vec::new()),
             clock: self.clock.clone(),
@@ -204,6 +206,7 @@ mod tests {
     use turso_core::SessionRole;
 
     use anyhow::Result;
+    use rusqlite::Connection as SqliteConnection;
     use turso_core::io::FileSyncType;
     use turso_core::{
         Completion, ConnectOpts, Connection, Database, DatabaseOpts, EncryptionKey, EncryptionOpts,
@@ -223,6 +226,27 @@ mod tests {
             Ok(())
         })?;
         Ok(ids)
+    }
+
+    fn query_sqlite_ids(path: &std::path::Path) -> Result<Vec<i64>> {
+        let conn = SqliteConnection::open(path)?;
+        let mut stmt = conn.prepare("SELECT id FROM t ORDER BY id")?;
+        let ids = stmt
+            .query_map([], |row| row.get::<_, i64>(0))?
+            .collect::<std::result::Result<Vec<_>, _>>()?;
+        let integrity: String = conn.query_row("PRAGMA integrity_check", [], |row| row.get(0))?;
+        anyhow::ensure!(integrity == "ok", "SQLite integrity_check: {integrity}");
+        Ok(ids)
+    }
+
+    fn assert_atomic_rows(ids: &[i64]) -> Result<()> {
+        anyhow::ensure!(ids.first() == Some(&0), "previous committed row is missing");
+        anyhow::ensure!(
+            ids.len() == 1 || ids.iter().copied().eq(0..=5000),
+            "crash recovery exposed a partially applied transaction: rows={}",
+            ids.len()
+        );
+        Ok(())
     }
 
     #[derive(Debug, Default)]
@@ -836,6 +860,120 @@ mod tests {
         let db = Database::open(io, db_path, OpenOptions::new(Arc::new(SqliteDialect)))?;
         let reopened = db.connect(ConnectOpts::new(SessionRole::Superuser))?;
         assert_eq!(query_ids(&reopened)?, vec![0, 50001]);
+        Ok(())
+    }
+
+    #[test]
+    #[ignore = "requires Linux io_uring; run explicitly to test recovery after the final WAL commit frame"]
+    fn crash_image_after_last_commit_frame_recovers_atomically_in_turso_and_sqlite() -> Result<()> {
+        // This is a process-crash image: the full final frame write is in the
+        // kernel page cache, but the commit's fsync has not run. After copying
+        // the files, the outcome may be old or new; partial visibility is never
+        // valid. Power-loss durability is tested separately by fsync gates.
+        let io = Arc::new(SimulatorIO::new(1, 4096, 0, 1, 1, IoBackend::IoUring)?);
+        let dir = tempfile::tempdir()?;
+        let db_path = dir.path().join("last-commit-frame.db");
+        let db_path_str = db_path.to_str().expect("temporary path must be UTF-8");
+        let wal_path = std::path::PathBuf::from(format!("{db_path_str}-wal"));
+        let db = Database::open(
+            io.clone(),
+            db_path_str,
+            OpenOptions::new(Arc::new(SqliteDialect)),
+        )?;
+        let writer = db.connect(ConnectOpts::new(SessionRole::Superuser))?;
+        writer.execute("CREATE TABLE t(id INTEGER PRIMARY KEY, payload BLOB)")?;
+        writer.execute("INSERT INTO t VALUES(0, zeroblob(16))")?;
+        writer.execute("BEGIN")?;
+        writer.execute(
+            "WITH RECURSIVE seq(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM seq WHERE x < 5000) INSERT INTO t SELECT x, zeroblob(4000) FROM seq",
+        )?;
+
+        let wal_file = io
+            .files
+            .borrow()
+            .iter()
+            .find(|file| file.path.ends_with("-wal"))
+            .expect("WAL file must be open")
+            .clone();
+        wal_file.arm_commit_marker_pwritev_capture();
+        let mut commit = writer.prepare("COMMIT")?;
+        let captured = loop {
+            match commit.step()? {
+                StepResult::IO => {
+                    if let Some(captured) = wal_file.take_captured_pwritev() {
+                        break captured;
+                    }
+                    io.step()?;
+                }
+                StepResult::Done => {
+                    panic!("COMMIT finished before the final WAL frame was captured")
+                }
+                StepResult::Row => panic!("COMMIT unexpectedly returned a row"),
+                other => panic!("unexpected COMMIT step result: {other:?}"),
+            }
+        };
+        assert!(
+            captured.buffers.iter().any(|buffer| {
+                buffer.upgrade().is_some_and(|buffer| {
+                    u32::from_be_bytes(buffer.as_slice()[4..8].try_into().unwrap()) != 0
+                })
+            }),
+            "captured pwritev must contain the final WAL frame's nonzero db_size commit marker"
+        );
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while wal_file.inner.size()? < captured.expected_end {
+            assert!(
+                Instant::now() < deadline,
+                "final WAL frame was not fully written"
+            );
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        assert!(
+            !captured.completion.finished(),
+            "capture must precede userspace completion handling"
+        );
+
+        // Materialize two independent crash images before cancellation,
+        // rollback, file close, or any other cleanup can alter the source.
+        let turso_image = dir.path().join("turso-crash.db");
+        let sqlite_image = dir.path().join("sqlite-crash.db");
+        for image in [&turso_image, &sqlite_image] {
+            std::fs::copy(&db_path, image)?;
+            std::fs::copy(&wal_path, format!("{}-wal", image.display()))?;
+        }
+
+        // Drop the live, in-flight original only after both immutable copies
+        // exist. Recovery is performed independently on each copy.
+        drop(captured);
+        drop(commit);
+        drop(writer);
+        drop(db);
+        io.close_files();
+
+        let recovery_io = Arc::new(SimulatorIO::new(3, 4096, 0, 1, 1, IoBackend::Default)?);
+        let recovered_db = Database::open(
+            recovery_io,
+            turso_image.to_str().unwrap(),
+            OpenOptions::new(Arc::new(SqliteDialect)),
+        )?;
+        let recovered = recovered_db.connect(ConnectOpts::new(SessionRole::Superuser))?;
+        let turso_rows = query_ids(&recovered)?;
+        assert_atomic_rows(&turso_rows)?;
+        let mut integrity = String::new();
+        recovered
+            .prepare("PRAGMA integrity_check")?
+            .run_with_row_callback(|row| {
+                integrity = row.get::<String>(0).expect("integrity result must be text");
+                Ok(())
+            })?;
+        assert_eq!(integrity, "ok");
+
+        let sqlite_rows = query_sqlite_ids(&sqlite_image)?;
+        assert_atomic_rows(&sqlite_rows)?;
+        assert_eq!(
+            turso_rows, sqlite_rows,
+            "independent Turso and SQLite recovery must expose the same whole transaction state"
+        );
         Ok(())
     }
 

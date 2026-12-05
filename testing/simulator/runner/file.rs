@@ -59,6 +59,8 @@ pub(crate) struct SimulatorFile {
     #[cfg(test)]
     pub(crate) capture_next_pwritev: Cell<bool>,
     #[cfg(test)]
+    pub(crate) capture_commit_marker_pwritev: Cell<bool>,
+    #[cfg(test)]
     pub(crate) captured_pwritev: RefCell<Option<CapturedPwritev>>,
     pub queued_io: RefCell<Vec<DelayedIo>>,
     pub clock: Arc<SimulatorClock>,
@@ -86,6 +88,11 @@ impl SimulatorFile {
     #[cfg(test)]
     pub(crate) fn arm_pwritev_capture(&self) {
         self.capture_next_pwritev.set(true);
+    }
+
+    #[cfg(test)]
+    pub(crate) fn arm_commit_marker_pwritev_capture(&self) {
+        self.capture_commit_marker_pwritev.set(true);
     }
 
     #[cfg(test)]
@@ -262,18 +269,28 @@ impl File for SimulatorFile {
     ) -> Result<turso_core::Completion> {
         self.nr_pwrite_calls.set(self.nr_pwrite_calls.get() + 1);
         #[cfg(test)]
-        if self.capture_next_pwritev.replace(false) {
-            let expected_end = pos
-                + buffers
-                    .iter()
-                    .map(|buffer| buffer.len() as u64)
-                    .sum::<u64>();
-            let weak_buffers = buffers.iter().map(Arc::downgrade).collect();
-            *self.captured_pwritev.borrow_mut() = Some(CapturedPwritev {
-                completion: c.clone(),
-                expected_end,
-                buffers: weak_buffers,
+        {
+            let contains_commit_marker = buffers.iter().any(|buffer| {
+                buffer.as_slice().get(4..8).is_some_and(|db_size| {
+                    u32::from_be_bytes(db_size.try_into().expect("WAL db_size is four bytes")) != 0
+                })
             });
+            let capture_next = self.capture_next_pwritev.replace(false);
+            let capture_commit_marker =
+                contains_commit_marker && self.capture_commit_marker_pwritev.replace(false);
+            if capture_next || capture_commit_marker {
+                let expected_end = pos
+                    + buffers
+                        .iter()
+                        .map(|buffer| buffer.len() as u64)
+                        .sum::<u64>();
+                let weak_buffers = buffers.iter().map(Arc::downgrade).collect();
+                *self.captured_pwritev.borrow_mut() = Some(CapturedPwritev {
+                    completion: c.clone(),
+                    expected_end,
+                    buffers: weak_buffers,
+                });
+            }
         }
         if self.fail_pwritev_completion_on_call.get() == Some(self.nr_pwrite_calls.get()) {
             self.nr_pwrite_faults.set(self.nr_pwrite_faults.get() + 1);
