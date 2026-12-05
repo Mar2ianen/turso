@@ -1258,6 +1258,8 @@ enum CommitState {
     WaitBatchedReads { db_size: u32 },
     /// Collect pages (now all available) and prepare WAL frames.
     PrepareFrames { db_size: u32 },
+    /// A WAL batch write completed and more dirty pages remain to prepare.
+    WaitBatchWrites { db_size: u32 },
     /// All frames prepared, writes are in flight
     WaitWrites,
     /// Wait for the WAL fsync that makes the commit durable. Every commit
@@ -1372,8 +1374,8 @@ struct CommitInfo {
 enum PageSource {
     /// Cache resident page
     Cached(usize),
-    /// A page read from disk because it was spilled/evicted from cache
-    Evicted(PageRef),
+    /// A page that must be reread because it was spilled/evicted from cache
+    Evicted(usize),
 }
 
 impl CommitInfo {
@@ -1391,10 +1393,11 @@ impl CommitInfo {
     /// Clear and reserve space for n pages in each vector.
     fn initialize(&mut self, n: usize) {
         self.page_sources.clear();
-        self.page_sources.reserve(n.min(IOV_MAX));
+        self.page_sources.reserve(n);
         self.group = Some(CompletionGroup::new(|_| {}));
         self.completion_group = None;
         self.collected_pages.reserve(n.min(IOV_MAX));
+        self.prepared_frames.reserve(n.div_ceil(IOV_MAX));
     }
 }
 
@@ -4769,28 +4772,14 @@ impl Pager {
                         if cache.peek(&page_key, false).is_some() {
                             commit_info.page_sources.push(PageSource::Cached(page_id));
                         } else {
-                            let group = commit_info
-                                .group
-                                .as_mut()
-                                .expect("initialize() created the group");
-                            let (page, _completion) =
-                                self.read_page_no_cache(page_id as i64, None, false, Some(group))?;
-                            commit_info.page_sources.push(PageSource::Evicted(page));
+                            // Keep only the page number here. Reread it when
+                            // preparing its bounded batch so earlier batches
+                            // can be released before later pages are loaded.
+                            commit_info.page_sources.push(PageSource::Evicted(page_id));
                         }
                     }
                     drop(cache);
                     drop(dirty_pages);
-                    let issued_reads = !commit_info
-                        .group
-                        .as_ref()
-                        .expect("initialize() created the group")
-                        .is_empty();
-                    if issued_reads {
-                        // WaitBatchedReads also catches a read that failed
-                        // before we got here: the group keeps its error.
-                        commit_info.state = CommitState::WaitBatchedReads { db_size };
-                        continue;
-                    }
                     commit_info.state = CommitState::PrepareFrames { db_size };
                 }
                 CommitState::WaitBatchedReads { db_size } => {
@@ -4812,31 +4801,62 @@ impl Pager {
                 CommitState::PrepareFrames { db_size } => {
                     let page_sz = self.get_page_size_unchecked();
                     let mut commit_info = self.commit_info.write();
-                    let mut cache = self.page_cache.write();
 
-                    'inner: loop {
-                        let cursor = commit_info.page_source_cursor;
-                        if cursor >= commit_info.page_sources.len() {
-                            break 'inner;
+                    // Collect at most one I/O batch. Evicted pages are read
+                    // only now, so PageRefs and serialized frames from prior
+                    // batches do not overlap with the whole transaction.
+                    if commit_info.collected_pages.is_empty() {
+                        let mut cache = self.page_cache.write();
+                        let end = (commit_info.page_source_cursor + IOV_MAX)
+                            .min(commit_info.page_sources.len());
+                        while commit_info.page_source_cursor < end {
+                            let page_id =
+                                match commit_info.page_sources[commit_info.page_source_cursor] {
+                                    PageSource::Cached(page_id) | PageSource::Evicted(page_id) => {
+                                        page_id
+                                    }
+                                };
+                            let page = match commit_info.page_sources
+                                [commit_info.page_source_cursor]
+                            {
+                                PageSource::Cached(_) => {
+                                    let page_key = PageCacheKey::new(page_id);
+                                    cache.get(&page_key)?.ok_or_else(|| {
+                                        LimboError::InternalError(format!(
+                                            "dirty page {page_id} evicted between commit scan and collection"
+                                        ))
+                                    })?
+                                }
+                                PageSource::Evicted(_) => {
+                                    if commit_info.group.is_none() {
+                                        commit_info.group = Some(CompletionGroup::new(|_| {}));
+                                    }
+                                    let group =
+                                        commit_info.group.as_mut().expect("read group initialized");
+                                    self.read_page_no_cache(
+                                        page_id as i64,
+                                        None,
+                                        false,
+                                        Some(group),
+                                    )?
+                                    .0
+                                }
+                            };
+                            commit_info.page_source_cursor += 1;
+                            commit_info.collected_pages.push(page);
                         }
+                        drop(cache);
+                        let reads_pending = commit_info
+                            .group
+                            .as_ref()
+                            .is_some_and(|group| !group.is_empty());
+                        if reads_pending {
+                            commit_info.state = CommitState::WaitBatchedReads { db_size };
+                            continue;
+                        }
+                    }
 
-                        let total = commit_info.page_sources.len();
-                        let is_last = cursor + 1 >= total;
-                        // Linear consumption, no lookup required
-                        let page = match &commit_info.page_sources[cursor] {
-                            PageSource::Cached(page_id) => {
-                                let page_key = PageCacheKey::new(*page_id);
-                                cache
-                                    .get(&page_key)?
-                                    .expect("page evicted between scan and prepare")
-                            }
-                            PageSource::Evicted(page) => page.clone(),
-                        };
-                        // Defensive check: prepare_frames will read page contents,
-                        // which panics if the buffer is not loaded. If we got here
-                        // with an unloaded page (e.g. an evicted dirty page whose
-                        // backing WAL frame was truncated by a savepoint rollback),
-                        // surface an internal error instead of panicking.
+                    for page in &commit_info.collected_pages {
                         if !page.is_loaded() {
                             return Err(LimboError::InternalError(format!(
                                 "dirty page {} has no buffer loaded at commit time",
@@ -4849,45 +4869,60 @@ impl Pager {
                             "dirty page still has overflow cells at commit time",
                             { "page_id": page.get().id() }
                         );
-                        commit_info.page_source_cursor += 1;
-                        commit_info.collected_pages.push(page);
-
-                        if commit_info.collected_pages.len() == IOV_MAX || is_last {
-                            self.prepare_collected_frames(
-                                &mut commit_info,
-                                wal,
-                                page_sz,
-                                db_size,
-                                is_last,
-                            )?;
+                    }
+                    let is_last = commit_info.page_source_cursor == commit_info.page_sources.len();
+                    // Capture the active batch before `prepare_collected_frames`
+                    // clears the page-reference vector.
+                    let active_page_count = commit_info.collected_pages.len();
+                    self.prepare_collected_frames(
+                        &mut commit_info,
+                        wal,
+                        page_sz,
+                        db_size,
+                        is_last,
+                    )?;
+                    let prepared = commit_info
+                        .prepared_frames
+                        .last()
+                        .expect("a non-empty page batch prepares WAL frames");
+                    // Completed batches hold metadata only. Check that the
+                    // active page/frame payload fits one I/O batch; the page
+                    // count must be captured before preparation clears refs.
+                    let resident_frame_count = prepared.bufs.len();
+                    turso_assert!(
+                        active_page_count <= IOV_MAX
+                            && resident_frame_count <= IOV_MAX
+                            && active_page_count == resident_frame_count,
+                        "active commit page and WAL payloads must fit one I/O batch",
+                        {
+                            "active_page_count": active_page_count,
+                            "resident_frame_count": resident_frame_count,
+                            "batch_limit": IOV_MAX
                         }
-                    }
-                    drop(cache);
-                    if commit_info.prepared_frames.is_empty() {
-                        turso_assert!(
-                            self.dirty_pages.read().is_empty(),
-                            "dirty pages must be empty if no frames prepared"
-                        );
-                        return Ok(IOResult::Done(()));
-                    }
-                    // Submit all WAL writes
+                    );
                     let wal_file = wal.wal_file()?;
                     let mut batch = WriteBatch::new(wal_file);
-                    for prepared in &commit_info.prepared_frames {
-                        batch.writev(prepared.offset, &prepared.bufs);
-                    }
+                    batch.writev(prepared.offset, &prepared.bufs);
                     let mut group = CompletionGroup::new(|_| {});
                     batch.submit(Some(&mut group))?;
                     commit_info.group = Some(group);
                     commit_info.completion_group = None;
-                    commit_info.state = CommitState::WaitWrites;
+                    commit_info.state = if is_last {
+                        CommitState::WaitWrites
+                    } else {
+                        CommitState::WaitBatchWrites { db_size }
+                    };
                 }
-                CommitState::WaitWrites => {
+                CommitState::WaitBatchWrites { db_size } => {
                     let writes = self.commit_completion();
                     if !writes.finished() {
                         io_yield_one!(writes);
                     }
                     let mut commit_info = self.commit_info.write();
+                    // CompletionGroup retains child completions, and those
+                    // completions retain backend write buffers. Release the
+                    // group as soon as the batch has finished.
+                    commit_info.group = None;
                     if !writes.succeeded() {
                         commit_info.completion_group = None;
                         commit_info.prepared_frames.clear();
@@ -4898,6 +4933,37 @@ impl Pager {
                         .into());
                     }
                     commit_info.completion_group = None;
+                    let prepared = commit_info
+                        .prepared_frames
+                        .last_mut()
+                        .expect("completed batch has prepared frames");
+                    // Release the vector allocation as well as its frame buffers.
+                    drop(std::mem::take(&mut prepared.bufs));
+                    commit_info.state = CommitState::PrepareFrames { db_size };
+                }
+                CommitState::WaitWrites => {
+                    let writes = self.commit_completion();
+                    if !writes.finished() {
+                        io_yield_one!(writes);
+                    }
+                    let mut commit_info = self.commit_info.write();
+                    // CompletionGroup retains child completions, and those
+                    // completions retain backend write buffers. Release the
+                    // group as soon as the batch has finished.
+                    commit_info.group = None;
+                    if !writes.succeeded() {
+                        commit_info.completion_group = None;
+                        commit_info.prepared_frames.clear();
+                        return Err(LimboError::CompletionError(CompletionError::IOError(
+                            std::io::ErrorKind::Other,
+                            "write",
+                        ))
+                        .into());
+                    }
+                    commit_info.completion_group = None;
+                    for prepared in &mut commit_info.prepared_frames {
+                        drop(std::mem::take(&mut prepared.bufs));
+                    }
                     // All writes complete; WaitSync submits the WAL fsync if
                     // one is owed.
                     commit_info.state = CommitState::WaitSync;
@@ -4963,7 +5029,22 @@ impl Pager {
                     // all I/O complete, NOW it's safe to advance WAL state
                     let mut commit_info = self.commit_info.write();
                     wal.commit_prepared_frames(&commit_info.prepared_frames);
-                    wal.finalize_committed_pages(&commit_info.prepared_frames);
+                    // Dirty cached pages cannot be evicted until they have been
+                    // spilled. Evicted pages have no other PageRef owners. Thus
+                    // a cache lookup finalizes every live cached page without
+                    // retaining PageRefs in completed WAL metadata.
+                    let mut cache = self.page_cache.write();
+                    for prepared in &commit_info.prepared_frames {
+                        for metadata in &prepared.metadata {
+                            if let Some(page) =
+                                cache.peek(&PageCacheKey::new(metadata.page_id as usize), false)
+                            {
+                                page.clear_dirty();
+                                page.set_wal_tag(metadata.frame_id, prepared.epoch);
+                            }
+                        }
+                    }
+                    drop(cache);
                     wal.finish_append_frames_commit()?;
                     self.dirty_pages.write().clear();
                     commit_info.prepared_frames.clear();
@@ -4989,18 +5070,21 @@ impl Pager {
         db_size: u32,
         is_commit_frame: bool,
     ) -> Result<()> {
-        let pages = std::mem::take(&mut commit_info.collected_pages);
-        if pages.is_empty() {
+        if commit_info.collected_pages.is_empty() {
             return Ok(());
         }
         let commit_flag = if is_commit_frame { Some(db_size) } else { None };
-        for page in &pages {
+        for page in &commit_info.collected_pages {
             page.set_write_pending();
         }
-        // Chain from previous batch if any
+        // Chain from previous batch if any. Prepared metadata contains page IDs
+        // only, so the active page vector remains the sole owner until prepare
+        // completes and can then be reused for the next batch.
         let prev = commit_info.prepared_frames.last();
-        let prepared = wal.prepare_frames(&pages, page_sz, commit_flag, prev)?;
+        let prepared =
+            wal.prepare_frames(&commit_info.collected_pages, page_sz, commit_flag, prev)?;
         tracing::debug!("prepare_collected_frames: offset={}", prepared.offset);
+        commit_info.collected_pages.clear();
         commit_info.prepared_frames.push(prepared);
         Ok(())
     }
@@ -6782,7 +6866,7 @@ mod tests {
     use crate::storage::buffer_pool::BufferPool;
     use crate::storage::database::DatabaseFile;
     use crate::storage::page_cache::{PageCache, PageCacheKey};
-    use crate::storage::wal::{Wal, WalFile, WalFileShared};
+    use crate::storage::wal::{Wal, WalFile, WalFileShared, IOV_MAX};
     use crate::util::IOExt;
 
     use super::{
@@ -6821,6 +6905,32 @@ mod tests {
             assert_eq!(unloaded.id(), id);
             assert_eq!(unloaded.offset(), offset);
         }
+    }
+
+    #[test]
+    fn large_commit_releases_each_bounded_batch_before_collecting_the_next() {
+        let pager = pager_with_cache_capacity(2, IOV_MAX as u32 + 32);
+        assert!(pager.dirty_pages.read().len() as usize > IOV_MAX);
+        // Page 1 is pinned by this reference and must be finalized through its
+        // cache entry after the WAL batch payload has been released.
+        let resident_page = pager.cache_get(1).unwrap().unwrap();
+        assert!(resident_page.is_dirty());
+
+        pager
+            .io
+            .block(|| {
+                pager.commit_wal(
+                    crate::storage::wal::WalAutoActions::empty(),
+                    0,
+                    crate::SyncMode::Full,
+                    true,
+                )
+            })
+            .unwrap();
+
+        assert!(pager.dirty_pages.read().is_empty());
+        assert!(!resident_page.is_dirty());
+        assert!(resident_page.has_wal_tag());
     }
 
     #[test]

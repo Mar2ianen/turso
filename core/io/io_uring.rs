@@ -919,6 +919,7 @@ impl Drop for UringFile {
 mod tests {
     use super::*;
     use crate::io::common;
+    use std::time::{Duration, Instant};
 
     #[test]
     fn test_multiple_processes_cannot_open_file() {
@@ -935,5 +936,75 @@ mod tests {
             permission_denied_message(None),
             "io_uring_setup: permission denied"
         );
+    }
+
+    #[test]
+    #[ignore = "requires a Linux host with usable io_uring; run explicitly on a capable runner"]
+    fn cancel_preserves_aborted_result_when_success_cqe_is_already_ready() -> Result<()> {
+        let io = match UringIO::new() {
+            Ok(io) => io,
+            // This test is ignored in ordinary portable suites and run
+            // explicitly on a capable Linux runner. If that runner cannot
+            // initialize io_uring, fail the gate instead of reporting PASS.
+            Err(error) => return Err(error),
+        };
+        let dir = tempfile::tempdir().map_err(|error| io_error(error, "tempdir"))?;
+        let path = dir.path().join("late-cqe.wal");
+        let file = io.open_file(path.to_str().unwrap(), OpenFlags::Create, false)?;
+        let payload_len = 512 * 1024;
+
+        for iteration in 0..32_u8 {
+            let offset = u64::from(iteration) * payload_len as u64;
+            let buffer = Arc::new(crate::Buffer::new(vec![iteration; payload_len]));
+            let weak_buffer = Arc::downgrade(&buffer);
+            let callback_results = Arc::new(std::sync::Mutex::new(Vec::new()));
+            let callback_results_for_completion = callback_results.clone();
+            let completion = Completion::new_write(move |result| {
+                callback_results_for_completion
+                    .lock()
+                    .unwrap()
+                    .push(format!("{result:?}"));
+            });
+            let completion = file.pwritev(offset, vec![buffer.clone()], completion)?;
+
+            // Wait for the kernel write itself without stepping the ring, so
+            // its successful CQE remains pending when cancellation marks the
+            // caller-visible completion aborted.
+            let expected_size = offset + payload_len as u64;
+            let deadline = Instant::now() + Duration::from_secs(5);
+            while file.size()? < expected_size {
+                assert!(Instant::now() < deadline, "kernel write did not finish");
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            assert_eq!(
+                io.state.lock().writev_states.len(),
+                1,
+                "the kernel completed the write, but its CQE has not been drained"
+            );
+
+            io.cancel(std::slice::from_ref(&completion))?;
+            assert_eq!(completion.get_error(), Some(CompletionError::Aborted));
+            assert_eq!(
+                *callback_results.lock().unwrap(),
+                vec!["Err(Aborted)".to_string()]
+            );
+            drop(buffer);
+            drop(completion);
+            assert!(weak_buffer.upgrade().is_some());
+
+            io.step()?;
+            assert!(io.state.lock().writev_states.is_empty());
+            assert_eq!(
+                *callback_results.lock().unwrap(),
+                vec!["Err(Aborted)".to_string()],
+                "the late successful CQE must not invoke the callback again"
+            );
+            assert!(
+                weak_buffer.upgrade().is_none(),
+                "the kernel CQE must release the write payload"
+            );
+        }
+
+        Ok(())
     }
 }

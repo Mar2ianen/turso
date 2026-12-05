@@ -463,14 +463,21 @@ pub struct PreparedFrames {
     pub offset: u64,
     /// Serialized frame buffers
     pub bufs: Vec<Arc<Buffer>>,
-    /// Per-frame metadata: (page_ref, frame_id, cumulative_checksum)
-    pub metadata: Vec<(PageRef, u64, (u32, u32))>,
+    /// Metadata required to publish each frame after its write completes.
+    pub metadata: Vec<PreparedFrameMetadata>,
     /// Checksum after all frames in this batch
     pub final_checksum: (u32, u32),
     /// Max frame ID after this batch
     pub final_max_frame: u64,
     /// Epoch at preparation time
     pub epoch: u32,
+}
+
+/// Compact metadata retained after a frame batch has been written.
+pub struct PreparedFrameMetadata {
+    pub page_id: u32,
+    pub frame_id: u64,
+    pub checksum: (u32, u32),
 }
 
 /// Metadata published by the coordination backend once a WAL commit becomes visible.
@@ -740,9 +747,6 @@ pub trait Wal: Debug + Send + Sync {
     /// For each prepared frame, update in-memory WAL index and rolling checksum
     /// and advance max_frame to make committed frames visible to readers.
     fn commit_prepared_frames(&self, prepared: &[PreparedFrames]);
-
-    /// Mark in-memory pages clean and set WAL tags after durable commit.
-    fn finalize_committed_pages(&self, prepared: &[PreparedFrames]);
 
     /// Return a handle to the underlying File.
     fn wal_file(&self) -> Result<Arc<dyn File>>;
@@ -4741,7 +4745,11 @@ impl Wal for WalFile {
                 &page_transform,
             )?;
             bufs.push(frame_buf);
-            metadata.push((page.clone(), next_frame_id, checksum));
+            metadata.push(PreparedFrameMetadata {
+                page_id: page_number,
+                frame_id: next_frame_id,
+                checksum,
+            });
             rolling_checksum = checksum;
             next_frame_id += 1;
         }
@@ -4766,25 +4774,19 @@ impl Wal for WalFile {
     )]
     fn commit_prepared_frames(&self, batches: &[PreparedFrames]) {
         for batch in batches {
-            for (page, frame_id, checksum) in &batch.metadata {
+            for metadata in &batch.metadata {
                 // Update WAL index mapping page -> frame
-                self.complete_append_frame(page.get().id() as u64, *frame_id, *checksum);
+                self.complete_append_frame(
+                    metadata.page_id as u64,
+                    metadata.frame_id,
+                    metadata.checksum,
+                );
             }
             // Update rolling checksum
             self.set_last_checksum(batch.final_checksum);
             // Advance max_frame and make frames visible to readers
             self.max_frame
                 .store(batch.final_max_frame, Ordering::Release);
-        }
-    }
-
-    /// Mark pages clean and set WAL tags after durable commit.
-    fn finalize_committed_pages(&self, prepared: &[PreparedFrames]) {
-        for batch in prepared {
-            for (page, frame_id, _) in &batch.metadata {
-                page.clear_dirty();
-                page.set_wal_tag(*frame_id, batch.epoch);
-            }
         }
     }
 
@@ -6954,7 +6956,7 @@ pub mod test {
             .unwrap();
 
         assert_eq!(
-            prepared.metadata[0].1, 2,
+            prepared.metadata[0].frame_id, 2,
             "prepare_frames must chain after unpublished spill frames"
         );
         assert_eq!(prepared.final_max_frame, 2);
