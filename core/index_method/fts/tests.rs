@@ -70,6 +70,23 @@ fn test_attachment() -> FtsIndexAttachment {
 }
 
 #[test]
+fn composite_order_pattern_is_registered_before_score_only_patterns() {
+    let cfg = IndexMethodConfiguration {
+        table_name: "docs".to_string(),
+        index_name: "docs_fts".to_string(),
+        columns: crate::alloc::vec![
+            IndexColumn::new("title", 1, crate::translate::collate::CollationSeq::BINARY),
+            IndexColumn::new("body", 2, crate::translate::collate::CollationSeq::BINARY),
+        ],
+        parameters: FxHashMap::<String, Value>::default(),
+    };
+    let patterns = query_pattern_sql(&cfg);
+    assert_eq!(patterns.len(), 8);
+    assert!(patterns[0].contains("ORDER BY score DESC, rowid ASC LIMIT ?"));
+    assert!(patterns[1].contains("ORDER BY score DESC LIMIT ?"));
+}
+
+#[test]
 fn score_result_uses_the_fields_selected_by_the_query() {
     let attachment = test_attachment();
     // The score expression of the query patterns: fts_score(title, body, ?1).
@@ -890,6 +907,26 @@ fn query_hits(cursor: &mut FtsCursor, pattern: i64, query: &str, limit: i64) -> 
     }
     assert!(matches!(next, IOResult::Done(false)));
     hits
+}
+
+#[test]
+fn composite_top_k_is_only_used_for_explicit_score_rowid_order() {
+    let attachment = test_attachment();
+    let (first, _) = build_and_load_segment(&attachment, &[(91, "alpha"), (7, "alpha")]);
+    let (second, _) = build_and_load_segment(&attachment, &[(400, "alpha"), (-7, "alpha")]);
+    let mut cursor = FtsCursor::new(&attachment);
+    cursor.segments = vec![first, second];
+    cursor.snapshot_loaded = true;
+
+    let composite = query_hits(&mut cursor, FTS_PATTERN_COMBINED_TIE_LIMIT, "alpha", 2);
+    assert_eq!(
+        composite.iter().map(|hit| hit.0).collect::<Vec<_>>(),
+        [-7, 7],
+        "explicit score DESC,rowid ASC order must choose ties before truncating"
+    );
+
+    let score_only = query_hits(&mut cursor, FTS_PATTERN_COMBINED_ORDERED_LIMIT, "alpha", 2);
+    assert_eq!(score_only.len(), 2);
 }
 
 #[test]
