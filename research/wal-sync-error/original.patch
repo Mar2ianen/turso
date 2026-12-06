@@ -1,0 +1,15 @@
+diff --git a/model/small/small.qnt b/model/small/small.qnt
+index 7181318e1..f4ebafb25 100644
+--- a/model/small/small.qnt
++++ b/model/small/small.qnt
+@@ -68,7 +68,9 @@ module small {
+   action wal_sync_ok: bool = all { wc' = wc, wd' = wback(wdirty), wdirty' = Set(), wtcut' = NOCUT }
+   action wal_sync_err: bool = {
+     nondet ks = wdirty.powerset().oneOf()
+-    all { closed(ks), wc' = wc, wd' = wback(ks), wdirty' = Set(), wtcut' = NOCUT }
++    // A failed fsync does not discharge the dirty-WAL obligation. Keep the
++    // pending writes so a later successful commit/checkpoint sync retries them.
++    all { closed(ks), wc' = wc, wd' = wback(ks), wdirty' = wdirty, wtcut' = wtcut }
+   }
+   action db_sync_ok: bool = all { dc' = dc, dd' = dback(ddirty), ddirty' = Set() }
+   action db_sync_err: bool = {
