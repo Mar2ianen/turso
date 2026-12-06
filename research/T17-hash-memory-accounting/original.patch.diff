@@ -1,0 +1,77 @@
+diff --git a/core/vdbe/hash_table.rs b/core/vdbe/hash_table.rs
+index f035aa3d9..89f7d5aaf 100644
+--- a/core/vdbe/hash_table.rs
++++ b/core/vdbe/hash_table.rs
+@@ -191,15 +191,42 @@ impl HashEntry {
+     }
+ 
+     fn size_from_values(key_values: &[Value], payload_values: &[Value]) -> usize {
+-        let value_size = |v: &Value| match v {
+-            Value::Null => 1,
+-            Value::Numeric(_) => 8,
+-            Value::Text(t) => t.as_str().len(),
+-            Value::Blob(b) => b.len(),
++        // Account for the inline HashEntry and its separately allocated Vec<Value>
++        // storage. The old estimate counted only value payload bytes plus the hash
++        // and rowid, omitting both Vec headers and the per-entry value allocation.
++        // Add allocator slack for the value arrays and owned text/blob buffers; this
++        // remains an estimate, since allocator size classes are platform-specific.
++        const ALLOCATION_SLACK: usize = 16;
++
++        let vec_storage = |values: &[Value]| {
++            if values.is_empty() {
++                0
++            } else {
++                std::mem::size_of::<Value>()
++                    .saturating_mul(values.len())
++                    .saturating_add(ALLOCATION_SLACK)
++            }
++        };
++        let dynamic_storage = |values: &[Value]| {
++            values
++                .iter()
++                .map(|value| match value {
++                    Value::Text(text) if !text.as_str().is_empty() => {
++                        text.as_str().len().saturating_add(ALLOCATION_SLACK)
++                    }
++                    Value::Blob(blob) if !blob.is_empty() => {
++                        blob.len().saturating_add(ALLOCATION_SLACK)
++                    }
++                    _ => 0,
++                })
++                .fold(0usize, usize::saturating_add)
+         };
+-        let key_size: usize = key_values.iter().map(value_size).sum();
+-        let payload_size: usize = payload_values.iter().map(value_size).sum();
+-        key_size + payload_size + 8 + 8 // +8 for hash, +8 for rowid
++
++        std::mem::size_of::<Self>()
++            .saturating_add(vec_storage(key_values))
++            .saturating_add(vec_storage(payload_values))
++            .saturating_add(dynamic_storage(key_values))
++            .saturating_add(dynamic_storage(payload_values))
+     }
+ 
+     /// Calculate the serialized size of a single Value.
+@@ -4225,6 +4252,21 @@ mod hashtests {
+         }
+     }
+ 
++    #[test]
++    fn test_distinct_memory_estimate_accounts_for_entry_and_owned_value_storage() {
++        let integer = [Value::Numeric(Numeric::Integer(7))];
++        let estimate = HashEntry::size_from_values(&integer, &[]);
++        assert!(estimate >= std::mem::size_of::<HashEntry>() + std::mem::size_of::<Value>() + 16);
++        assert!(
++            estimate > 24,
++            "legacy estimate omitted the HashEntry and Value allocation"
++        );
++
++        let text = [Value::build_text("turso".to_owned())];
++        let text_estimate = HashEntry::size_from_values(&text, &[]);
++        assert!(text_estimate >= estimate + "turso".len() + 16);
++    }
++
+     #[test]
+     fn test_insert_distinct_duplicate_reads_only_its_own_key_from_disk() {
+         let io = Arc::new(MemoryIO::new());
