@@ -1,0 +1,9 @@
+engine,analyzer,category,form_counts,count_parity_with_other_engine,notes
+postgres,russian,noun_a,"[3212, 3212, 3212, 3212]",True,Counts are from four fixed forms; the raw query forms are deliberately not included in report.
+postgres,russian,noun_b,"[6009, 6009, 6009, 259]",True,Counts are from four fixed forms; the raw query forms are deliberately not included in report.
+postgres,russian,verb_a,"[18699, 18699, 18699, 18699]",True,Counts are from four fixed forms; the raw query forms are deliberately not included in report.
+postgres,russian,adj_a,"[12809, 12809, 12809, 12809]",False,Counts are from four fixed forms; the raw query forms are deliberately not included in report.
+turso,Turso ru_stem,noun_a,"[3212, 3212, 3212, 3212]",True,Counts are from four fixed forms; the raw query forms are deliberately not included in report.
+turso,Turso ru_stem,noun_b,"[6009, 6009, 6009, 259]",True,Counts are from four fixed forms; the raw query forms are deliberately not included in report.
+turso,Turso ru_stem,verb_a,"[18699, 18699, 18699, 18699]",True,Counts are from four fixed forms; the raw query forms are deliberately not included in report.
+turso,Turso ru_stem,adj_a,"[19480, 19480, 19480, 19480]",False,Counts are from four fixed forms; the raw query forms are deliberately not included in report.

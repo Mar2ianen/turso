@@ -1,0 +1,4 @@
+dataset,engine,nDCG@5,nDCG@10,nDCG@20,MRR@10,MAP@10,Recall@10,Recall@50,Recall@100,Precision@5,Precision@10,HitRate@K,queries_without_relevant_results,notes
+Telegram public-group corpus,turso,N/A,N/A,N/A,N/A,N/A,N/A,N/A,N/A,N/A,N/A,N/A,N/A,No qrels/graded retrieval set was run; lexical correctness checks are in correctness.json.
+Telegram public-group corpus,sqlite,N/A,N/A,N/A,N/A,N/A,N/A,N/A,N/A,N/A,N/A,N/A,N/A,No qrels/graded retrieval set was run; lexical correctness checks are in correctness.json.
+Telegram public-group corpus,postgres,N/A,N/A,N/A,N/A,N/A,N/A,N/A,N/A,N/A,N/A,N/A,N/A,No qrels/graded retrieval set was run; lexical correctness checks are in correctness.json.

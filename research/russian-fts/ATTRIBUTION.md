@@ -1,0 +1,1 @@
+RuBQ Retrieval: `mteb/RuBQRetrieval`, pinned revision `807ad9cf7faa4a35149a8c26d9f4033547aa9a19`. The study applies the stricter CC-BY-SA-4.0 licensing stated by the retrieval dataset card/project README; the source paper's CC-BY statement differs. This branch contains derived IDs/metrics and no source corpus text.
