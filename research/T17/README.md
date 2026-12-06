@@ -1,0 +1,3 @@
+# T17 DISTINCT and aggregation research
+
+Research record assembled from existing T17.1–T17.6 reports, synthetic harnesses, source snapshots, raw JSONL/DHAT profiles, and test evidence. The estimator patch is a negative research candidate; ordered-index DISTINCT was subsequently addressed upstream in PR #11849 for a defined subset. The separate pre-existing fork branches for bounded aggregate DISTINCT and hash GROUP BY are recorded in the accompanying branch inventory, not copied here or represented as newly authored code. All included workloads are synthetic. Upstream-derived source snapshots retain their original upstream commit provenance in the nested reports/SHA files.

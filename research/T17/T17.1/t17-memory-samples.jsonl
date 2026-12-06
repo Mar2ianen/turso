@@ -1,0 +1,3 @@
+{"n": 1000000, "u": 1000, "sample_count": 74, "sampled_highwater_kib": 29380, "sampled_max_rss_anon_kib": 18572, "sampled_max_rss_file_kib": 16792, "log": "sample-n1000000-u1000-query.log"}
+{"n": 1000000, "u": 1000000, "sample_count": 787, "sampled_highwater_kib": 142720, "sampled_max_rss_anon_kib": 125856, "sampled_max_rss_file_kib": 17088, "log": "sample-n1000000-u1000000-query.log"}
+{"n": 10000000, "u": 1000, "sample_count": 684, "sampled_highwater_kib": 40960, "sampled_max_rss_anon_kib": 24172, "sampled_max_rss_file_kib": 16788, "log": "sample-n10000000-u1000-query.log"}

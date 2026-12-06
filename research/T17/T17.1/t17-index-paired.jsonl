@@ -1,0 +1,15 @@
+{"label": "no_index_hash", "iteration": 1, "query_ms": 72.097, "plan": ["SCAN t", "USE HASH TABLE FOR count(DISTINCT)"], "log": "t17-pairs-no_index_hash-1.log"}
+{"label": "forced_covering_index", "iteration": 1, "query_ms": 29.932, "plan": ["SCAN t USING COVERING INDEX t_chat_id"], "log": "t17-pairs-forced_covering_index-1.log"}
+{"label": "indexed_auto_hash", "iteration": 1, "query_ms": 72.67899999999999, "plan": ["SCAN t", "USE HASH TABLE FOR count(DISTINCT)"], "log": "t17-pairs-indexed_auto_hash-1.log"}
+{"label": "no_index_hash", "iteration": 2, "query_ms": 72.42999999999999, "plan": ["SCAN t", "USE HASH TABLE FOR count(DISTINCT)"], "log": "t17-pairs-no_index_hash-2.log"}
+{"label": "forced_covering_index", "iteration": 2, "query_ms": 30.034000000000002, "plan": ["SCAN t USING COVERING INDEX t_chat_id"], "log": "t17-pairs-forced_covering_index-2.log"}
+{"label": "indexed_auto_hash", "iteration": 2, "query_ms": 70.12400000000001, "plan": ["SCAN t", "USE HASH TABLE FOR count(DISTINCT)"], "log": "t17-pairs-indexed_auto_hash-2.log"}
+{"label": "no_index_hash", "iteration": 3, "query_ms": 71.62599999999999, "plan": ["SCAN t", "USE HASH TABLE FOR count(DISTINCT)"], "log": "t17-pairs-no_index_hash-3.log"}
+{"label": "forced_covering_index", "iteration": 3, "query_ms": 30.022, "plan": ["SCAN t USING COVERING INDEX t_chat_id"], "log": "t17-pairs-forced_covering_index-3.log"}
+{"label": "indexed_auto_hash", "iteration": 3, "query_ms": 70.926, "plan": ["SCAN t", "USE HASH TABLE FOR count(DISTINCT)"], "log": "t17-pairs-indexed_auto_hash-3.log"}
+{"label": "no_index_hash", "iteration": 4, "query_ms": 72.979, "plan": ["SCAN t", "USE HASH TABLE FOR count(DISTINCT)"], "log": "t17-pairs-no_index_hash-4.log"}
+{"label": "forced_covering_index", "iteration": 4, "query_ms": 30.036, "plan": ["SCAN t USING COVERING INDEX t_chat_id"], "log": "t17-pairs-forced_covering_index-4.log"}
+{"label": "indexed_auto_hash", "iteration": 4, "query_ms": 70.00099999999999, "plan": ["SCAN t", "USE HASH TABLE FOR count(DISTINCT)"], "log": "t17-pairs-indexed_auto_hash-4.log"}
+{"label": "no_index_hash", "iteration": 5, "query_ms": 72.008, "plan": ["SCAN t", "USE HASH TABLE FOR count(DISTINCT)"], "log": "t17-pairs-no_index_hash-5.log"}
+{"label": "forced_covering_index", "iteration": 5, "query_ms": 29.905, "plan": ["SCAN t USING COVERING INDEX t_chat_id"], "log": "t17-pairs-forced_covering_index-5.log"}
+{"label": "indexed_auto_hash", "iteration": 5, "query_ms": 70.58399999999999, "plan": ["SCAN t", "USE HASH TABLE FOR count(DISTINCT)"], "log": "t17-pairs-indexed_auto_hash-5.log"}

@@ -1,0 +1,23 @@
+{
+  "label": "no-capacity-release-estimator-candidate",
+  "command": [
+    "/home/arch/turso-nedobot-lab/bench/t17/harness/target/release/t17_distinct",
+    "--mode",
+    "query",
+    "--query",
+    "distinct",
+    "--index",
+    "0",
+    "--n",
+    "1000000",
+    "--u",
+    "1000000",
+    "--db",
+    "/home/arch/turso-nedobot-lab/bench/t17/db/distinct-1m-u1m-dhat.db"
+  ],
+  "returncode": 0,
+  "wall_seconds": 16.26056616799906,
+  "maxrss_kib": 226668,
+  "stdout": "EQP: SCAN t\nEQP: USE HASH TABLE FOR count(DISTINCT)\nEXPLAIN: 0 Init  \nEXPLAIN: 1 Null  \nEXPLAIN: 2 HashClear  \nEXPLAIN: 3 OpenRead  \nEXPLAIN: 4 Rewind  \nEXPLAIN: 5 Column  \nEXPLAIN: 6 HashDistinct  \nEXPLAIN: 7 AggStep  \nEXPLAIN: 8 Next  \nEXPLAIN: 9 AggFinal  \nEXPLAIN: 10 Copy  \nEXPLAIN: 11 ResultRow  \nEXPLAIN: 12 Halt  \nEXPLAIN: 13 Transaction  \nEXPLAIN: 14 Goto  \nresult=1000000 query_seconds=16.104188\n",
+  "stderr": "dhat: Total:     415,399,942 bytes in 1,040,041 blocks\ndhat: At t-gmax: 130,078,092 bytes in 610,569 blocks\ndhat: At t-end:  1,054,176 bytes in 263 blocks\ndhat: The data has been saved to dhat-heap.json, and is viewable with dhat/dh_view.html\n"
+}
