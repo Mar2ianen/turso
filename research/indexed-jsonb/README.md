@@ -1,0 +1,3 @@
+# Indexed JSONB research — not a production format
+
+Contains the four standalone layout prototypes, later compact/relative prototype sources, RFC, harnesses and derived benchmark/semantic results. No Turso production format or ABI was changed. The public `canada.json` and `citm_catalog.json` corpus payloads are intentionally omitted from this branch; their source revisions and Apache/MIT licensing are documented in `corpora/public/README.md`. Temporary `bin-bench.tmp` was excluded. T20 was researched against upstream `ca7c4b4d8751d6528b57f4c1ed62b4fc3223bfc8`; this branch is a research-only file addition on current base `0cda97cffa0e8f0ac034d4b279f4c95f3426e63d`.

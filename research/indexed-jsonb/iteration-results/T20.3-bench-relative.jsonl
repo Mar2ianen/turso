@@ -1,0 +1,2 @@
+{"n":65536,"absolute_bytes":1758376,"relative_bytes":1758376,"absolute_encode_validate_ms":4.179,"relative_encode_validate_ms":4.062,"absolute_cold_lookup_us":0.4400,"relative_cold_lookup_us":0.5010}
+{"n":1000000,"absolute_bytes":27888904,"relative_bytes":27888904,"absolute_encode_validate_ms":54.302,"relative_encode_validate_ms":49.330,"absolute_cold_lookup_us":0.9420,"relative_cold_lookup_us":0.6510}

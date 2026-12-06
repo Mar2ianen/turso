@@ -1,0 +1,11 @@
+[package]
+name = "t20-jsonb-reference"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+anyhow = "1"
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
+turso = { path = "/home/arch/turso-nedobot-lab/bench/t20/worktrees/upstream-ca7/bindings/rust", default-features = false }
+turso_core = { path = "/home/arch/turso-nedobot-lab/bench/t20/worktrees/upstream-ca7/core", default-features = false, features = ["baseline", "fs", "json"] }
+serde_json = "1"

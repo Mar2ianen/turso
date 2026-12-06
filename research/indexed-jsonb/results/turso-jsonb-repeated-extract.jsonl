@@ -1,0 +1,14 @@
+{"engine":"turso-json-extract","storage":"text","n":4,"repetitions":1000,"target":"last","total_ms":0.905710,"per_lookup_us":0.905710,"sum":3000,"json_bytes":57,"stored_bytes":57}
+{"engine":"turso-json-extract","storage":"jsonb","n":4,"repetitions":1000,"target":"last","total_ms":0.847070,"per_lookup_us":0.847070,"sum":3000,"json_bytes":57,"stored_bytes":50}
+{"engine":"turso-json-extract","storage":"text","n":16,"repetitions":1000,"target":"last","total_ms":0.899569,"per_lookup_us":0.899569,"sum":15000,"json_bytes":231,"stored_bytes":231}
+{"engine":"turso-json-extract","storage":"jsonb","n":16,"repetitions":1000,"target":"last","total_ms":0.893567,"per_lookup_us":0.893567,"sum":15000,"json_bytes":231,"stored_bytes":200}
+{"engine":"turso-json-extract","storage":"text","n":128,"repetitions":1000,"target":"last","total_ms":1.439326,"per_lookup_us":1.439326,"sum":127000,"json_bytes":1939,"stored_bytes":1939}
+{"engine":"turso-json-extract","storage":"jsonb","n":128,"repetitions":1000,"target":"last","total_ms":1.418338,"per_lookup_us":1.418338,"sum":127000,"json_bytes":1939,"stored_bytes":1685}
+{"engine":"turso-json-extract","storage":"text","n":4096,"repetitions":1000,"target":"last","total_ms":22.224974,"per_lookup_us":22.224974,"sum":4095000,"json_bytes":68523,"stored_bytes":68523}
+{"engine":"turso-json-extract","storage":"jsonb","n":4096,"repetitions":1000,"target":"last","total_ms":19.926275,"per_lookup_us":19.926275,"sum":4095000,"json_bytes":68523,"stored_bytes":60333}
+{"engine":"turso-json-extract","storage":"text","n":65536,"repetitions":100,"target":"last","total_ms":37.181076,"per_lookup_us":371.810760,"sum":6553500,"json_bytes":1168539,"stored_bytes":1168539}
+{"engine":"turso-json-extract","storage":"jsonb","n":65536,"repetitions":100,"target":"last","total_ms":30.960233,"per_lookup_us":309.602330,"sum":6553500,"json_bytes":1168539,"stored_bytes":1037471}
+{"engine":"turso-json-extract","storage":"text","n":1000000,"repetitions":100,"target":"last","total_ms":1093.466128,"per_lookup_us":10934.661280,"sum":99999900,"json_bytes":18888891,"stored_bytes":18888891}
+{"engine":"turso-json-extract","storage":"jsonb","n":1000000,"repetitions":100,"target":"last","total_ms":810.350728,"per_lookup_us":8103.507280,"sum":99999900,"json_bytes":18888891,"stored_bytes":16888895}
+{"engine":"turso-json-extract","storage":"text","workload":"synthetic-telegram-multipath","repetitions":10000,"total_ms":16.684565,"per_document_us":1.668456,"sum":-990620000,"json_bytes":244,"stored_bytes":244}
+{"engine":"turso-json-extract","storage":"jsonb","workload":"synthetic-telegram-multipath","repetitions":10000,"total_ms":15.775049,"per_document_us":1.577505,"sum":-990620000,"json_bytes":244,"stored_bytes":214}
