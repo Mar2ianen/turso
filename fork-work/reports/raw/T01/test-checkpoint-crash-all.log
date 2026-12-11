@@ -1,0 +1,22 @@
+   Compiling turso_core v0.9.0-pre.8 (/home/arch/turso-work/wt/t01-wal/core)
+   Compiling turso_sqlite v0.9.0-pre.8 (/home/arch/turso-work/wt/t01-wal/sqlite/frontend)
+   Compiling sql_generation v0.9.0-pre.8 (/home/arch/turso-work/wt/t01-wal/sql_generation)
+   Compiling turso-dbhash v0.9.0-pre.8 (/home/arch/turso-work/wt/t01-wal/tools/dbhash)
+   Compiling turso_sdk_kit v0.9.0-pre.8 (/home/arch/turso-work/wt/t01-wal/sdk-kit)
+   Compiling turso v0.9.0-pre.8 (/home/arch/turso-work/wt/t01-wal/bindings/rust)
+   Compiling core_tester v0.9.0-pre.8 (/home/arch/turso-work/wt/t01-wal/tests)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 18.57s
+     Running integration/mod.rs (/home/arch/turso-work/.shared-target/debug/deps/integration_tests-d94f2da2e2f9beca)
+
+running 8 tests
+test checkpoint_crash_atomicity::first_full_commit_on_fresh_database_fsyncs_the_wal ... ok
+test checkpoint_crash_atomicity::full_commit_right_after_truncate_checkpoint_survives_power_loss ... ok
+test checkpoint_crash_atomicity::mvcc_full_commits_survive_power_loss_after_last_connection_closes ... ok
+test checkpoint_crash_atomicity::mvcc_raw_wal_frames_survive_power_loss_after_last_connection_closes ... ok
+test checkpoint_crash_atomicity::checkpoint_backfill_crash_under_synchronous_full_control ... ok
+test checkpoint_crash_atomicity::checkpoint_backfill_crash_under_synchronous_normal_recovers_committed_prefix ... ok
+test checkpoint_crash_atomicity::savepoint_spill_crash_image_matches_sqlite_recovery ... ok
+test checkpoint_crash_atomicity::complete_commit_frame_image_recovers_all_transaction_contents ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 2539 filtered out; finished in 19.93s
+

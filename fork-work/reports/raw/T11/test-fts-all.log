@@ -1,0 +1,30 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.20s
+     Running unittests lib.rs (/home/arch/turso-work/.shared-target/debug/deps/turso_core-4e13af96a9c2301a)
+
+running 23 tests
+test index_method::fts::tests::fts_write_errors_do_not_infer_out_of_memory_from_the_message ... ok
+test index_method::fts::tests::composite_order_pattern_is_registered_before_score_only_patterns ... ok
+test index_method::fts::tests::chunk_assembly_rejects_stray_chunk_numbers_without_panicking ... ok
+test index_method::fts::tests::indexed_text_is_not_duplicated_in_tantivy_document_store ... ok
+test index_method::fts::tests::query_limit_is_exact_and_bounded_by_live_documents ... ok
+test index_method::fts::tests::field_weights_accept_finite_positive_boundaries ... ok
+test index_method::fts::tests::fts_cost_estimate_applies_literal_limit_to_output_rows ... ok
+test index_method::fts::tests::field_weights_rename_column ... ok
+test index_method::fts::tests::segment_byte_cache_counts_spare_file_capacity ... ok
+test index_method::fts::tests::score_result_uses_the_fields_selected_by_the_query ... ok
+test index_method::fts::tests::segment_byte_cache_keeps_newest_and_respects_budget ... ok
+test index_method::fts::tests::snapshot_directory_reads_shared_file_bytes_without_copying ... ok
+test index_method::fts::tests::segment_build_round_trips_through_synthesized_snapshot ... ok
+test index_method::fts::tests::merged_segment_files_can_be_rekeyed_to_a_minted_id ... ok
+test index_method::fts::tests::tombstoned_docs_are_invisible_at_the_reader_level ... ok
+test index_method::fts::tests::snapshots_with_different_segment_sets_do_not_share_searchers ... ok
+test index_method::fts::tests::segment_load_reads_the_identities_the_build_wrote ... ok
+test index_method::fts::tests::rowid_lookup_uses_current_deletes_with_reordered_segments ... ok
+test index_method::fts::tests::composite_top_k_is_only_used_for_explicit_score_rowid_order ... ok
+test index_method::fts::tests::query_rowid_readers_follow_cached_searcher_order_and_snapshot ... ok
+test index_method::fts::tests::merge_keeps_document_identities_and_retires_only_dropped_tombstones ... ok
+test index_method::fts::tests::segment_load_rejects_the_old_identity_field ... ok
+test index_method::fts::tests::segment_files_do_not_depend_on_the_writer_memory_budget ... ok
+
+test result: ok. 23 passed; 0 failed; 0 ignored; 0 measured; 1973 filtered out; finished in 0.09s
+

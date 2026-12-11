@@ -1,0 +1,12 @@
+   Compiling turso_core v0.9.0-pre.8 (/home/arch/turso-work/wt/t01-wal/core)
+   Compiling rustix v1.0.7
+   Compiling io-uring v0.7.6
+   Compiling tempfile v3.20.0
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 38.80s
+     Running unittests lib.rs (/home/arch/turso-work/.shared-target/debug/deps/turso_core-2efc4ef66584c556)
+
+running 1 test
+test io::io_uring::tests::completion_group_retains_vectored_write_payload_until_cqe ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1970 filtered out; finished in 0.00s
+
