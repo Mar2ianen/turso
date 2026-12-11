@@ -5,7 +5,7 @@ Statuses: TODO / CLAIMED / BLOCKED / REVIEW / VERIFIED. Claim in a coordinated u
 | ID | Task | Dependencies for completion | Status |
 |---|---|---|---|
 | T00 | Baseline / CI | — | VERIFIED |
-| T01 | WAL | T00 | CLAIMED |
+| T01 | WAL | T00 | REVIEW |
 | T02 | DISTINCT | T00 | TODO |
 | T03 | GROUP BY | T00 | TODO |
 | T04 | JSONB | T00 | TODO |
@@ -15,7 +15,7 @@ Statuses: TODO / CLAIMED / BLOCKED / REVIEW / VERIFIED. Claim in a coordinated u
 | T08 | Matryoshka | T06,T07 | TODO |
 | T09 | Dense cache | T06,T20 (snapshot contract) | TODO |
 | T10 | ANN planner | T06,T08,T09 | TODO |
-| T11 | Tantivy | T00 | CLAIMED |
+| T11 | Tantivy | T00 | REVIEW |
 | T12 | Hybrid search | T10,T11,T20 | TODO |
 | T13 | Embedding API | T00 | TODO |
 | T14 | Query IR | T00 | TODO |
@@ -35,3 +35,5 @@ Coordination log:
 - T00: owner=main session, worktree=/home/arch/turso-work/turso branch=t00-baseline, base=fork main 0a340583eabbfeaea1f64c63290f85ec62b64173, evidence=fork-work/reports/T00-baseline.md, status CLAIMED->REVIEW->VERIFIED 2026-12-11, integration=e259ea821253c030d35072f852b317a978f75c4e, review=APPROVE-WITH-FIXES applied.
 - T01: owner=main session (+T01 research/correctness subagent ses), worktree=wt/t01-wal (pending audit choice c455f9b vs t16/bounded-memory-wal), base=fork main 0a340583ea, CLAIMED 2026-12-11.
 - T11: owner=main session (+T11 research subagent ses), worktree=wt/t11-tantivy (pending audit), base=fork main 0a340583ea, CLAIMED 2026-12-11.
+- T01: branches t01-wal-streaming 896134797a+8e4272c53a pushed; review APPROVE-WITH-FIXES, fix done; RSS/Quint/lost-ack gates open; evidence fork-work/reports/T01-wal-streaming.md.
+- T11: branches t11-composite-top-k (48df0fc951,9a9fa9fb72,4d7fb6fb7c) + t11-ru-tokenizer (...+c285a1225f) pushed; review APPROVE-WITH-FIXES both; benchmark gate open; evidence fork-work/reports/T11-tantivy-fts.md.

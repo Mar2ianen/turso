@@ -1,0 +1,9 @@
+   Compiling turso_core v0.9.0-pre.8 (/home/arch/turso-work/wt/t01-wal/core)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 8.94s
+     Running unittests lib.rs (/home/arch/turso-work/.shared-target/debug/deps/turso_core-9aed88cfac10577d)
+
+running 1 test
+test storage::pager::tests::commit_rereads_cached_page_evicted_after_scan ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1967 filtered out; finished in 0.08s
+

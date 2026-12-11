@@ -70,6 +70,7 @@ bisected.sql
 *.log
 # fork-work evidence logs are tracked on purpose (see fork-work/reports/)
 !fork-work/reports/raw/*.log
+!fork-work/reports/raw/**/*.log
 
 *.db-log
 settings.local.json
