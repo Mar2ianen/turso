@@ -698,7 +698,17 @@ impl IndexMethodCursor for VectorSparseInvertedIndexMethodCursor {
                             )
                             .into());
                         };
-                        let data = Vector::from_slice_owned(data)?;
+                        // Borrowed slices avoid a copy per candidate, but
+                        // the f32 sparse accessors require 4-byte alignment;
+                        // record payloads are not guaranteed aligned, so
+                        // fall back to an owned copy when misaligned.
+                        let data_owned;
+                        let data = if data.as_ptr() as usize % 4 == 0 {
+                            Vector::from_slice(data)?
+                        } else {
+                            data_owned = Vector::from_slice_owned(data)?;
+                            data_owned
+                        };
                         if !matches!(data.vector_type, VectorType::Float32Sparse) {
                             return Err(LimboError::InternalError(
                                 "table column value must be sparse vector".to_string(),
@@ -711,7 +721,13 @@ impl IndexMethodCursor for VectorSparseInvertedIndexMethodCursor {
                             )
                             .into());
                         };
-                        let arg = Vector::from_slice_owned(arg)?;
+                        let arg_owned;
+                        let arg = if arg.as_ptr() as usize % 4 == 0 {
+                            Vector::from_slice(arg)?
+                        } else {
+                            arg_owned = Vector::from_slice_owned(arg)?;
+                            arg_owned
+                        };
                         if !matches!(arg.vector_type, VectorType::Float32Sparse) {
                             return Err(LimboError::InternalError(
                                 "first value must be sparse vector".to_string(),
