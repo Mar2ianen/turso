@@ -1,0 +1,1637 @@
+=== TURSO_HASH_AGG=1 default ===
+make: вход в каталог «/home/arch/turso-work/wt/t03-groupby/sqlite/conformance»
+cd /home/arch/turso-work/wt/t03-groupby && cargo build  --package turso_cli --features test_helper
+   Compiling turso_core v0.9.0-pre.8 (/home/arch/turso-work/wt/t03-groupby/core)
+   Compiling turso_cli v0.9.0-pre.8 (/home/arch/turso-work/wt/t03-groupby/cli)
+warning: function `clean_up_target_build_after_error` is never used
+   --> core/vdbe/vacuum.rs:539:8
+    |
+539 | pub fn clean_up_target_build_after_error(
+    |        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+    = note: `#[warn(dead_code)]` on by default
+
+   Compiling turso_sqlite v0.9.0-pre.8 (/home/arch/turso-work/wt/t03-groupby/sqlite/frontend)
+   Compiling turso_sync_engine v0.9.0-pre.8 (/home/arch/turso-work/wt/t03-groupby/sync/engine)
+warning: `turso_core` (lib) generated 1 warning
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 33.85s
+cargo build --manifest-path /home/arch/turso-work/wt/t03-groupby/testing/sqltest-sqlite/Cargo.toml 
+   Compiling unicode-ident v1.0.18
+   Compiling aho-corasick v1.1.3
+   Compiling glob v0.3.2
+   Compiling rustix v1.0.7
+   Compiling proc-macro2 v1.0.94
+   Compiling clang-sys v1.8.1
+   Compiling quote v1.0.45
+   Compiling syn v2.0.100
+   Compiling regex-automata v0.4.13
+   Compiling rustix v0.38.44
+   Compiling regex v1.12.2
+   Compiling which v4.4.2
+   Compiling miniz_oxide v0.8.5
+   Compiling synstructure v0.13.1
+   Compiling prettyplease v0.2.34
+   Compiling darling_core v0.20.11
+   Compiling backtrace v0.3.74
+   Compiling backtrace-ext v0.2.1
+   Compiling terminal_size v0.4.2
+   Compiling hashbrown v0.15.2
+   Compiling indexmap v2.11.1
+   Compiling parking_lot v0.12.4
+   Compiling getrandom v0.3.2
+   Compiling anodized-core v0.5.1
+   Compiling tempfile v3.20.0
+   Compiling petgraph v0.7.1
+   Compiling bindgen v0.66.1
+   Compiling bindgen v0.69.5
+   Compiling turso_core v0.9.0-pre.8 (/home/arch/turso-work/wt/t03-groupby/core)
+   Compiling fs4 v0.13.1
+   Compiling itertools v0.10.5
+   Compiling io-uring v0.7.6
+   Compiling logos-codegen v0.16.0
+   Compiling portable-atomic v1.11.0
+   Compiling hashlink v0.10.0
+   Compiling console v0.15.11
+   Compiling unsafe-libyaml v0.2.11
+   Compiling number_prefix v0.4.0
+   Compiling chumsky v0.13.0
+   Compiling rusqlite v0.37.0
+   Compiling indicatif v0.17.11
+   Compiling num_cpus v1.17.0
+   Compiling similar v2.7.0
+   Compiling deunicode v1.6.2
+   Compiling query-result-oracle v0.9.0-pre.8 (/home/arch/turso-work/wt/t03-groupby/testing/query-result-oracle)
+   Compiling serde_derive v1.0.228
+   Compiling zerofrom-derive v0.1.6
+   Compiling yoke-derive v0.8.2
+   Compiling zerovec-derive v0.11.3
+   Compiling displaydoc v0.2.5
+   Compiling futures-macro v0.3.31
+   Compiling zerofrom v0.1.6
+   Compiling yoke v0.8.2
+   Compiling zerovec v0.11.6
+   Compiling async-trait v0.1.89
+   Compiling futures-util v0.3.31
+   Compiling tinystr v0.8.3
+   Compiling thiserror-impl v2.0.16
+   Compiling darling_macro v0.20.11
+   Compiling darling v0.20.11
+   Compiling icu_locale_core v2.2.0
+   Compiling serde v1.0.228
+   Compiling potential_utf v0.1.5
+   Compiling zerotrie v0.2.4
+   Compiling thiserror v2.0.16
+   Compiling icu_collections v2.2.0
+   Compiling icu_provider v2.2.0
+   Compiling tantivy-common v0.11.0
+   Compiling serde_json v1.0.140
+   Compiling tracing-attributes v0.1.28
+   Compiling miette-derive v7.6.0
+   Compiling prost-derive v0.13.5
+   Compiling strum_macros v0.26.4
+   Compiling turso_macros v0.9.0-pre.8 (/home/arch/turso-work/wt/t03-groupby/macros)
+   Compiling miette v7.6.0
+   Compiling tracing v0.1.41
+   Compiling bytemuck_derive v1.9.3
+   Compiling strum v0.26.3
+   Compiling prost v0.13.5
+   Compiling bytemuck v1.23.1
+   Compiling tantivy-stacker v0.7.0
+   Compiling tantivy-sstable v0.7.0
+   Compiling bon-macros v3.8.2
+   Compiling thiserror-impl v1.0.69
+   Compiling typetag-impl v0.2.21
+   Compiling thiserror v1.0.69
+   Compiling tantivy-columnar v0.7.0
+   Compiling typetag v0.2.21
+   Compiling prost-types v0.13.5
+   Compiling tracing-subscriber v0.3.20
+   Compiling bon v3.8.2
+   Compiling tantivy-query-grammar v0.26.0
+   Compiling icu_properties v2.2.0
+   Compiling icu_normalizer v2.2.0
+   Compiling icu_locale v2.2.0
+   Compiling tantivy-tokenizer-api v0.7.0
+   Compiling uuid v1.17.0
+   Compiling rust-stemmers v1.2.0
+   Compiling sketches-ddsketch v0.4.0
+   Compiling anodized-macros v0.5.1
+   Compiling aristo-macros v0.4.1
+   Compiling anodized v0.5.1
+   Compiling icu_collator v2.2.0
+   Compiling aristo v0.4.1
+   Compiling prost-build v0.13.5
+   Compiling tantivy v0.26.2
+   Compiling pack1 v1.0.0
+   Compiling roaring v0.11.2
+   Compiling polling v3.7.4
+   Compiling pg_query v18.1.0
+   Compiling turso_sdk_kit v0.9.0-pre.8 (/home/arch/turso-work/wt/t03-groupby/sdk-kit)
+   Compiling tracing-appender v0.2.3
+   Compiling futures-executor v0.3.31
+   Compiling turso_ast v0.9.0-pre.8 (/home/arch/turso-work/wt/t03-groupby/ast)
+   Compiling turso_ext v0.9.0-pre.8 (/home/arch/turso-work/wt/t03-groupby/extensions/core)
+   Compiling clap_derive v4.5.47
+   Compiling turso_parser v0.9.0-pre.8 (/home/arch/turso-work/wt/t03-groupby/sqlite/parser)
+   Compiling tokio-macros v2.5.0
+   Compiling turso_sdk_kit_macros v0.9.0-pre.8 (/home/arch/turso-work/wt/t03-groupby/sdk-kit-macros)
+   Compiling logos-derive v0.16.0
+   Compiling logos v0.16.0
+   Compiling tokio v1.47.0
+   Compiling clap v4.5.47
+   Compiling futures v0.3.31
+   Compiling turso_pg_client v0.9.0-pre.8 (/home/arch/turso-work/wt/t03-groupby/postgres/client)
+   Compiling serde_yaml v0.9.34+deprecated
+   Compiling dummy v0.11.0
+   Compiling fake v4.4.0
+   Compiling sqltest v0.1.0 (/home/arch/turso-work/wt/t03-groupby/testing/sqltest)
+warning: function `clean_up_target_build_after_error` is never used
+   --> core/vdbe/vacuum.rs:539:8
+    |
+539 | pub fn clean_up_target_build_after_error(
+    |        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+    = note: `#[warn(dead_code)]` on by default
+
+   Compiling turso_sqlite v0.9.0-pre.8 (/home/arch/turso-work/wt/t03-groupby/sqlite/frontend)
+warning: `turso_core` (lib) generated 1 warning
+   Compiling turso v0.9.0-pre.8 (/home/arch/turso-work/wt/t03-groupby/bindings/rust)
+   Compiling sqltest-sqlite v0.1.0 (/home/arch/turso-work/wt/t03-groupby/testing/sqltest-sqlite)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 1m 09s
+cargo run --manifest-path /home/arch/turso-work/wt/t03-groupby/testing/sqltest-sqlite/Cargo.toml --bin sqltest  run sqlite-sqltests/groupby/default.sqltest --binary /home/arch/turso-work/wt/t03-groupby/target/debug/tursodb 
+warning: function `clean_up_target_build_after_error` is never used
+   --> core/vdbe/vacuum.rs:539:8
+    |
+539 | pub fn clean_up_target_build_after_error(
+    |        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+    = note: `#[warn(dead_code)]` on by default
+
+warning: `turso_core` (lib) generated 1 warning
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.18s
+     Running `/home/arch/turso-work/.shared-target/debug/sqltest run sqlite-sqltests/groupby/default.sqltest --binary /home/arch/turso-work/wt/t03-groupby/target/debug/tursodb`
+Generating default databases...
+[1msqlite-sqltests/groupby/default.sqltest[0m
+  [[32mPASS[0m] complex_order_by_expression_containing_aggregate [2m(3.80ms)[0m
+  [[32mPASS[0m] more_args_than_aggregates                [2m(1.36ms)[0m
+  [[31mFAIL[0m] group_by_order_by                        [2m(30.65ms)[0m
+  [[31mFAIL[0m] proper-sort-order                        [2m(27.17ms)[0m
+  [[32mPASS[0m] group_by_without_aggs                    [2m(54.73ms)[0m
+  [[32mPASS[0m] distinct_agg_functions                   [2m(59.20ms)[0m
+  [[32mPASS[0m] group_by_multiple_aggregates_2           [2m(59.82ms)[0m
+  [[32mPASS[0m] complex_result_expression_containing_aggregate [2m(1.19ms)[0m
+  [[32mPASS[0m] group_by_order_by_aggregate              [2m(30.83ms)[0m
+  [[32mPASS[0m] complex_result_expression_containing_aggregate_and_rowid [2m(1.00ms)[0m
+  [[32mPASS[0m] complex_having_expression_containing_aggregate [2m(1.17ms)[0m
+  [[31mFAIL[0m] group_by_order_by                        [2m(67.97ms)[0m
+  [[31mFAIL[0m] group_by_column_number                   [2m(78.81ms)[0m
+  [[31mFAIL[0m] group_by_count_star                      [2m(79.11ms)[0m
+  [[32mPASS[0m] groupby_orderby_removal_regression_test  [2m(999.33µs)[0m
+  [[32mPASS[0m] group_by_no_sorting_required             [2m(1.23ms)[0m
+  [[31mFAIL[0m] group_by_two_joined_columns              [2m(30.15ms)[0m
+  [[32mPASS[0m] group_by_no_sorting_required_and_const_agg_arg [2m(6.17ms)[0m
+  [[32mPASS[0m] group_by_multiple_aggregates_2           [2m(61.47ms)[0m
+  [[31mFAIL[0m] group_by                                 [2m(97.09ms)[0m
+  [[31mFAIL[0m] group_by                                 [2m(97.15ms)[0m
+  [[31mFAIL[0m] group_by_and_binary_expression_that_depends_on_two_aggregates [2m(110.38ms)[0m
+  [[32mPASS[0m] group_by_order_by_aggregate              [2m(69.23ms)[0m
+  [[32mPASS[0m] group_by_without_aggs                    [2m(51.70ms)[0m
+  [[31mFAIL[0m] having_with_binary_cond                  [2m(153.30ms)[0m
+  [[31mFAIL[0m] group_by_count_star_in_expression        [2m(75.92ms)[0m
+  [[31mFAIL[0m] group_by_count_star_in_expression        [2m(72.64ms)[0m
+  [[31mFAIL[0m] group_by_and_binary_expression_that_depends_on_two_aggregates [2m(115.87ms)[0m
+  [[32mPASS[0m] group_by_function_expression             [2m(69.87ms)[0m
+  [[32mPASS[0m] group_by_function_expression_ridiculous  [2m(100.71ms)[0m
+  [[32mPASS[0m] group_by_complex_order_by                [2m(133.09ms)[0m
+  [[32mPASS[0m] group_by_complex_order_by                [2m(125.03ms)[0m
+  [[31mFAIL[0m] group_by_two_joined_columns              [2m(70.93ms)[0m
+  [[31mFAIL[0m] group_by_count_no_args_in_expression     [2m(72.81ms)[0m
+  [[31mFAIL[0m] group_by_count_no_args_in_expression     [2m(73.98ms)[0m
+  [[31mFAIL[0m] having                                   [2m(142.31ms)[0m
+  [[32mPASS[0m] group_by_function_expression             [2m(68.36ms)[0m
+  [[31mFAIL[0m] group_by_multiple_aggregates             [2m(188.03ms)[0m
+  [[31mFAIL[0m] column_alias_in_group_by_order_by_having [2m(21.97ms)[0m
+  [[31mFAIL[0m] group_by_count_star                      [2m(74.41ms)[0m
+  [[31mFAIL[0m] having_with_scalar_fn_over_aggregate     [2m(112.80ms)[0m
+  [[32mPASS[0m] group_by_function_expression_ridiculous  [2m(100.96ms)[0m
+  [[31mFAIL[0m] group_by_no_sorting_required             [2m(55.97ms)[0m
+  [[32mPASS[0m] complex_result_expression_containing_aggregate [2m(1.26ms)[0m
+  [[32mPASS[0m] complex_result_expression_containing_aggregate_and_rowid [2m(1.04ms)[0m
+  [[32mPASS[0m] complex_having_expression_containing_aggregate [2m(1.26ms)[0m
+  [[32mPASS[0m] complex_order_by_expression_containing_aggregate [2m(1.24ms)[0m
+  [[32mPASS[0m] more_args_than_aggregates                [2m(1.17ms)[0m
+  [[32mPASS[0m] group_by_no_sorting_required_and_const_agg_arg [2m(51.70ms)[0m
+  [[31mFAIL[0m] group_by_multiple_aggregates             [2m(185.74ms)[0m
+  [[31mFAIL[0m] group_by_column_number                   [2m(74.76ms)[0m
+  [[31mFAIL[0m] column_alias_in_group_by_order_by_having [2m(22.34ms)[0m
+  [[31mFAIL[0m] groupby_orderby_removal_regression_test  [2m(87.34ms)[0m
+  [[31mFAIL[0m] having_with_scalar_fn_over_aggregate     [2m(117.97ms)[0m
+  [[32mPASS[0m] distinct_agg_functions                   [2m(58.13ms)[0m
+  [[31mFAIL[0m] group_by_complex_order_by_2              [2m(155.22ms)[0m
+  [[31mFAIL[0m] having                                   [2m(126.03ms)[0m
+  [[31mFAIL[0m] group_by_complex_order_by_2              [2m(141.57ms)[0m
+  [[31mFAIL[0m] having_with_binary_cond                  [2m(124.73ms)[0m
+  [[31mFAIL[0m] proper-sort-order                        [2m(54.49ms)[0m
+  [[32mPASS[0m] having_with_multiple_conditions          [2m(114.70ms)[0m
+  [[32mPASS[0m] having_with_multiple_conditions          [2m(104.06ms)[0m
+
+[1m[31mFailures:[39m[0m
+
+[31m── group_by_order_by (sqlite-sqltests/groupby/default.sqltest) - :default:[39m
+   --- expected
+   +++ actual
+   +Edmond|shirt|83
+   +Roscoe|shorts|27
+   +Darryl|sneakers|18
+    Lexie|accessories|17
+   -Lesley|boots|41
+    Chaz|cap|10
+    Gerald|coat|48
+   +Krystel|sweater|88
+   +Nikko|sweatshirt|39
+    Dan|hat|31
+   -Lilly|jeans|33
+   -Edmond|shirt|83
+   -Roscoe|shorts|27
+   -Darryl|sneakers|18
+   -Krystel|sweater|88
+   +Lilly|jeans|33
+
+[31m── proper-sort-order (sqlite-sqltests/groupby/default.sqltest) - :default:[39m
+   --- expected
+   +++ actual
+   -Roscoe|1
+   +Krystel|1
+   +Chaz|1
+    Nikko|1
+    Lilly|1
+   +Roscoe|1
+    Lexie|1
+   +Gerald|1
+    Lesley|1
+   -Krystel|1
+   -Gerald|1
+   +Dan|1
+    Edmond|1
+   -Darryl|1
+   -Dan|1
+   -Chaz|1
+   +Darryl|1
+
+[31m── group_by_order_by (sqlite-sqltests/groupby/default.sqltest) - :default-no-rowidalias:[39m
+   --- expected
+   +++ actual
+   +Edmond|shirt|83
+   +Roscoe|shorts|27
+   +Darryl|sneakers|18
+    Lexie|accessories|17
+   -Lesley|boots|41
+    Chaz|cap|10
+    Gerald|coat|48
+   +Krystel|sweater|88
+   +Nikko|sweatshirt|39
+    Dan|hat|31
+   -Lilly|jeans|33
+   -Edmond|shirt|83
+   -Roscoe|shorts|27
+   -Darryl|sneakers|18
+   -Krystel|sweater|88
+   +Lilly|jeans|33
+
+[31m── group_by_column_number (sqlite-sqltests/groupby/default.sqltest) - :default:[39m
+   --- expected
+   +++ actual
+   -Aaliyah|5
+   +Kyleigh|4
+
+[31m── group_by_count_star (sqlite-sqltests/groupby/default.sqltest) - :default:[39m
+   --- expected
+   +++ actual
+   -Aaliyah|5
+   +Kyleigh|4
+
+[31m── group_by_two_joined_columns (sqlite-sqltests/groupby/default.sqltest) - :default:[39m
+   --- expected
+   +++ actual
+   -Chaz|cap|10
+   -Dan|hat|31
+   +Nikko|sweatshirt|39
+   +Krystel|sweater|88
+    Darryl|sneakers|18
+   +Gerald|coat|48
+   +Dan|hat|31
+   +Lilly|jeans|33
+    Edmond|shirt|83
+   -Gerald|coat|48
+   -Krystel|sweater|88
+   -Lesley|boots|41
+    Lexie|accessories|17
+   -Lilly|jeans|33
+   -Nikko|sweatshirt|39
+   +Lesley|boots|41
+   +Roscoe|shorts|27
+
+[31m── group_by (sqlite-sqltests/groupby/default.sqltest) - :default:[39m
+   --- expected
+   +++ actual
+   -Aaliyah|362
+   -Aaron|172
+   -Abagail|212
+   -Abbey|181
+   -Abbie|184
+   -Abbigail|70
+   -Abby|197
+   -Abdul|291
+   -Abdullah|214
+   -Abel|168
+   +Naomie|167
+   +Augusta|150
+   +Angelita|269
+   +Viviane|62
+   +Gerhard|138
+   +Cicero|104
+   +Delfina|12
+   +Concepcion|168
+   +Zita|149
+   +Sigurd|412
+
+[31m── group_by (sqlite-sqltests/groupby/default.sqltest) - :default-no-rowidalias:[39m
+   --- expected
+   +++ actual
+   -Aaliyah|362
+   -Aaron|172
+   -Abagail|212
+   -Abbey|181
+   -Abbie|184
+   -Abbigail|70
+   -Abby|197
+   -Abdul|291
+   -Abdullah|214
+   -Abel|168
+   +Naomie|167
+   +Augusta|150
+   +Angelita|269
+   +Viviane|62
+   +Gerhard|138
+   +Cicero|104
+   +Delfina|12
+   +Concepcion|168
+   +Zita|149
+   +Sigurd|412
+
+[31m── group_by_and_binary_expression_that_depends_on_two_aggregates (sqlite-sqltests/groupby/default.sqltest) - :default:[39m
+   --- expected
+   +++ actual
+   -Aaliyah|367
+   -Aaron|175
+   -Abagail|217
+   -Abbey|185
+   -Abbie|187
+   +Naomie|171
+   +Augusta|153
+   +Angelita|275
+   +Viviane|64
+   +Gerhard|141
+
+[31m── having_with_binary_cond (sqlite-sqltests/groupby/default.sqltest) - :default:[39m
+   --- expected
+   +++ actual
+   -Amely|616
+   -Rocky|616
+   +Rocky|616
+   +Amely|616
+
+[31m── group_by_count_star_in_expression (sqlite-sqltests/groupby/default.sqltest) - :default:[39m
+   --- expected
+   +++ actual
+   -Aaliyah|2
+   -Aaron|0
+   -Abagail|2
+   +Kyleigh|1
+   +Anastasia|0
+   +Naomie|1
+
+[31m── group_by_count_star_in_expression (sqlite-sqltests/groupby/default.sqltest) - :default-no-rowidalias:[39m
+   --- expected
+   +++ actual
+   -Aaliyah|2
+   -Aaron|0
+   -Abagail|2
+   +Kyleigh|1
+   +Anastasia|0
+   +Naomie|1
+
+[31m── group_by_and_binary_expression_that_depends_on_two_aggregates (sqlite-sqltests/groupby/default.sqltest) - :default-no-rowidalias:[39m
+   --- expected
+   +++ actual
+   -Aaliyah|367
+   -Aaron|175
+   -Abagail|217
+   -Abbey|185
+   -Abbie|187
+   +Naomie|171
+   +Augusta|153
+   +Angelita|275
+   +Viviane|64
+   +Gerhard|141
+
+[31m── group_by_two_joined_columns (sqlite-sqltests/groupby/default.sqltest) - :default-no-rowidalias:[39m
+   --- expected
+   +++ actual
+   -Chaz|cap|10
+   -Dan|hat|31
+   +Nikko|sweatshirt|39
+   +Krystel|sweater|88
+    Darryl|sneakers|18
+   +Gerald|coat|48
+   +Dan|hat|31
+   +Lilly|jeans|33
+    Edmond|shirt|83
+   -Gerald|coat|48
+   -Krystel|sweater|88
+   -Lesley|boots|41
+    Lexie|accessories|17
+   -Lilly|jeans|33
+   -Nikko|sweatshirt|39
+   +Lesley|boots|41
+   +Roscoe|shorts|27
+
+[31m── group_by_count_no_args_in_expression (sqlite-sqltests/groupby/default.sqltest) - :default:[39m
+   --- expected
+   +++ actual
+   -Aaliyah|2
+   -Aaron|0
+   -Abagail|2
+   +Kyleigh|1
+   +Anastasia|0
+   +Naomie|1
+
+[31m── group_by_count_no_args_in_expression (sqlite-sqltests/groupby/default.sqltest) - :default-no-rowidalias:[39m
+   --- expected
+   +++ actual
+   -Aaliyah|2
+   -Aaron|0
+   -Abagail|2
+   +Kyleigh|1
+   +Anastasia|0
+   +Naomie|1
+
+[31m── having (sqlite-sqltests/groupby/default.sqltest) - :default-no-rowidalias:[39m
+   --- expected
+   +++ actual
+   +Sallie|100.0
+    Stefanie|100.0
+   -Sallie|100.0
+   +Casimer|100.0
+    Jennifer|100.0
+   -Geo|100.0
+   -Casimer|100.0
+   +Geo|100.0
+
+[31m── group_by_multiple_aggregates (sqlite-sqltests/groupby/default.sqltest) - :default:[39m
+   --- expected
+   +++ actual
+   -Daniella|1|1
+    Oleta|1|1
+   +Trinity|1|1
+    Raymundo|1|1
+    Rebeca|1|1
+   -Trinity|1|1
+   -Dwight|2|1
+   +Daniella|1|1
+   +Leonor|2|1
+   +Sydni|2|1
+    Lambert|2|1
+   -Leonor|2|1
+    Ruth|2|1
+   -Sydni|2|1
+   +Wilfred|2|1
+
+[31m── column_alias_in_group_by_order_by_having (sqlite-sqltests/groupby/default.sqltest) - :default-no-rowidalias:[39m
+   --- expected
+   +++ actual
+    Trystan|10
+   -America|11
+   -Jaida|11
+   +Jaida|11
+   +America|11
+
+[31m── group_by_count_star (sqlite-sqltests/groupby/default.sqltest) - :default-no-rowidalias:[39m
+   --- expected
+   +++ actual
+   -Aaliyah|5
+   +Kyleigh|4
+
+[31m── having_with_scalar_fn_over_aggregate (sqlite-sqltests/groupby/default.sqltest) - :default:[39m
+   --- expected
+   +++ actual
+   -Amely|10 people with this name
+    Clifton|10 people with this name
+   +Neha|10 people with this name
+    Garnett|10 people with this name
+   -Neha|10 people with this name
+   -Rosemary|10 people with this name
+   +Rosemary|10 people with this name
+   +Amely|10 people with this name
+
+[31m── group_by_no_sorting_required (sqlite-sqltests/groupby/default.sqltest) - :default-no-rowidalias:[39m
+   --- expected
+   +++ actual
+   -1|96
+   -2|117
+   -3|78
+   +90|99
+   +66|106
+   +45|96
+
+[31m── group_by_multiple_aggregates (sqlite-sqltests/groupby/default.sqltest) - :default-no-rowidalias:[39m
+   --- expected
+   +++ actual
+   -Daniella|1|1
+    Oleta|1|1
+   +Trinity|1|1
+    Raymundo|1|1
+    Rebeca|1|1
+   -Trinity|1|1
+   -Dwight|2|1
+   +Daniella|1|1
+   +Leonor|2|1
+   +Sydni|2|1
+    Lambert|2|1
+   -Leonor|2|1
+    Ruth|2|1
+   -Sydni|2|1
+   +Wilfred|2|1
+
+[31m── group_by_column_number (sqlite-sqltests/groupby/default.sqltest) - :default-no-rowidalias:[39m
+   --- expected
+   +++ actual
+   -Aaliyah|5
+   +Kyleigh|4
+
+[31m── column_alias_in_group_by_order_by_having (sqlite-sqltests/groupby/default.sqltest) - :default:[39m
+   --- expected
+   +++ actual
+    Trystan|10
+   -America|11
+   -Jaida|11
+   +Jaida|11
+   +America|11
+
+[31m── groupby_orderby_removal_regression_test (sqlite-sqltests/groupby/default.sqltest) - :default-no-rowidalias:[39m
+   --- expected
+   +++ actual
+   -1|Parker|1
+   -2|Zemlak|1
+   -3|Doyle|1
+   +2855|Runte|1
+   +6238|Hegmann|1
+   +1628|Schulist|1
+
+[31m── having_with_scalar_fn_over_aggregate (sqlite-sqltests/groupby/default.sqltest) - :default-no-rowidalias:[39m
+   --- expected
+   +++ actual
+   -Amely|10 people with this name
+    Clifton|10 people with this name
+   +Neha|10 people with this name
+    Garnett|10 people with this name
+   -Neha|10 people with this name
+   -Rosemary|10 people with this name
+   +Rosemary|10 people with this name
+   +Amely|10 people with this name
+
+[31m── group_by_complex_order_by_2 (sqlite-sqltests/groupby/default.sqltest) - :default:[39m
+   --- expected
+   +++ actual
+   +Rocky|616
+    Amely|616
+   -Rocky|616
+    Daren|597
+    Rosemary|591
+    America|575
+    Trystan|549
+    Morton|547
+    Sheldon|535
+   -Garnett|515
+   -Neha|515
+   +Neha|515
+   +Garnett|515
+
+[31m── having (sqlite-sqltests/groupby/default.sqltest) - :default:[39m
+   --- expected
+   +++ actual
+   +Sallie|100.0
+    Stefanie|100.0
+   -Sallie|100.0
+   +Casimer|100.0
+    Jennifer|100.0
+   -Geo|100.0
+   -Casimer|100.0
+   +Geo|100.0
+
+[31m── group_by_complex_order_by_2 (sqlite-sqltests/groupby/default.sqltest) - :default-no-rowidalias:[39m
+   --- expected
+   +++ actual
+   +Rocky|616
+    Amely|616
+   -Rocky|616
+    Daren|597
+    Rosemary|591
+    America|575
+    Trystan|549
+    Morton|547
+    Sheldon|535
+   -Garnett|515
+   -Neha|515
+   +Neha|515
+   +Garnett|515
+
+[31m── having_with_binary_cond (sqlite-sqltests/groupby/default.sqltest) - :default-no-rowidalias:[39m
+   --- expected
+   +++ actual
+   -Amely|616
+   -Rocky|616
+   +Rocky|616
+   +Amely|616
+
+[31m── proper-sort-order (sqlite-sqltests/groupby/default.sqltest) - :default-no-rowidalias:[39m
+   --- expected
+   +++ actual
+   -Roscoe|1
+   +Krystel|1
+   +Chaz|1
+    Nikko|1
+    Lilly|1
+   +Roscoe|1
+    Lexie|1
+   +Gerald|1
+    Lesley|1
+   -Krystel|1
+   -Gerald|1
+   +Dan|1
+    Edmond|1
+   -Darryl|1
+   -Dan|1
+   -Chaz|1
+   +Darryl|1
+
+[1mSummary:[0m
+  [32m30 passed[39m, [31m32 failed[39m
+  [2mTotal time: 428.34ms[0m
+
+[1m[31mSome tests failed.[39m[0m
+make: *** [Makefile:105: run-one] Ошибка 1
+make: выход из каталога «/home/arch/turso-work/wt/t03-groupby/sqlite/conformance»
+=== TURSO_HASH_AGG=1 text-keys ===
+make: вход в каталог «/home/arch/turso-work/wt/t03-groupby/sqlite/conformance»
+cd /home/arch/turso-work/wt/t03-groupby && cargo build  --package turso_cli --features test_helper
+warning: function `clean_up_target_build_after_error` is never used
+   --> core/vdbe/vacuum.rs:539:8
+    |
+539 | pub fn clean_up_target_build_after_error(
+    |        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+    = note: `#[warn(dead_code)]` on by default
+
+warning: `turso_core` (lib) generated 1 warning
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.25s
+cargo build --manifest-path /home/arch/turso-work/wt/t03-groupby/testing/sqltest-sqlite/Cargo.toml 
+warning: function `clean_up_target_build_after_error` is never used
+   --> core/vdbe/vacuum.rs:539:8
+    |
+539 | pub fn clean_up_target_build_after_error(
+    |        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+    = note: `#[warn(dead_code)]` on by default
+
+warning: `turso_core` (lib) generated 1 warning
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.18s
+cargo run --manifest-path /home/arch/turso-work/wt/t03-groupby/testing/sqltest-sqlite/Cargo.toml --bin sqltest  run sqlite-sqltests/groupby/text-keys.sqltest --binary /home/arch/turso-work/wt/t03-groupby/target/debug/tursodb 
+warning: function `clean_up_target_build_after_error` is never used
+   --> core/vdbe/vacuum.rs:539:8
+    |
+539 | pub fn clean_up_target_build_after_error(
+    |        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+    = note: `#[warn(dead_code)]` on by default
+
+warning: `turso_core` (lib) generated 1 warning
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.18s
+     Running `/home/arch/turso-work/.shared-target/debug/sqltest run sqlite-sqltests/groupby/text-keys.sqltest --binary /home/arch/turso-work/wt/t03-groupby/target/debug/tursodb`
+[1msqlite-sqltests/groupby/text-keys.sqltest[0m
+  [[31mFAIL[0m] group_by_text_key_counts                 [2m(5.56ms)[0m
+  [[31mFAIL[0m] group_by_nocase_text_key                 [2m(5.51ms)[0m
+  [[31mFAIL[0m] group_by_mixed_text_and_integer_key      [2m(5.65ms)[0m
+  [[31mFAIL[0m] group_by_text_key_desc                   [2m(5.73ms)[0m
+
+[1m[31mFailures:[39m[0m
+
+[31m── group_by_text_key_counts (sqlite-sqltests/groupby/text-keys.sqltest) - :memory:[39m
+   --- expected
+   +++ actual
+    |1
+   +ab|2
+   +a|3
+    |1
+   -A|1
+   -a|3
+   -ab|2
+   +é|1
+   +e|1
+    b|2
+   -e|1
+   -é|1
+   +A|1
+
+[31m── group_by_nocase_text_key (sqlite-sqltests/groupby/text-keys.sqltest) - :memory:[39m
+   --- expected
+   +++ actual
+   -a|3
+   -b|2
+   +b|2
+   +a|3
+
+[31m── group_by_mixed_text_and_integer_key (sqlite-sqltests/groupby/text-keys.sqltest) - :memory:[39m
+   --- expected
+   +++ actual
+    1|integer|2
+    2|integer|1
+   -1|text|2
+   -2|text|1
+   +2|text|1
+   +1|text|2
+
+[31m── group_by_text_key_desc (sqlite-sqltests/groupby/text-keys.sqltest) - :memory:[39m
+   --- expected
+   +++ actual
+   +ab|1
+   +a|2
+    ba|1
+   -b|2
+   -ab|1
+   -a|2
+   +b|2
+
+[1mSummary:[0m
+  [31m4 failed[39m
+  [2mTotal time: 5.89ms[0m
+
+[1m[31mSome tests failed.[39m[0m
+make: *** [Makefile:105: run-one] Ошибка 1
+make: выход из каталога «/home/arch/turso-work/wt/t03-groupby/sqlite/conformance»
+=== TURSO_HASH_AGG=1 constant-expr ===
+make: вход в каталог «/home/arch/turso-work/wt/t03-groupby/sqlite/conformance»
+cd /home/arch/turso-work/wt/t03-groupby && cargo build  --package turso_cli --features test_helper
+warning: function `clean_up_target_build_after_error` is never used
+   --> core/vdbe/vacuum.rs:539:8
+    |
+539 | pub fn clean_up_target_build_after_error(
+    |        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+    = note: `#[warn(dead_code)]` on by default
+
+warning: `turso_core` (lib) generated 1 warning
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.19s
+cargo build --manifest-path /home/arch/turso-work/wt/t03-groupby/testing/sqltest-sqlite/Cargo.toml 
+warning: function `clean_up_target_build_after_error` is never used
+   --> core/vdbe/vacuum.rs:539:8
+    |
+539 | pub fn clean_up_target_build_after_error(
+    |        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+    = note: `#[warn(dead_code)]` on by default
+
+warning: `turso_core` (lib) generated 1 warning
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.18s
+cargo run --manifest-path /home/arch/turso-work/wt/t03-groupby/testing/sqltest-sqlite/Cargo.toml --bin sqltest  run sqlite-sqltests/groupby/constant-expr.sqltest --binary /home/arch/turso-work/wt/t03-groupby/target/debug/tursodb 
+warning: function `clean_up_target_build_after_error` is never used
+   --> core/vdbe/vacuum.rs:539:8
+    |
+539 | pub fn clean_up_target_build_after_error(
+    |        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+    = note: `#[warn(dead_code)]` on by default
+
+warning: `turso_core` (lib) generated 1 warning
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.18s
+     Running `/home/arch/turso-work/.shared-target/debug/sqltest run sqlite-sqltests/groupby/constant-expr.sqltest --binary /home/arch/turso-work/wt/t03-groupby/target/debug/tursodb`
+[1msqlite-sqltests/groupby/constant-expr.sqltest[0m
+  [[32mPASS[0m] group-by-cte-constant-order-by           [2m(5.49ms)[0m
+  [[32mPASS[0m] group-by-order-by-null                   [2m(7.79ms)[0m
+  [[32mPASS[0m] group-by-order-by-constant-string        [2m(8.04ms)[0m
+  [[32mPASS[0m] group-by-constant-expr-in-select         [2m(8.14ms)[0m
+  [[32mPASS[0m] group-by-float-does-not-change-integer-min-result-column [2m(7.61ms)[0m
+  [[32mPASS[0m] group-by-order-by-constant-float         [2m(8.29ms)[0m
+  [[32mPASS[0m] group-by-constant-integer-in-select      [2m(8.37ms)[0m
+  [[32mPASS[0m] order-by-integer-min-does-not-change-float-result-column [2m(7.75ms)[0m
+  [[32mPASS[0m] order-by-float-does-not-change-integer-min-result-column [2m(7.97ms)[0m
+  [[32mPASS[0m] group-by-window-constant-order-by        [2m(8.16ms)[0m
+  [[32mPASS[0m] group-by-constant-string-in-select       [2m(8.70ms)[0m
+  [[32mPASS[0m] group-by-view-constant-order-by          [2m(8.60ms)[0m
+  [[32mPASS[0m] order-by-out-of-range-integer-does-not-change-integer-min-result-column [2m(3.77ms)[0m
+[1mSummary:[0m
+  [32m13 passed[39m
+  [2mTotal time: 9.69ms[0m
+
+[1m[32mAll tests passed![39m[0m
+make: выход из каталога «/home/arch/turso-work/wt/t03-groupby/sqlite/conformance»
+=== TURSO_HASH_AGG=1 duplicate-order-by ===
+make: вход в каталог «/home/arch/turso-work/wt/t03-groupby/sqlite/conformance»
+cd /home/arch/turso-work/wt/t03-groupby && cargo build  --package turso_cli --features test_helper
+warning: function `clean_up_target_build_after_error` is never used
+   --> core/vdbe/vacuum.rs:539:8
+    |
+539 | pub fn clean_up_target_build_after_error(
+    |        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+    = note: `#[warn(dead_code)]` on by default
+
+warning: `turso_core` (lib) generated 1 warning
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.19s
+cargo build --manifest-path /home/arch/turso-work/wt/t03-groupby/testing/sqltest-sqlite/Cargo.toml 
+warning: function `clean_up_target_build_after_error` is never used
+   --> core/vdbe/vacuum.rs:539:8
+    |
+539 | pub fn clean_up_target_build_after_error(
+    |        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+    = note: `#[warn(dead_code)]` on by default
+
+warning: `turso_core` (lib) generated 1 warning
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.18s
+cargo run --manifest-path /home/arch/turso-work/wt/t03-groupby/testing/sqltest-sqlite/Cargo.toml --bin sqltest  run sqlite-sqltests/groupby/duplicate-order-by.sqltest --binary /home/arch/turso-work/wt/t03-groupby/target/debug/tursodb 
+warning: function `clean_up_target_build_after_error` is never used
+   --> core/vdbe/vacuum.rs:539:8
+    |
+539 | pub fn clean_up_target_build_after_error(
+    |        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+    = note: `#[warn(dead_code)]` on by default
+
+warning: `turso_core` (lib) generated 1 warning
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.18s
+     Running `/home/arch/turso-work/.shared-target/debug/sqltest run sqlite-sqltests/groupby/duplicate-order-by.sqltest --binary /home/arch/turso-work/wt/t03-groupby/target/debug/tursodb`
+[1msqlite-sqltests/groupby/duplicate-order-by.sqltest[0m
+  [[32mPASS[0m] triple_duplicate_order_by_with_group_by  [2m(4.87ms)[0m
+  [[32mPASS[0m] duplicate_order_by_desc_with_group_by    [2m(4.97ms)[0m
+  [[32mPASS[0m] duplicate_order_by_with_group_by         [2m(5.02ms)[0m
+[1mSummary:[0m
+  [32m3 passed[39m
+  [2mTotal time: 5.16ms[0m
+
+[1m[32mAll tests passed![39m[0m
+make: выход из каталога «/home/arch/turso-work/wt/t03-groupby/sqlite/conformance»
+=== TURSO_HASH_AGG=1 having-to-where ===
+make: вход в каталог «/home/arch/turso-work/wt/t03-groupby/sqlite/conformance»
+cd /home/arch/turso-work/wt/t03-groupby && cargo build  --package turso_cli --features test_helper
+warning: function `clean_up_target_build_after_error` is never used
+   --> core/vdbe/vacuum.rs:539:8
+    |
+539 | pub fn clean_up_target_build_after_error(
+    |        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+    = note: `#[warn(dead_code)]` on by default
+
+warning: `turso_core` (lib) generated 1 warning
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.19s
+cargo build --manifest-path /home/arch/turso-work/wt/t03-groupby/testing/sqltest-sqlite/Cargo.toml 
+warning: function `clean_up_target_build_after_error` is never used
+   --> core/vdbe/vacuum.rs:539:8
+    |
+539 | pub fn clean_up_target_build_after_error(
+    |        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+    = note: `#[warn(dead_code)]` on by default
+
+warning: `turso_core` (lib) generated 1 warning
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.18s
+cargo run --manifest-path /home/arch/turso-work/wt/t03-groupby/testing/sqltest-sqlite/Cargo.toml --bin sqltest  run sqlite-sqltests/groupby/having-to-where.sqltest --binary /home/arch/turso-work/wt/t03-groupby/target/debug/tursodb 
+warning: function `clean_up_target_build_after_error` is never used
+   --> core/vdbe/vacuum.rs:539:8
+    |
+539 | pub fn clean_up_target_build_after_error(
+    |        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+    = note: `#[warn(dead_code)]` on by default
+
+warning: `turso_core` (lib) generated 1 warning
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.18s
+     Running `/home/arch/turso-work/.shared-target/debug/sqltest run sqlite-sqltests/groupby/having-to-where.sqltest --binary /home/arch/turso-work/wt/t03-groupby/target/debug/tursodb`
+[1msqlite-sqltests/groupby/having-to-where.sqltest[0m
+  [[32mPASS[0m] having-hex-zero-still-aggregates         [2m(8.37ms)[0m
+  [[32mPASS[0m] having-subquery-still-aggregates         [2m(7.99ms)[0m
+  [[32mPASS[0m] having-zero-with-digit-separator-skips-sum [2m(8.53ms)[0m
+  [[32mPASS[0m] having-without-group-by-still-aggregates [2m(8.10ms)[0m
+  [[32mPASS[0m] having-moves-group-by-term-next-to-false [2m(8.23ms)[0m
+  [[32mPASS[0m] having-false-still-aggregates            [2m(8.65ms)[0m
+  [[32mPASS[0m] having-null-with-group-by-null-skips-sum [2m(8.84ms)[0m
+  [[32mPASS[0m] having-literal-false-still-aggregates    [2m(8.07ms)[0m
+  [[32mPASS[0m] having-empty-in-list-still-aggregates    [2m(8.61ms)[0m
+  [[32mPASS[0m] having-expression-of-group-by-term-skips-sum [2m(9.00ms)[0m
+  [[32mPASS[0m] having-group-by-term-skips-sum-of-removed-group [2m(9.05ms)[0m
+  [[32mPASS[0m] having-group-by-term-skips-json-error-of-removed-group [2m(9.05ms)[0m
+  [[32mPASS[0m] having-or-with-aggregate-still-aggregates [2m(3.18ms)[0m
+  [[32mPASS[0m] having-on-nocase-group-by-term-still-aggregates [2m(3.30ms)[0m
+  [[32mPASS[0m] having-on-nocase-group-by-term-keeps-group-members [2m(3.25ms)[0m
+  [[32mPASS[0m] having-result-alias-of-group-by-term-skips-sum [2m(3.28ms)[0m
+  [[32mPASS[0m] having-moves-group-by-term-and-keeps-aggregate-term [2m(3.31ms)[0m
+[1mSummary:[0m
+  [32m17 passed[39m
+  [2mTotal time: 12.23ms[0m
+
+[1m[32mAll tests passed![39m[0m
+make: выход из каталога «/home/arch/turso-work/wt/t03-groupby/sqlite/conformance»
+=== TURSO_HASH_AGG=1 memory ===
+make: вход в каталог «/home/arch/turso-work/wt/t03-groupby/sqlite/conformance»
+cd /home/arch/turso-work/wt/t03-groupby && cargo build  --package turso_cli --features test_helper
+warning: function `clean_up_target_build_after_error` is never used
+   --> core/vdbe/vacuum.rs:539:8
+    |
+539 | pub fn clean_up_target_build_after_error(
+    |        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+    = note: `#[warn(dead_code)]` on by default
+
+warning: `turso_core` (lib) generated 1 warning
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.19s
+cargo build --manifest-path /home/arch/turso-work/wt/t03-groupby/testing/sqltest-sqlite/Cargo.toml 
+warning: function `clean_up_target_build_after_error` is never used
+   --> core/vdbe/vacuum.rs:539:8
+    |
+539 | pub fn clean_up_target_build_after_error(
+    |        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+    = note: `#[warn(dead_code)]` on by default
+
+warning: `turso_core` (lib) generated 1 warning
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.18s
+cargo run --manifest-path /home/arch/turso-work/wt/t03-groupby/testing/sqltest-sqlite/Cargo.toml --bin sqltest  run sqlite-sqltests/groupby/memory.sqltest --binary /home/arch/turso-work/wt/t03-groupby/target/debug/tursodb 
+warning: function `clean_up_target_build_after_error` is never used
+   --> core/vdbe/vacuum.rs:539:8
+    |
+539 | pub fn clean_up_target_build_after_error(
+    |        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+    = note: `#[warn(dead_code)]` on by default
+
+warning: `turso_core` (lib) generated 1 warning
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.18s
+     Running `/home/arch/turso-work/.shared-target/debug/sqltest run sqlite-sqltests/groupby/memory.sqltest --binary /home/arch/turso-work/wt/t03-groupby/target/debug/tursodb`
+[1msqlite-sqltests/groupby/memory.sqltest[0m
+  [[32mPASS[0m] having_without_group_by_basic            [2m(8.16ms)[0m
+  [[32mPASS[0m] having_without_group_by_expression       [2m(8.21ms)[0m
+  [[32mPASS[0m] group_by_column_having_alias             [2m(8.38ms)[0m
+  [[32mPASS[0m] group-by-key-order-asc                   [2m(9.04ms)[0m
+  [[32mPASS[0m] group-by-key-collate-limit               [2m(9.09ms)[0m
+  [[32mPASS[0m] group-by-key-nested-result               [2m(9.08ms)[0m
+  [[32mPASS[0m] group_by_expr_alias_shadows_column       [2m(8.79ms)[0m
+  [[32mPASS[0m] group-by-key-order-desc                  [2m(9.31ms)[0m
+  [[32mPASS[0m] group-by-key-nested-order                [2m(9.36ms)[0m
+  [[32mPASS[0m] group-by-json-arrow-key-nested-result    [2m(9.08ms)[0m
+  [[32mPASS[0m] group-by-key-expression-index            [2m(10.77ms)[0m
+  [[32mPASS[0m] group-by-json-key-nested-result          [2m(11.14ms)[0m
+  [[32mPASS[0m] having_without_group_by_no_match         [2m(3.93ms)[0m
+  [[32mPASS[0m] group_by_where_false                     [2m(3.86ms)[0m
+  [[31mFAIL[0m] group_by_numeric_index_vs_alias          [2m(4.48ms)[0m
+  [[32mPASS[0m] having_without_group_by_complex_condition [2m(4.51ms)[0m
+  [[32mPASS[0m] group_by_nonconflicting_alias            [2m(4.21ms)[0m
+  [[32mPASS[0m] having_without_group_by_max_min          [2m(4.54ms)[0m
+  [[32mPASS[0m] groupby_orderby_multiple_keys            [2m(4.34ms)[0m
+  [[32mPASS[0m] group-by-key-having                      [2m(4.53ms)[0m
+  [[32mPASS[0m] groupby_orderby_multiple_keys_limit      [2m(4.74ms)[0m
+  [[32mPASS[0m] group_by_no_sorting_required_reordered_columns [2m(5.54ms)[0m
+  [[32mPASS[0m] group-by-key-bare-column                 [2m(4.04ms)[0m
+  [[32mPASS[0m] group-by-json-key-selected-and-nested    [2m(4.23ms)[0m
+  [[32mPASS[0m] having_without_group_by_multiple_aggregates [2m(3.72ms)[0m
+  [[32mPASS[0m] having_without_group_by_non_aggregate_error [2m(3.30ms)[0m
+  [[32mPASS[0m] having_without_group_by_count            [2m(3.59ms)[0m
+  [[31mFAIL[0m] group_by_swapped_aliases                 [2m(4.15ms)[0m
+  [[32mPASS[0m] group_by_alias_precedence                [2m(4.36ms)[0m
+  [[31mFAIL[0m] groupby_orderby_different_key_counts     [2m(4.51ms)[0m
+  [[32mPASS[0m] groupby_orderby_same_column_in_both      [2m(4.45ms)[0m
+  [[32mPASS[0m] groupby_orderby_agg_not_in_select        [2m(5.29ms)[0m
+  [[32mPASS[0m] groupby_orderby_more_orderby_keys        [2m(4.18ms)[0m
+  [[31mFAIL[0m] group-by-key-single-order-term           [2m(3.81ms)[0m
+  [[32mPASS[0m] having_or                                [2m(4.11ms)[0m
+  [[32mPASS[0m] group-by-json-key-having                 [2m(3.92ms)[0m
+  [[32mPASS[0m] groupby_desc_tiebreak_extra_columns_limit_offset [2m(3.85ms)[0m
+  [[32mPASS[0m] having-repeats-group-by-is-null          [2m(3.64ms)[0m
+  [[32mPASS[0m] having-repeats-group-by-comparison       [2m(3.82ms)[0m
+  [[32mPASS[0m] having-name-is-column-before-alias       [2m(3.52ms)[0m
+  [[32mPASS[0m] having-name-is-alias-when-no-column-has-it [2m(3.33ms)[0m
+  [[32mPASS[0m] groupby_desc_tiebreak_extra_columns      [2m(3.94ms)[0m
+  [[32mPASS[0m] having-repeats-group-by-term-inside-or   [2m(3.93ms)[0m
+  [[32mPASS[0m] group-by-negative                        [2m(5.60ms)[0m
+  [[32mPASS[0m] group-by-out-of-range                    [2m(5.67ms)[0m
+  [[32mPASS[0m] having-repeats-group-by-in-list          [2m(4.39ms)[0m
+  [[32mPASS[0m] group_by_column_over_alias               [2m(3.58ms)[0m
+  [[32mPASS[0m] having-aggregate-of-column-named-like-aggregate-alias [2m(3.17ms)[0m
+  [[32mPASS[0m] group-by-zero                            [2m(3.85ms)[0m
+  [[32mPASS[0m] having-aggregate-of-aggregate-alias-is-misuse [2m(4.01ms)[0m
+
+[1m[31mFailures:[39m[0m
+
+[31m── group_by_numeric_index_vs_alias (sqlite-sqltests/groupby/memory.sqltest) - :memory:[39m
+   --- expected
+   +++ actual
+   +4|400
+   +3|300
+    1|100
+   -2|200
+   -3|300
+   -4|400
+   +2|200
+
+[31m── group_by_swapped_aliases (sqlite-sqltests/groupby/memory.sqltest) - :memory:[39m
+   --- expected
+   +++ actual
+   +20|1|300
+   +20|2|400
+    10|1|100
+   -10|2|200
+   -20|1|300
+   -20|2|400
+   +10|2|200
+
+[31m── groupby_orderby_different_key_counts (sqlite-sqltests/groupby/memory.sqltest) - :memory:[39m
+   --- expected
+   +++ actual
+   -Y|P|30
+   +X|Q|20
+    Y|Q|40
+    X|P|10
+   -X|Q|20
+   +Y|P|30
+
+[31m── group-by-key-single-order-term (sqlite-sqltests/groupby/memory.sqltest) - :memory:[39m
+   --- expected
+   +++ actual
+   -C
+   +A
+    B
+   -A
+   +C
+
+[1mSummary:[0m
+  [32m46 passed[39m, [31m4 failed[39m
+  [2mTotal time: 25.49ms[0m
+
+[1m[31mSome tests failed.[39m[0m
+make: *** [Makefile:105: run-one] Ошибка 1
+make: выход из каталога «/home/arch/turso-work/wt/t03-groupby/sqlite/conformance»
+=== TURSO_HASH_AGG=1 subquery-reads-outer-column ===
+make: вход в каталог «/home/arch/turso-work/wt/t03-groupby/sqlite/conformance»
+cd /home/arch/turso-work/wt/t03-groupby && cargo build  --package turso_cli --features test_helper
+warning: function `clean_up_target_build_after_error` is never used
+   --> core/vdbe/vacuum.rs:539:8
+    |
+539 | pub fn clean_up_target_build_after_error(
+    |        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+    = note: `#[warn(dead_code)]` on by default
+
+warning: `turso_core` (lib) generated 1 warning
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.19s
+cargo build --manifest-path /home/arch/turso-work/wt/t03-groupby/testing/sqltest-sqlite/Cargo.toml 
+warning: function `clean_up_target_build_after_error` is never used
+   --> core/vdbe/vacuum.rs:539:8
+    |
+539 | pub fn clean_up_target_build_after_error(
+    |        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+    = note: `#[warn(dead_code)]` on by default
+
+warning: `turso_core` (lib) generated 1 warning
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.19s
+cargo run --manifest-path /home/arch/turso-work/wt/t03-groupby/testing/sqltest-sqlite/Cargo.toml --bin sqltest  run sqlite-sqltests/groupby/subquery-reads-outer-column.sqltest --binary /home/arch/turso-work/wt/t03-groupby/target/debug/tursodb 
+warning: function `clean_up_target_build_after_error` is never used
+   --> core/vdbe/vacuum.rs:539:8
+    |
+539 | pub fn clean_up_target_build_after_error(
+    |        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+    = note: `#[warn(dead_code)]` on by default
+
+warning: `turso_core` (lib) generated 1 warning
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.19s
+     Running `/home/arch/turso-work/.shared-target/debug/sqltest run sqlite-sqltests/groupby/subquery-reads-outer-column.sqltest --binary /home/arch/turso-work/wt/t03-groupby/target/debug/tursodb`
+[1msqlite-sqltests/groupby/subquery-reads-outer-column.sqltest[0m
+  [[32mPASS[0m] having-in-with-outer-column-on-the-left  [2m(11.63ms)[0m
+  [[32mPASS[0m] having-subquery-reads-rowid              [2m(12.27ms)[0m
+  [[32mPASS[0m] having-subquery-reads-group-by-column    [2m(12.79ms)[0m
+  [[32mPASS[0m] having-subquery-reads-column-not-in-group-by [2m(12.86ms)[0m
+  [[32mPASS[0m] having-subquery-inside-case              [2m(12.92ms)[0m
+  [[32mPASS[0m] having-reads-select-list-subquery-through-alias [2m(13.12ms)[0m
+  [[32mPASS[0m] order-by-subquery-reads-outer-column     [2m(13.15ms)[0m
+  [[32mPASS[0m] having-subquery-over-a-join              [2m(13.01ms)[0m
+  [[32mPASS[0m] having-subquery-scans-a-table            [2m(13.34ms)[0m
+  [[32mPASS[0m] having-subquery-column-missing-from-the-index-scanned [2m(13.64ms)[0m
+  [[32mPASS[0m] having-nested-subquery-reads-column      [2m(14.95ms)[0m
+  [[32mPASS[0m] having-subquery-without-a-sorter         [2m(17.24ms)[0m
+  [[32mPASS[0m] having-in-with-outer-column-in-the-subquery [2m(7.92ms)[0m
+  [[32mPASS[0m] having-nested-subquery-reads-rowid       [2m(8.10ms)[0m
+  [[32mPASS[0m] having-subquery-reads-expression-of-outer-column [2m(7.99ms)[0m
+  [[32mPASS[0m] having-exists-reads-outer-column         [2m(8.13ms)[0m
+  [[32mPASS[0m] having-subquery-with-aggregate-in-select-list [2m(8.08ms)[0m
+  [[32mPASS[0m] having-subquery-reads-column-of-unmatched-left-join-row [2m(8.55ms)[0m
+  [[32mPASS[0m] order-by-subquery-reads-aggregate-and-outer-column [2m(8.25ms)[0m
+  [[32mPASS[0m] having-subquery-reads-column-of-a-group-by-expression [2m(8.16ms)[0m
+  [[32mPASS[0m] having-subquery-reads-rowid-alias        [2m(7.98ms)[0m
+  [[32mPASS[0m] having-subquery-reads-column-of-a-from-clause-subquery [2m(8.29ms)[0m
+  [[32mPASS[0m] having-from-clause-subquery-reads-outer-column [2m(8.13ms)[0m
+  [[32mPASS[0m] order-by-subquery-without-a-sorter       [2m(7.85ms)[0m
+  [[32mPASS[0m] having-not-in-with-aggregate-on-the-left [2m(6.92ms)[0m
+  [[32mPASS[0m] having-subquery-reads-aggregate-and-outer-column [2m(6.07ms)[0m
+  [[32mPASS[0m] select-list-subquery-reads-aggregate-and-outer-column [2m(5.97ms)[0m
+  [[32mPASS[0m] having-subquery-with-window-function     [2m(6.94ms)[0m
+  [[32mPASS[0m] having-subquery-with-limit               [2m(7.58ms)[0m
+  [[32mPASS[0m] having-subquery-in-a-correlated-subquery [2m(7.35ms)[0m
+  [[32mPASS[0m] having-subquery-with-distinct            [2m(7.83ms)[0m
+[1mSummary:[0m
+  [32m31 passed[39m
+  [2mTotal time: 28.86ms[0m
+
+[1m[32mAll tests passed![39m[0m
+make: выход из каталога «/home/arch/turso-work/wt/t03-groupby/sqlite/conformance»
+=== TURSO_HASH_AGG=0 default ===
+make: вход в каталог «/home/arch/turso-work/wt/t03-groupby/sqlite/conformance»
+cd /home/arch/turso-work/wt/t03-groupby && cargo build  --package turso_cli --features test_helper
+warning: function `clean_up_target_build_after_error` is never used
+   --> core/vdbe/vacuum.rs:539:8
+    |
+539 | pub fn clean_up_target_build_after_error(
+    |        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+    = note: `#[warn(dead_code)]` on by default
+
+warning: `turso_core` (lib) generated 1 warning
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.19s
+cargo build --manifest-path /home/arch/turso-work/wt/t03-groupby/testing/sqltest-sqlite/Cargo.toml 
+warning: function `clean_up_target_build_after_error` is never used
+   --> core/vdbe/vacuum.rs:539:8
+    |
+539 | pub fn clean_up_target_build_after_error(
+    |        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+    = note: `#[warn(dead_code)]` on by default
+
+warning: `turso_core` (lib) generated 1 warning
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.18s
+cargo run --manifest-path /home/arch/turso-work/wt/t03-groupby/testing/sqltest-sqlite/Cargo.toml --bin sqltest  run sqlite-sqltests/groupby/default.sqltest --binary /home/arch/turso-work/wt/t03-groupby/target/debug/tursodb 
+warning: function `clean_up_target_build_after_error` is never used
+   --> core/vdbe/vacuum.rs:539:8
+    |
+539 | pub fn clean_up_target_build_after_error(
+    |        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+    = note: `#[warn(dead_code)]` on by default
+
+warning: `turso_core` (lib) generated 1 warning
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.18s
+     Running `/home/arch/turso-work/.shared-target/debug/sqltest run sqlite-sqltests/groupby/default.sqltest --binary /home/arch/turso-work/wt/t03-groupby/target/debug/tursodb`
+Generating default databases...
+[1msqlite-sqltests/groupby/default.sqltest[0m
+  [[32mPASS[0m] complex_order_by_expression_containing_aggregate [2m(3.79ms)[0m
+  [[32mPASS[0m] more_args_than_aggregates                [2m(1.29ms)[0m
+  [[32mPASS[0m] proper-sort-order                        [2m(32.47ms)[0m
+  [[32mPASS[0m] group_by                                 [2m(50.08ms)[0m
+  [[32mPASS[0m] group_by_without_aggs                    [2m(51.81ms)[0m
+  [[32mPASS[0m] group_by                                 [2m(59.76ms)[0m
+  [[32mPASS[0m] distinct_agg_functions                   [2m(59.53ms)[0m
+  [[32mPASS[0m] complex_result_expression_containing_aggregate [2m(1.19ms)[0m
+  [[32mPASS[0m] group_by_and_binary_expression_that_depends_on_two_aggregates [2m(60.93ms)[0m
+  [[32mPASS[0m] group_by_multiple_aggregates_2           [2m(61.67ms)[0m
+  [[32mPASS[0m] complex_result_expression_containing_aggregate_and_rowid [2m(1.02ms)[0m
+  [[32mPASS[0m] complex_having_expression_containing_aggregate [2m(1.15ms)[0m
+  [[32mPASS[0m] group_by_order_by                        [2m(68.32ms)[0m
+  [[32mPASS[0m] group_by_without_aggs                    [2m(26.26ms)[0m
+  [[32mPASS[0m] group_by_two_joined_columns              [2m(28.85ms)[0m
+  [[32mPASS[0m] group_by_column_number                   [2m(89.14ms)[0m
+  [[32mPASS[0m] groupby_orderby_removal_regression_test  [2m(1.02ms)[0m
+  [[32mPASS[0m] group_by_no_sorting_required             [2m(1.23ms)[0m
+  [[32mPASS[0m] group_by_no_sorting_required_and_const_agg_arg [2m(5.91ms)[0m
+  [[32mPASS[0m] group_by_multiple_aggregates_2           [2m(98.61ms)[0m
+  [[32mPASS[0m] having_with_binary_cond                  [2m(102.41ms)[0m
+  [[32mPASS[0m] group_by_function_expression_ridiculous  [2m(103.59ms)[0m
+  [[32mPASS[0m] group_by_count_star_in_expression        [2m(47.91ms)[0m
+  [[32mPASS[0m] group_by_order_by                        [2m(30.90ms)[0m
+  [[32mPASS[0m] group_by_function_expression             [2m(66.38ms)[0m
+  [[32mPASS[0m] group_by_function_expression_ridiculous  [2m(98.16ms)[0m
+  [[32mPASS[0m] group_by_order_by_aggregate              [2m(68.37ms)[0m
+  [[32mPASS[0m] group_by_order_by_aggregate              [2m(28.65ms)[0m
+  [[32mPASS[0m] group_by_two_joined_columns              [2m(63.87ms)[0m
+  [[32mPASS[0m] group_by_count_star                      [2m(46.71ms)[0m
+  [[32mPASS[0m] column_alias_in_group_by_order_by_having [2m(22.88ms)[0m
+  [[32mPASS[0m] group_by_count_no_args_in_expression     [2m(47.29ms)[0m
+  [[32mPASS[0m] having                                   [2m(92.90ms)[0m
+  [[32mPASS[0m] having_with_scalar_fn_over_aggregate     [2m(78.82ms)[0m
+  [[32mPASS[0m] group_by_complex_order_by                [2m(117.67ms)[0m
+  [[32mPASS[0m] having_with_scalar_fn_over_aggregate     [2m(77.65ms)[0m
+  [[32mPASS[0m] group_by_count_star                      [2m(45.92ms)[0m
+  [[32mPASS[0m] groupby_orderby_removal_regression_test  [2m(47.43ms)[0m
+  [[32mPASS[0m] group_by_count_star_in_expression        [2m(45.04ms)[0m
+  [[32mPASS[0m] group_by_no_sorting_required             [2m(41.82ms)[0m
+  [[32mPASS[0m] complex_result_expression_containing_aggregate [2m(1.17ms)[0m
+  [[32mPASS[0m] group_by_column_number                   [2m(47.93ms)[0m
+  [[32mPASS[0m] complex_result_expression_containing_aggregate_and_rowid [2m(1.03ms)[0m
+  [[32mPASS[0m] complex_having_expression_containing_aggregate [2m(1.17ms)[0m
+  [[32mPASS[0m] complex_order_by_expression_containing_aggregate [2m(1.30ms)[0m
+  [[32mPASS[0m] more_args_than_aggregates                [2m(1.28ms)[0m
+  [[32mPASS[0m] group_by_complex_order_by                [2m(120.53ms)[0m
+  [[32mPASS[0m] column_alias_in_group_by_order_by_having [2m(24.42ms)[0m
+  [[32mPASS[0m] group_by_no_sorting_required_and_const_agg_arg [2m(51.85ms)[0m
+  [[32mPASS[0m] group_by_count_no_args_in_expression     [2m(45.87ms)[0m
+  [[32mPASS[0m] group_by_multiple_aggregates             [2m(105.50ms)[0m
+  [[32mPASS[0m] distinct_agg_functions                   [2m(55.26ms)[0m
+  [[32mPASS[0m] group_by_multiple_aggregates             [2m(109.79ms)[0m
+  [[32mPASS[0m] having_with_binary_cond                  [2m(95.05ms)[0m
+  [[32mPASS[0m] having_with_multiple_conditions          [2m(80.69ms)[0m
+  [[32mPASS[0m] proper-sort-order                        [2m(58.25ms)[0m
+  [[32mPASS[0m] having_with_multiple_conditions          [2m(78.83ms)[0m
+  [[32mPASS[0m] group_by_complex_order_by_2              [2m(93.89ms)[0m
+  [[32mPASS[0m] group_by_and_binary_expression_that_depends_on_two_aggregates [2m(42.76ms)[0m
+  [[32mPASS[0m] group_by_function_expression             [2m(42.58ms)[0m
+  [[32mPASS[0m] having                                   [2m(62.33ms)[0m
+  [[32mPASS[0m] group_by_complex_order_by_2              [2m(73.84ms)[0m
+[1mSummary:[0m
+  [32m62 passed[39m
+  [2mTotal time: 294.26ms[0m
+
+[1m[32mAll tests passed![39m[0m
+make: выход из каталога «/home/arch/turso-work/wt/t03-groupby/sqlite/conformance»
+=== TURSO_HASH_AGG=0 text-keys ===
+make: вход в каталог «/home/arch/turso-work/wt/t03-groupby/sqlite/conformance»
+cd /home/arch/turso-work/wt/t03-groupby && cargo build  --package turso_cli --features test_helper
+warning: function `clean_up_target_build_after_error` is never used
+   --> core/vdbe/vacuum.rs:539:8
+    |
+539 | pub fn clean_up_target_build_after_error(
+    |        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+    = note: `#[warn(dead_code)]` on by default
+
+warning: `turso_core` (lib) generated 1 warning
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.21s
+cargo build --manifest-path /home/arch/turso-work/wt/t03-groupby/testing/sqltest-sqlite/Cargo.toml 
+warning: function `clean_up_target_build_after_error` is never used
+   --> core/vdbe/vacuum.rs:539:8
+    |
+539 | pub fn clean_up_target_build_after_error(
+    |        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+    = note: `#[warn(dead_code)]` on by default
+
+warning: `turso_core` (lib) generated 1 warning
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.19s
+cargo run --manifest-path /home/arch/turso-work/wt/t03-groupby/testing/sqltest-sqlite/Cargo.toml --bin sqltest  run sqlite-sqltests/groupby/text-keys.sqltest --binary /home/arch/turso-work/wt/t03-groupby/target/debug/tursodb 
+warning: function `clean_up_target_build_after_error` is never used
+   --> core/vdbe/vacuum.rs:539:8
+    |
+539 | pub fn clean_up_target_build_after_error(
+    |        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+    = note: `#[warn(dead_code)]` on by default
+
+warning: `turso_core` (lib) generated 1 warning
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.18s
+     Running `/home/arch/turso-work/.shared-target/debug/sqltest run sqlite-sqltests/groupby/text-keys.sqltest --binary /home/arch/turso-work/wt/t03-groupby/target/debug/tursodb`
+[1msqlite-sqltests/groupby/text-keys.sqltest[0m
+  [[32mPASS[0m] group_by_nocase_text_key                 [2m(5.32ms)[0m
+  [[32mPASS[0m] group_by_text_key_counts                 [2m(5.61ms)[0m
+  [[32mPASS[0m] group_by_mixed_text_and_integer_key      [2m(5.74ms)[0m
+  [[32mPASS[0m] group_by_text_key_desc                   [2m(5.80ms)[0m
+[1mSummary:[0m
+  [32m4 passed[39m
+  [2mTotal time: 5.97ms[0m
+
+[1m[32mAll tests passed![39m[0m
+make: выход из каталога «/home/arch/turso-work/wt/t03-groupby/sqlite/conformance»
+=== TURSO_HASH_AGG=0 constant-expr ===
+make: вход в каталог «/home/arch/turso-work/wt/t03-groupby/sqlite/conformance»
+cd /home/arch/turso-work/wt/t03-groupby && cargo build  --package turso_cli --features test_helper
+warning: function `clean_up_target_build_after_error` is never used
+   --> core/vdbe/vacuum.rs:539:8
+    |
+539 | pub fn clean_up_target_build_after_error(
+    |        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+    = note: `#[warn(dead_code)]` on by default
+
+warning: `turso_core` (lib) generated 1 warning
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.19s
+cargo build --manifest-path /home/arch/turso-work/wt/t03-groupby/testing/sqltest-sqlite/Cargo.toml 
+warning: function `clean_up_target_build_after_error` is never used
+   --> core/vdbe/vacuum.rs:539:8
+    |
+539 | pub fn clean_up_target_build_after_error(
+    |        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+    = note: `#[warn(dead_code)]` on by default
+
+warning: `turso_core` (lib) generated 1 warning
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.18s
+cargo run --manifest-path /home/arch/turso-work/wt/t03-groupby/testing/sqltest-sqlite/Cargo.toml --bin sqltest  run sqlite-sqltests/groupby/constant-expr.sqltest --binary /home/arch/turso-work/wt/t03-groupby/target/debug/tursodb 
+warning: function `clean_up_target_build_after_error` is never used
+   --> core/vdbe/vacuum.rs:539:8
+    |
+539 | pub fn clean_up_target_build_after_error(
+    |        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+    = note: `#[warn(dead_code)]` on by default
+
+warning: `turso_core` (lib) generated 1 warning
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.18s
+     Running `/home/arch/turso-work/.shared-target/debug/sqltest run sqlite-sqltests/groupby/constant-expr.sqltest --binary /home/arch/turso-work/wt/t03-groupby/target/debug/tursodb`
+[1msqlite-sqltests/groupby/constant-expr.sqltest[0m
+  [[32mPASS[0m] group-by-cte-constant-order-by           [2m(5.48ms)[0m
+  [[32mPASS[0m] group-by-order-by-null                   [2m(7.60ms)[0m
+  [[32mPASS[0m] group-by-order-by-constant-string        [2m(7.93ms)[0m
+  [[32mPASS[0m] group-by-float-does-not-change-integer-min-result-column [2m(7.42ms)[0m
+  [[32mPASS[0m] group-by-constant-string-in-select       [2m(8.18ms)[0m
+  [[32mPASS[0m] order-by-float-does-not-change-integer-min-result-column [2m(7.70ms)[0m
+  [[32mPASS[0m] group-by-constant-integer-in-select      [2m(8.38ms)[0m
+  [[32mPASS[0m] group-by-order-by-constant-float         [2m(8.40ms)[0m
+  [[32mPASS[0m] order-by-integer-min-does-not-change-float-result-column [2m(7.78ms)[0m
+  [[32mPASS[0m] group-by-constant-expr-in-select         [2m(8.78ms)[0m
+  [[32mPASS[0m] group-by-view-constant-order-by          [2m(8.64ms)[0m
+  [[32mPASS[0m] group-by-window-constant-order-by        [2m(8.46ms)[0m
+  [[32mPASS[0m] order-by-out-of-range-integer-does-not-change-integer-min-result-column [2m(3.60ms)[0m
+[1mSummary:[0m
+  [32m13 passed[39m
+  [2mTotal time: 9.43ms[0m
+
+[1m[32mAll tests passed![39m[0m
+make: выход из каталога «/home/arch/turso-work/wt/t03-groupby/sqlite/conformance»
+=== TURSO_HASH_AGG=0 duplicate-order-by ===
+make: вход в каталог «/home/arch/turso-work/wt/t03-groupby/sqlite/conformance»
+cd /home/arch/turso-work/wt/t03-groupby && cargo build  --package turso_cli --features test_helper
+warning: function `clean_up_target_build_after_error` is never used
+   --> core/vdbe/vacuum.rs:539:8
+    |
+539 | pub fn clean_up_target_build_after_error(
+    |        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+    = note: `#[warn(dead_code)]` on by default
+
+warning: `turso_core` (lib) generated 1 warning
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.19s
+cargo build --manifest-path /home/arch/turso-work/wt/t03-groupby/testing/sqltest-sqlite/Cargo.toml 
+warning: function `clean_up_target_build_after_error` is never used
+   --> core/vdbe/vacuum.rs:539:8
+    |
+539 | pub fn clean_up_target_build_after_error(
+    |        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+    = note: `#[warn(dead_code)]` on by default
+
+warning: `turso_core` (lib) generated 1 warning
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.18s
+cargo run --manifest-path /home/arch/turso-work/wt/t03-groupby/testing/sqltest-sqlite/Cargo.toml --bin sqltest  run sqlite-sqltests/groupby/duplicate-order-by.sqltest --binary /home/arch/turso-work/wt/t03-groupby/target/debug/tursodb 
+warning: function `clean_up_target_build_after_error` is never used
+   --> core/vdbe/vacuum.rs:539:8
+    |
+539 | pub fn clean_up_target_build_after_error(
+    |        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+    = note: `#[warn(dead_code)]` on by default
+
+warning: `turso_core` (lib) generated 1 warning
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.18s
+     Running `/home/arch/turso-work/.shared-target/debug/sqltest run sqlite-sqltests/groupby/duplicate-order-by.sqltest --binary /home/arch/turso-work/wt/t03-groupby/target/debug/tursodb`
+[1msqlite-sqltests/groupby/duplicate-order-by.sqltest[0m
+  [[32mPASS[0m] duplicate_order_by_with_group_by         [2m(4.91ms)[0m
+  [[32mPASS[0m] duplicate_order_by_desc_with_group_by    [2m(4.98ms)[0m
+  [[32mPASS[0m] triple_duplicate_order_by_with_group_by  [2m(4.99ms)[0m
+[1mSummary:[0m
+  [32m3 passed[39m
+  [2mTotal time: 5.12ms[0m
+
+[1m[32mAll tests passed![39m[0m
+make: выход из каталога «/home/arch/turso-work/wt/t03-groupby/sqlite/conformance»
+=== TURSO_HASH_AGG=0 having-to-where ===
+make: вход в каталог «/home/arch/turso-work/wt/t03-groupby/sqlite/conformance»
+cd /home/arch/turso-work/wt/t03-groupby && cargo build  --package turso_cli --features test_helper
+warning: function `clean_up_target_build_after_error` is never used
+   --> core/vdbe/vacuum.rs:539:8
+    |
+539 | pub fn clean_up_target_build_after_error(
+    |        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+    = note: `#[warn(dead_code)]` on by default
+
+warning: `turso_core` (lib) generated 1 warning
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.19s
+cargo build --manifest-path /home/arch/turso-work/wt/t03-groupby/testing/sqltest-sqlite/Cargo.toml 
+warning: function `clean_up_target_build_after_error` is never used
+   --> core/vdbe/vacuum.rs:539:8
+    |
+539 | pub fn clean_up_target_build_after_error(
+    |        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+    = note: `#[warn(dead_code)]` on by default
+
+warning: `turso_core` (lib) generated 1 warning
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.18s
+cargo run --manifest-path /home/arch/turso-work/wt/t03-groupby/testing/sqltest-sqlite/Cargo.toml --bin sqltest  run sqlite-sqltests/groupby/having-to-where.sqltest --binary /home/arch/turso-work/wt/t03-groupby/target/debug/tursodb 
+warning: function `clean_up_target_build_after_error` is never used
+   --> core/vdbe/vacuum.rs:539:8
+    |
+539 | pub fn clean_up_target_build_after_error(
+    |        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+    = note: `#[warn(dead_code)]` on by default
+
+warning: `turso_core` (lib) generated 1 warning
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.18s
+     Running `/home/arch/turso-work/.shared-target/debug/sqltest run sqlite-sqltests/groupby/having-to-where.sqltest --binary /home/arch/turso-work/wt/t03-groupby/target/debug/tursodb`
+[1msqlite-sqltests/groupby/having-to-where.sqltest[0m
+  [[32mPASS[0m] having-without-group-by-still-aggregates [2m(8.29ms)[0m
+  [[32mPASS[0m] having-group-by-term-skips-sum-of-removed-group [2m(8.80ms)[0m
+  [[32mPASS[0m] having-zero-with-digit-separator-skips-sum [2m(8.69ms)[0m
+  [[32mPASS[0m] having-false-still-aggregates            [2m(8.76ms)[0m
+  [[32mPASS[0m] having-hex-zero-still-aggregates         [2m(8.87ms)[0m
+  [[32mPASS[0m] having-moves-group-by-term-next-to-false [2m(8.71ms)[0m
+  [[32mPASS[0m] having-moves-group-by-term-and-keeps-aggregate-term [2m(9.03ms)[0m
+  [[32mPASS[0m] having-result-alias-of-group-by-term-skips-sum [2m(9.05ms)[0m
+  [[32mPASS[0m] having-or-with-aggregate-still-aggregates [2m(8.66ms)[0m
+  [[32mPASS[0m] having-empty-in-list-still-aggregates    [2m(9.04ms)[0m
+  [[32mPASS[0m] having-subquery-still-aggregates         [2m(8.85ms)[0m
+  [[32mPASS[0m] having-group-by-term-skips-json-error-of-removed-group [2m(9.29ms)[0m
+  [[32mPASS[0m] having-on-nocase-group-by-term-keeps-group-members [2m(3.01ms)[0m
+  [[32mPASS[0m] having-literal-false-still-aggregates    [2m(3.05ms)[0m
+  [[32mPASS[0m] having-null-with-group-by-null-skips-sum [2m(2.99ms)[0m
+  [[32mPASS[0m] having-expression-of-group-by-term-skips-sum [2m(3.17ms)[0m
+  [[32mPASS[0m] having-on-nocase-group-by-term-still-aggregates [2m(3.33ms)[0m
+[1mSummary:[0m
+  [32m17 passed[39m
+  [2mTotal time: 12.25ms[0m
+
+[1m[32mAll tests passed![39m[0m
+make: выход из каталога «/home/arch/turso-work/wt/t03-groupby/sqlite/conformance»
+=== TURSO_HASH_AGG=0 memory ===
+make: вход в каталог «/home/arch/turso-work/wt/t03-groupby/sqlite/conformance»
+cd /home/arch/turso-work/wt/t03-groupby && cargo build  --package turso_cli --features test_helper
+warning: function `clean_up_target_build_after_error` is never used
+   --> core/vdbe/vacuum.rs:539:8
+    |
+539 | pub fn clean_up_target_build_after_error(
+    |        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+    = note: `#[warn(dead_code)]` on by default
+
+warning: `turso_core` (lib) generated 1 warning
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.19s
+cargo build --manifest-path /home/arch/turso-work/wt/t03-groupby/testing/sqltest-sqlite/Cargo.toml 
+warning: function `clean_up_target_build_after_error` is never used
+   --> core/vdbe/vacuum.rs:539:8
+    |
+539 | pub fn clean_up_target_build_after_error(
+    |        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+    = note: `#[warn(dead_code)]` on by default
+
+warning: `turso_core` (lib) generated 1 warning
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.18s
+cargo run --manifest-path /home/arch/turso-work/wt/t03-groupby/testing/sqltest-sqlite/Cargo.toml --bin sqltest  run sqlite-sqltests/groupby/memory.sqltest --binary /home/arch/turso-work/wt/t03-groupby/target/debug/tursodb 
+warning: function `clean_up_target_build_after_error` is never used
+   --> core/vdbe/vacuum.rs:539:8
+    |
+539 | pub fn clean_up_target_build_after_error(
+    |        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+    = note: `#[warn(dead_code)]` on by default
+
+warning: `turso_core` (lib) generated 1 warning
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.18s
+     Running `/home/arch/turso-work/.shared-target/debug/sqltest run sqlite-sqltests/groupby/memory.sqltest --binary /home/arch/turso-work/wt/t03-groupby/target/debug/tursodb`
+[1msqlite-sqltests/groupby/memory.sqltest[0m
+  [[32mPASS[0m] having_without_group_by_basic            [2m(8.27ms)[0m
+  [[32mPASS[0m] having_without_group_by_expression       [2m(8.12ms)[0m
+  [[32mPASS[0m] group_by_column_having_alias             [2m(8.46ms)[0m
+  [[32mPASS[0m] group-by-key-nested-result               [2m(8.79ms)[0m
+  [[32mPASS[0m] group-by-key-collate-limit               [2m(8.93ms)[0m
+  [[32mPASS[0m] group_by_expr_alias_shadows_column       [2m(8.98ms)[0m
+  [[32mPASS[0m] group-by-json-arrow-key-nested-result    [2m(9.06ms)[0m
+  [[32mPASS[0m] group-by-key-order-asc                   [2m(9.31ms)[0m
+  [[32mPASS[0m] group-by-key-order-desc                  [2m(9.55ms)[0m
+  [[32mPASS[0m] having_without_group_by_max_min          [2m(9.23ms)[0m
+  [[32mPASS[0m] group-by-key-expression-index            [2m(10.90ms)[0m
+  [[32mPASS[0m] group-by-json-key-nested-result          [2m(11.13ms)[0m
+  [[32mPASS[0m] having_without_group_by_no_match         [2m(4.09ms)[0m
+  [[32mPASS[0m] group_by_numeric_index_vs_alias          [2m(4.19ms)[0m
+  [[32mPASS[0m] having_without_group_by_complex_condition [2m(4.30ms)[0m
+  [[32mPASS[0m] group_by_where_false                     [2m(3.83ms)[0m
+  [[32mPASS[0m] having_without_group_by_non_aggregate_error [2m(3.32ms)[0m
+  [[32mPASS[0m] group-by-key-having                      [2m(4.40ms)[0m
+  [[32mPASS[0m] group-by-key-nested-order                [2m(4.36ms)[0m
+  [[32mPASS[0m] group_by_nonconflicting_alias            [2m(4.22ms)[0m
+  [[32mPASS[0m] groupby_orderby_multiple_keys            [2m(4.62ms)[0m
+  [[32mPASS[0m] group-by-key-bare-column                 [2m(4.23ms)[0m
+  [[32mPASS[0m] group_by_no_sorting_required_reordered_columns [2m(6.30ms)[0m
+  [[32mPASS[0m] group-by-json-key-selected-and-nested    [2m(4.46ms)[0m
+  [[32mPASS[0m] having_without_group_by_multiple_aggregates [2m(4.28ms)[0m
+  [[32mPASS[0m] having_without_group_by_count            [2m(4.21ms)[0m
+  [[32mPASS[0m] group_by_alias_precedence                [2m(4.92ms)[0m
+  [[32mPASS[0m] groupby_desc_tiebreak_extra_columns_limit_offset [2m(4.57ms)[0m
+  [[32mPASS[0m] group_by_swapped_aliases                 [2m(4.61ms)[0m
+  [[32mPASS[0m] groupby_orderby_same_column_in_both      [2m(4.86ms)[0m
+  [[32mPASS[0m] groupby_orderby_multiple_keys_limit      [2m(5.03ms)[0m
+  [[32mPASS[0m] groupby_orderby_agg_not_in_select        [2m(5.65ms)[0m
+  [[32mPASS[0m] groupby_orderby_different_key_counts     [2m(4.65ms)[0m
+  [[32mPASS[0m] group-by-key-single-order-term           [2m(4.23ms)[0m
+  [[32mPASS[0m] having_or                                [2m(4.58ms)[0m
+  [[32mPASS[0m] group-by-json-key-having                 [2m(5.10ms)[0m
+  [[32mPASS[0m] having-repeats-group-by-is-null          [2m(4.30ms)[0m
+  [[32mPASS[0m] groupby_desc_tiebreak_extra_columns      [2m(4.28ms)[0m
+  [[32mPASS[0m] groupby_orderby_more_orderby_keys        [2m(4.29ms)[0m
+  [[32mPASS[0m] having-repeats-group-by-comparison       [2m(4.49ms)[0m
+  [[32mPASS[0m] having-repeats-group-by-in-list          [2m(4.34ms)[0m
+  [[32mPASS[0m] having-name-is-column-before-alias       [2m(3.69ms)[0m
+  [[32mPASS[0m] group-by-out-of-range                    [2m(6.27ms)[0m
+  [[32mPASS[0m] having-repeats-group-by-term-inside-or   [2m(4.53ms)[0m
+  [[32mPASS[0m] group-by-negative                        [2m(6.42ms)[0m
+  [[32mPASS[0m] group-by-zero                            [2m(5.90ms)[0m
+  [[32mPASS[0m] group_by_column_over_alias               [2m(3.86ms)[0m
+  [[32mPASS[0m] having-name-is-alias-when-no-column-has-it [2m(3.22ms)[0m
+  [[32mPASS[0m] having-aggregate-of-column-named-like-aggregate-alias [2m(2.85ms)[0m
+  [[32mPASS[0m] having-aggregate-of-aggregate-alias-is-misuse [2m(3.91ms)[0m
+[1mSummary:[0m
+  [32m50 passed[39m
+  [2mTotal time: 26.62ms[0m
+
+[1m[32mAll tests passed![39m[0m
+make: выход из каталога «/home/arch/turso-work/wt/t03-groupby/sqlite/conformance»
+=== TURSO_HASH_AGG=0 subquery-reads-outer-column ===
+make: вход в каталог «/home/arch/turso-work/wt/t03-groupby/sqlite/conformance»
+cd /home/arch/turso-work/wt/t03-groupby && cargo build  --package turso_cli --features test_helper
+warning: function `clean_up_target_build_after_error` is never used
+   --> core/vdbe/vacuum.rs:539:8
+    |
+539 | pub fn clean_up_target_build_after_error(
+    |        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+    = note: `#[warn(dead_code)]` on by default
+
+warning: `turso_core` (lib) generated 1 warning
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.19s
+cargo build --manifest-path /home/arch/turso-work/wt/t03-groupby/testing/sqltest-sqlite/Cargo.toml 
+warning: function `clean_up_target_build_after_error` is never used
+   --> core/vdbe/vacuum.rs:539:8
+    |
+539 | pub fn clean_up_target_build_after_error(
+    |        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+    = note: `#[warn(dead_code)]` on by default
+
+warning: `turso_core` (lib) generated 1 warning
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.18s
+cargo run --manifest-path /home/arch/turso-work/wt/t03-groupby/testing/sqltest-sqlite/Cargo.toml --bin sqltest  run sqlite-sqltests/groupby/subquery-reads-outer-column.sqltest --binary /home/arch/turso-work/wt/t03-groupby/target/debug/tursodb 
+warning: function `clean_up_target_build_after_error` is never used
+   --> core/vdbe/vacuum.rs:539:8
+    |
+539 | pub fn clean_up_target_build_after_error(
+    |        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+    = note: `#[warn(dead_code)]` on by default
+
+warning: `turso_core` (lib) generated 1 warning
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.18s
+     Running `/home/arch/turso-work/.shared-target/debug/sqltest run sqlite-sqltests/groupby/subquery-reads-outer-column.sqltest --binary /home/arch/turso-work/wt/t03-groupby/target/debug/tursodb`
+[1msqlite-sqltests/groupby/subquery-reads-outer-column.sqltest[0m
+  [[32mPASS[0m] having-subquery-reads-group-by-column    [2m(13.27ms)[0m
+  [[32mPASS[0m] having-subquery-reads-rowid-alias        [2m(12.90ms)[0m
+  [[32mPASS[0m] having-subquery-reads-column-not-in-group-by [2m(13.40ms)[0m
+  [[32mPASS[0m] having-subquery-with-aggregate-in-select-list [2m(13.40ms)[0m
+  [[32mPASS[0m] having-nested-subquery-reads-rowid       [2m(13.03ms)[0m
+  [[32mPASS[0m] order-by-subquery-reads-aggregate-and-outer-column [2m(13.26ms)[0m
+  [[32mPASS[0m] having-subquery-reads-expression-of-outer-column [2m(13.63ms)[0m
+  [[32mPASS[0m] order-by-subquery-without-a-sorter       [2m(13.26ms)[0m
+  [[32mPASS[0m] having-exists-reads-outer-column         [2m(13.58ms)[0m
+  [[32mPASS[0m] having-from-clause-subquery-reads-outer-column [2m(13.23ms)[0m
+  [[32mPASS[0m] having-subquery-over-a-join              [2m(13.14ms)[0m
+  [[32mPASS[0m] having-not-in-with-aggregate-on-the-left [2m(13.72ms)[0m
+  [[32mPASS[0m] having-nested-subquery-reads-column      [2m(8.65ms)[0m
+  [[32mPASS[0m] having-subquery-without-a-sorter         [2m(8.58ms)[0m
+  [[32mPASS[0m] having-subquery-reads-column-of-a-group-by-expression [2m(9.08ms)[0m
+  [[32mPASS[0m] having-subquery-reads-rowid              [2m(9.24ms)[0m
+  [[32mPASS[0m] having-subquery-inside-case              [2m(9.22ms)[0m
+  [[32mPASS[0m] having-reads-select-list-subquery-through-alias [2m(9.24ms)[0m
+  [[32mPASS[0m] order-by-subquery-reads-outer-column     [2m(9.09ms)[0m
+  [[32mPASS[0m] having-subquery-reads-column-of-unmatched-left-join-row [2m(9.80ms)[0m
+  [[32mPASS[0m] having-in-with-outer-column-on-the-left  [2m(9.47ms)[0m
+  [[32mPASS[0m] having-subquery-reads-column-of-a-from-clause-subquery [2m(9.52ms)[0m
+  [[32mPASS[0m] having-subquery-column-missing-from-the-index-scanned [2m(10.55ms)[0m
+  [[32mPASS[0m] having-subquery-scans-a-table            [2m(10.66ms)[0m
+  [[32mPASS[0m] having-subquery-reads-aggregate-and-outer-column [2m(6.80ms)[0m
+  [[32mPASS[0m] select-list-subquery-reads-aggregate-and-outer-column [2m(6.81ms)[0m
+  [[32mPASS[0m] having-in-with-outer-column-in-the-subquery [2m(6.77ms)[0m
+  [[32mPASS[0m] having-subquery-with-window-function     [2m(7.47ms)[0m
+  [[32mPASS[0m] having-subquery-with-limit               [2m(8.09ms)[0m
+  [[32mPASS[0m] having-subquery-with-distinct            [2m(8.18ms)[0m
+  [[32mPASS[0m] having-subquery-in-a-correlated-subquery [2m(7.74ms)[0m
+[1mSummary:[0m
+  [32m31 passed[39m
+  [2mTotal time: 30.55ms[0m
+
+[1m[32mAll tests passed![39m[0m
+make: выход из каталога «/home/arch/turso-work/wt/t03-groupby/sqlite/conformance»

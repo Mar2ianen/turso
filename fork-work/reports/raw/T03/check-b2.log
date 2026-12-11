@@ -1,0 +1,55 @@
+    Checking turso_ext v0.9.0-pre.8 (/home/arch/turso-work/wt/t03-groupby/extensions/core)
+    Checking turso_ast v0.9.0-pre.8 (/home/arch/turso-work/wt/t03-groupby/ast)
+   Compiling turso_core v0.9.0-pre.8 (/home/arch/turso-work/wt/t03-groupby/core)
+error[E0425]: cannot find function `hash_join_key` in this scope
+     --> core/vdbe/execute.rs:18886:16
+      |
+18886 |     let hash = hash_join_key(&key_refs, &data.collations);
+      |                ^^^^^^^^^^^^^ not found in this scope
+      |
+note: function `crate::vdbe::hash_table::hash_join_key` exists but is inaccessible
+     --> core/vdbe/hash_table.rs:49:1
+      |
+49    | fn hash_join_key<V: AsValueRef>(key_values: &[V], collations: &[CollationSeq]) -> u64 {
+      | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ not accessible
+
+error[E0422]: cannot find struct, variant or union type `HashAggEmitState` in this scope
+     --> core/vdbe/execute.rs:19072:26
+      |
+19072 |             emit_state = HashAggEmitState {
+      |                          ^^^^^^^^^^^^^^^^ not found in this scope
+      |
+help: consider importing this struct
+      |
+1     + use crate::vdbe::HashAggEmitState;
+      |
+
+error[E0412]: cannot find type `AggFunc` in this scope
+   --> core/vdbe/insn.rs:500:19
+    |
+500 |     pub aggs: Vec<AggFunc>,
+    |                   ^^^^^^^ not found in this scope
+    |
+help: consider importing one of these items
+    |
+1   + use crate::function::AggFunc;
+    |
+1   + use turso_ext::AggFunc;
+    |
+
+error[E0412]: cannot find type `AggFunc` in this scope
+   --> core/vdbe/insn.rs:518:19
+    |
+518 |     pub aggs: Vec<AggFunc>,
+    |                   ^^^^^^^ not found in this scope
+    |
+help: consider importing one of these items
+    |
+1   + use crate::function::AggFunc;
+    |
+1   + use turso_ext::AggFunc;
+    |
+
+Some errors have detailed explanations: E0412, E0422, E0425.
+For more information about an error, try `rustc --explain E0412`.
+error: could not compile `turso_core` (lib) due to 4 previous errors

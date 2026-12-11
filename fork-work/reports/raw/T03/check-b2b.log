@@ -1,0 +1,39 @@
+    Checking turso_core v0.9.0-pre.8 (/home/arch/turso-work/wt/t03-groupby/core)
+error[E0425]: cannot find function `hash_join_key` in this scope
+     --> core/vdbe/execute.rs:18886:16
+      |
+18886 |     let hash = hash_join_key(&key_refs, &data.collations);
+      |                ^^^^^^^^^^^^^ not found in this scope
+      |
+help: consider importing this function
+      |
+1     + use crate::vdbe::hash_table::hash_join_key;
+      |
+
+error[E0594]: cannot assign to data in dereference of `registers::Registers`
+     --> core/vdbe/execute.rs:18960:9
+      |
+18960 |         state.registers[data.key_dest_reg + i] =
+      |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ cannot assign
+      |
+      = help: trait `DerefMut` is required to modify through a dereference, but it is not implemented for `registers::Registers`
+
+error[E0594]: cannot assign to data in dereference of `registers::Registers`
+     --> core/vdbe/execute.rs:18967:13
+      |
+18967 |             state.registers[data.agg_dest_reg + agg_idx] = Register::Value(Value::Null);
+      |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ cannot assign
+      |
+      = help: trait `DerefMut` is required to modify through a dereference, but it is not implemented for `registers::Registers`
+
+error[E0594]: cannot assign to data in dereference of `registers::Registers`
+     --> core/vdbe/execute.rs:18976:9
+      |
+18976 |         state.registers[data.agg_dest_reg + agg_idx] = Register::Value(value);
+      |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ cannot assign
+      |
+      = help: trait `DerefMut` is required to modify through a dereference, but it is not implemented for `registers::Registers`
+
+Some errors have detailed explanations: E0425, E0594.
+For more information about an error, try `rustc --explain E0425`.
+error: could not compile `turso_core` (lib) due to 4 previous errors
