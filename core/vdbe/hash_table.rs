@@ -697,7 +697,11 @@ impl PartitionBuffer {
     }
 
     fn clear(&mut self) {
-        self.entries.clear();
+        // Drop the allocation instead of retaining capacity: a spilled
+        // partition's buffer can hold most of the DISTINCT input, and
+        // retaining its capacity kept that peak alive after the spill
+        // (measured in the T17 spill attribution).
+        self.entries = Vec::new();
         self.mem_used = 0;
     }
 
@@ -738,6 +742,13 @@ impl Default for HashTableConfig {
         }
     }
 }
+
+/// Estimated resident bytes charged per `distinct_key_places` entry: the
+/// u64 key and packed place plus hashbrown control bytes and growth slack.
+/// These maps stay resident for the whole spilled DISTINCT query, so their
+/// O(distinct keys) cost must count against the memory budget; previously
+/// it was uncharged and could outweigh the payload the budget freed.
+const DISTINCT_KEY_PLACE_BYTES: usize = 48;
 
 /// Partition buffers and the temp file of one side of a spilled hash table.
 /// The build side and the probe side of a grace hash join each have one.
@@ -1470,6 +1481,9 @@ impl HashTable {
             }
             self.num_entries += 1;
             self.mem_used += entry_size;
+            if place.is_none() {
+                self.mem_used = self.mem_used.saturating_add(DISTINCT_KEY_PLACE_BYTES);
+            }
             return Ok(IOResult::Done(true));
         }
 
@@ -1872,7 +1886,10 @@ impl HashTable {
         for (partition_idx, buffer) in spill_state.partition_buffers.iter().enumerate() {
             for (index, entry) in buffer.entries.iter().enumerate() {
                 let place = match spill_state.distinct_key_places[partition_idx].get(&entry.hash) {
-                    None => DistinctKeyPlace::InBuffer { index: Some(index) },
+                    None => {
+                        self.mem_used = self.mem_used.saturating_add(DISTINCT_KEY_PLACE_BYTES);
+                        DistinctKeyPlace::InBuffer { index: Some(index) }
+                    }
                     Some(_) => DistinctKeyPlace::SharedByDifferentKeys,
                 };
                 spill_state.distinct_key_places[partition_idx]
@@ -4551,6 +4568,56 @@ mod hashtests {
     }
 
     #[test]
+    fn test_partition_buffer_clear_releases_capacity() {
+        let mut buffer = PartitionBuffer::new();
+        for i in 0..128u64 {
+            buffer
+                .insert(HashEntry::new(i, vec![Value::from_i64(i as i64)], 0))
+                .unwrap();
+        }
+        assert!(buffer.entries.capacity() > 0);
+        buffer.clear();
+        assert!(buffer.entries.is_empty());
+        assert_eq!(buffer.entries.capacity(), 0);
+        assert_eq!(buffer.mem_used, 0);
+    }
+
+    #[test]
+    fn test_distinct_key_places_charge_mem_used() {
+        let io = Arc::new(MemoryIO::new());
+        let config = HashTableConfig {
+            initial_buckets: 4,
+            mem_budget: 1_000_000,
+            num_keys: 1,
+            collations: vec![CollationSeq::BINARY],
+            temp_store: crate::TempStore::Default,
+            track_matched: false,
+            partition_count: Some(4),
+        };
+        let mut ht = HashTable::new(config, io.clone()).unwrap();
+        for key in 0..10 {
+            assert!(insert_distinct_i64(&mut ht, key));
+        }
+        let before = ht.mem_used;
+        let io_dyn: Arc<dyn IO> = io.clone();
+        ht.spill_state = Some(
+            SpillState::new(&io_dyn, crate::TempStore::Default, Partitioning::new(4)).unwrap(),
+        );
+        ht.redistribute_to_partitions().unwrap();
+        ht.record_distinct_key_places().unwrap();
+        let places: usize = ht
+            .spill_state
+            .as_ref()
+            .unwrap()
+            .distinct_key_places
+            .iter()
+            .map(|places| places.len())
+            .sum();
+        assert!(places > 0);
+        assert_eq!(ht.mem_used, before + places * DISTINCT_KEY_PLACE_BYTES);
+    }
+
+    #[test]
     fn test_insert_distinct_duplicate_reads_only_its_own_key_from_disk() {
         let io = Arc::new(MemoryIO::new());
         let config = HashTableConfig {
@@ -4629,6 +4696,10 @@ mod hashtests {
             .iter_mut()
         {
             for stored_place in map.values_mut() {
+                // Only rewrite keys that are actually on disk. A buffered
+                // key must keep its InBuffer place: recording it on disk
+                // later asserts that invariant, and which partitions are
+                // buffered depends on spill timing (memory accounting).
                 if matches!(stored_place.get(), DistinctKeyPlace::OnDisk { .. }) {
                     *stored_place = PackedDistinctKeyPlace::new(place);
                     keys_on_disk += 1;
