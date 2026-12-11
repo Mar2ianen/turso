@@ -45,3 +45,4 @@ Coordination log:
 - T03: branch t03-hash-agg slice A 1f24110674 pushed (merge_agg_payload); review pending; slices B/C open; evidence fork-work/reports/T03-groupby.md.
 - T03: slice A fixes 610db46fd1 (prev BLOCK: NaN/ovrfl) + B1 afd60e23a0 pushed; combined re-review pending; opcodes/translator/bench open.
 - T03: slices B2 9c44487da9 (review APPROVE-WITH-FIXES) + C eddc5cd69d pushed; spill test PASS, groupby sqltests hash-on 12 tie-order fails in default only, bench debug hash 1.94s/53MiB vs sorter 3.00s/125MiB; C re-review pending; tie-break/overflow/fuzz/release-bench open.
+- T03: slice C review APPROVE-WITH-FIXES (F1/F3/F4) fixed in 5f641c102a pushed; bench debug hash 1.94s/53MiB vs sorter 3.00s/125MiB (1M/1k groups); remains REVIEW (tie-break, overflow deviation, fuzz, release bench).
