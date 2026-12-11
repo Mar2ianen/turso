@@ -4771,18 +4771,23 @@ impl Pager {
                                         page_id
                                     }
                                 };
-                            let page = match commit_info.page_sources
-                                [commit_info.page_source_cursor]
-                            {
-                                PageSource::Cached(_) => {
-                                    let page_key = PageCacheKey::new(page_id);
-                                    cache.get(&page_key)?.ok_or_else(|| {
-                                        LimboError::InternalError(format!(
-                                            "dirty page {page_id} evicted between commit scan and collection"
-                                        ))
-                                    })?
-                                }
-                                PageSource::Evicted(_) => {
+                            // A page classified Cached at scan time can be
+                            // evicted before its batch is collected (spilled
+                            // dirty pages are evictable). Fall back to the
+                            // reread path instead of failing the commit; the
+                            // rescan-on-retry shape is preserved by deferred
+                            // publication.
+                            let cached_page =
+                                match commit_info.page_sources[commit_info.page_source_cursor] {
+                                    PageSource::Cached(_) => {
+                                        let page_key = PageCacheKey::new(page_id);
+                                        cache.get(&page_key)?
+                                    }
+                                    PageSource::Evicted(_) => None,
+                                };
+                            let page = match cached_page {
+                                Some(page) => page,
+                                None => {
                                     if commit_info.group.is_none() {
                                         commit_info.group = Some(CompletionGroup::new(|_| {}));
                                     }
@@ -6843,7 +6848,8 @@ mod tests {
     use crate::util::IOExt;
 
     use super::{
-        default_page1, CacheFlushState, CollectingState, Page, PageRef, Pager, SharedPagerState,
+        default_page1, CacheFlushState, CollectingState, CommitState, Page, PageRef, PageSource,
+        Pager, SharedPagerState,
     };
     use crate::{Buffer, Completion, CompletionError, LimboError};
 
@@ -6979,6 +6985,56 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn commit_rereads_cached_page_evicted_after_scan() {
+        // Regression test: the commit scan classified pages as Cached, but
+        // eviction before collection must fall back to rereading the page
+        // instead of failing the commit. The scan state is installed
+        // directly because MemoryIO commits run to completion without an
+        // interleaving point between scan and collection.
+        let database_pages = IOV_MAX as u32 + 32;
+        let pager = pager_with_cache_capacity(2, database_pages);
+        let dirty_page_ids: Vec<usize> = pager
+            .dirty_pages
+            .read()
+            .iter()
+            .map(|page_id| page_id as usize)
+            .collect();
+        assert!(dirty_page_ids.len() > IOV_MAX);
+        assert!(
+            dirty_page_ids
+                .iter()
+                .any(|page_id| !pager.cache_contains(*page_id)),
+            "the test must include dirty pages evicted from the cache"
+        );
+        {
+            let mut commit_info = pager.commit_info.write();
+            commit_info.initialize(dirty_page_ids.len());
+            commit_info.page_sources = dirty_page_ids
+                .iter()
+                .map(|page_id| PageSource::Cached(*page_id))
+                .collect();
+            commit_info.page_source_cursor = 0;
+            commit_info.state = CommitState::PrepareFrames {
+                db_size: database_pages,
+            };
+        }
+
+        pager
+            .io
+            .block(|| {
+                pager.commit_wal(
+                    crate::storage::wal::WalAutoActions::empty(),
+                    0,
+                    crate::SyncMode::Full,
+                    true,
+                )
+            })
+            .unwrap();
+
+        assert!(pager.dirty_pages.read().is_empty());
     }
 
     #[test]
