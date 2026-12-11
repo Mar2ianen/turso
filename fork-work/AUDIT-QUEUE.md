@@ -4,7 +4,7 @@ Statuses: TODO / CLAIMED / BLOCKED / REVIEW / VERIFIED. Claim in a coordinated u
 
 | ID | Task | Dependencies for completion | Status |
 |---|---|---|---|
-| T00 | Baseline / CI | — | REVIEW |
+| T00 | Baseline / CI | — | VERIFIED |
 | T01 | WAL | T00 | TODO |
 | T02 | DISTINCT | T00 | TODO |
 | T03 | GROUP BY | T00 | TODO |
@@ -32,4 +32,4 @@ Dependencies are gates for completion, not a ban on early independent research. 
 
 Coordination log:
 
-- T00: owner=main session, worktree=/home/arch/turso-work/turso branch=t00-baseline, base=fork main 0a340583eabbfeaea1f64c63290f85ec62b64173, evidence=fork-work/reports/T00-baseline.md, status CLAIMED->REVIEW 2026-12-11.
+- T00: owner=main session, worktree=/home/arch/turso-work/turso branch=t00-baseline, base=fork main 0a340583eabbfeaea1f64c63290f85ec62b64173, evidence=fork-work/reports/T00-baseline.md, status CLAIMED->REVIEW->VERIFIED 2026-12-11, integration=e259ea821253c030d35072f852b317a978f75c4e, review=APPROVE-WITH-FIXES applied.
