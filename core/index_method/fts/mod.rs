@@ -1143,12 +1143,31 @@ impl Collector for CompositeTopDocs {
         &self,
         segment_fruits: Vec<Result<Vec<CompositeHit>, TantivyError>>,
     ) -> tantivy::Result<Self::Fruit> {
-        let mut hits = Vec::new();
-        for fruit in segment_fruits {
-            hits.extend(fruit?);
+        let segment_fruits = segment_fruits
+            .into_iter()
+            .collect::<tantivy::Result<Vec<_>>>()?;
+        let mut merge_heads = BinaryHeap::new();
+        for (segment_idx, hits) in segment_fruits.iter().enumerate() {
+            if let Some(hit) = hits.first() {
+                merge_heads.push(std::cmp::Reverse((*hit, segment_idx, 0usize)));
+            }
         }
-        hits.sort_unstable();
-        hits.truncate(self.limit);
+
+        // Segment fruits are already sorted by the same composite key. Keep
+        // one cursor per segment and emit only LIMIT results. Tantivy still
+        // owns the O(S*K) segment fruits during this callback, but this avoids
+        // an additional O(S*K) flattened vector and its full sort.
+        let mut hits = Vec::with_capacity(self.limit.min(merge_heads.len()));
+        while hits.len() < self.limit {
+            let Some(std::cmp::Reverse((hit, segment_idx, hit_idx))) = merge_heads.pop() else {
+                break;
+            };
+            hits.push(hit);
+            let next_idx = hit_idx + 1;
+            if let Some(next) = segment_fruits[segment_idx].get(next_idx) {
+                merge_heads.push(std::cmp::Reverse((*next, segment_idx, next_idx)));
+            }
+        }
         Ok(Ok(hits))
     }
 }
