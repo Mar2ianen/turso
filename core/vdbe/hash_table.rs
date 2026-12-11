@@ -53,7 +53,7 @@ const BLOB_HASH: u8 = 4;
 /// Takes collation into account when hashing text values
 /// The keys can be `Value`s or `ValueRef`s, so that a caller with `Value`s
 /// does not make a `Vec<ValueRef>` for each row.
-fn hash_join_key<V: AsValueRef>(key_values: &[V], collations: &[CollationSeq]) -> u64 {
+pub(crate) fn hash_join_key<V: AsValueRef>(key_values: &[V], collations: &[CollationSeq]) -> u64 {
     turso_assert_eq!(key_values.len(), collations.len());
     let mut hasher = RapidHasher::new(DEFAULT_SEED);
     for (value, collation) in key_values.iter().zip(collations) {
@@ -1705,6 +1705,45 @@ impl HashTable {
         Ok(IOResult::Done(None))
     }
 
+    /// Load one spilled partition and return clones of all its entries.
+    /// Used by hash aggregation emit to merge duplicate keys stored in
+    /// several chunks of the same partition.
+    pub fn load_partition_entries(&mut self, partition_idx: usize) -> IOResultOr<Vec<HashEntry>> {
+        turso_assert!(
+            self.state == HashTableState::Probing,
+            "load_partition_entries requires Probing state",
+            { "state": format!("{:?}", self.state) }
+        );
+        let Some(spill_state) = self.spill_state.as_ref() else {
+            return Ok(IOResult::Done(Vec::new()));
+        };
+        if spill_state.find_partition(partition_idx).is_none() {
+            return Ok(IOResult::Done(Vec::new()));
+        }
+        return_if_io!(self.load_spilled_partition(partition_idx, None));
+        let spill_state = self.spill_state.as_ref().expect("spill state exists");
+        let Some(partition) = spill_state.find_partition(partition_idx) else {
+            return Ok(IOResult::Done(Vec::new()));
+        };
+        let mut entries = Vec::new();
+        for bucket in &partition.buckets {
+            entries.extend(bucket.entries.iter().cloned());
+        }
+        Ok(IOResult::Done(entries))
+    }
+
+    /// Drain all entries from the (in-memory) buckets, resetting counts.
+    pub fn drain_entries(&mut self) -> Vec<HashEntry> {
+        let mut out = Vec::with_capacity(self.num_entries);
+        for bucket_idx in self.non_empty_buckets.drain(..) {
+            let bucket = &mut self.buckets[bucket_idx];
+            out.append(&mut bucket.entries);
+        }
+        self.num_entries = 0;
+        self.mem_used = 0;
+        out
+    }
+
     fn spilled_key_equals(
         &mut self,
         offset: u64,
@@ -2782,6 +2821,14 @@ impl HashTable {
     /// Returns true if the hash table has spilled to disk.
     pub fn has_spilled(&self) -> bool {
         self.spill_state.is_some()
+    }
+
+    /// Number of spill partitions (0 when not spilled).
+    pub fn agg_partition_count(&self) -> usize {
+        self.spill_state
+            .as_ref()
+            .map(|spill_state| spill_state.partitioning.count)
+            .unwrap_or(0)
     }
 
     /// Approximate memory used by a partition's buckets.

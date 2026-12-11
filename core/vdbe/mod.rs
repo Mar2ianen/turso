@@ -60,7 +60,7 @@ use crate::{
             OpParseSchemaState, OpProgramState, OpSeekState, OpTransactionState,
             VacuumIntoOpContext,
         },
-        hash_table::HashTable,
+        hash_table::{HashEntry, HashTable},
         metrics::{cursor_work, new_cursor_work_handle, CursorWorkHandle, StatementMetrics},
         vacuum::VacuumInPlaceOpContext,
     },
@@ -1126,6 +1126,14 @@ impl CallerRegisters {
     }
 }
 
+#[derive(Debug, Default)]
+struct HashAggEmitState {
+    hash_table_id: usize,
+    partition_idx: usize,
+    entries: Vec<HashEntry>,
+    entry_idx: usize,
+}
+
 pub struct ProgramState {
     /// Instructions left before the next interrupt/progress check of
     /// normal_step; reloaded with `check_interval` each time it reaches zero.
@@ -1254,6 +1262,9 @@ pub struct ProgramState {
     /// Scratch buffer for [Insn::HashDistinct] to avoid per-row allocations. It has the
     /// type of the probe keys of a hash table, because one function refills both.
     distinct_key_values: crate::alloc::Vec<Value>,
+    /// Emit state for [Insn::HashAggNext] in spilled mode: merged entries
+    /// of the partition currently being emitted.
+    hash_agg_emit_state: Option<HashAggEmitState>,
     hash_tables: FxHashMap<usize, HashTable>,
     /// TempFile handles for ephemeral cursors, keyed by cursor_id.
     /// Dropping removes the temp file from disk.
@@ -1427,6 +1438,7 @@ impl ProgramState {
             spare_agg_payloads: Vec::new(),
             bloom_filters: FxHashMap::default(),
             hash_tables: FxHashMap::default(),
+            hash_agg_emit_state: None,
             ephemeral_temp_files: FxHashMap::default(),
             uses_subjournal: false,
             is_active_write: false,
@@ -1652,6 +1664,7 @@ impl ProgramState {
         if !self.hash_tables.is_empty() {
             self.hash_tables.clear();
         }
+        self.hash_agg_emit_state = None;
         if !self.ephemeral_temp_files.is_empty() {
             self.ephemeral_temp_files.clear();
         }
