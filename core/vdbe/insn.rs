@@ -11,7 +11,7 @@ pub fn to_u32(v: usize) -> u32 {
 
 use super::{execute, BranchOffset, CursorID, FuncCtx, InsnFunction, PageIdx};
 use crate::ast::{ResolveType, SortOrder};
-use crate::function::AccumulatorFunc;
+use crate::function::{AccumulatorFunc, AggFunc};
 use crate::namespace::{NamespaceId, NamespaceRef};
 use crate::{
     schema::{BTreeTable, CheckConstraint, Column, ForeignKey, Index},
@@ -485,6 +485,38 @@ pub struct HashDistinctData {
     pub key_start_reg: usize,
     pub num_keys: usize,
     pub collations: Vec<CollationSeq>,
+    pub target_pc: BranchOffset,
+}
+
+/// Data for HashAggStep instruction (boxed to keep Insn small).
+/// Non-DISTINCT aggregates only: the translator gate excludes
+/// DISTINCT/FILTER aggregates from hash aggregation.
+#[derive(Debug, Clone)]
+pub struct HashAggStepData {
+    pub hash_table_id: usize,
+    pub key_start_reg: usize,
+    pub num_keys: usize,
+    pub collations: Vec<CollationSeq>,
+    pub aggs: Vec<AggFunc>,
+    /// Aggregate argument register start per aggregate.
+    pub agg_arg_start_regs: Vec<usize>,
+    /// Number of arguments for each aggregate.
+    pub agg_arg_counts: Vec<usize>,
+    /// Collation to use for MIN/MAX comparisons per aggregate.
+    pub agg_collations: Vec<CollationSeq>,
+}
+
+/// Data for HashAggNext instruction (boxed to keep Insn small).
+#[derive(Debug, Clone)]
+pub struct HashAggNextData {
+    pub hash_table_id: usize,
+    pub key_dest_reg: usize,
+    pub num_keys: usize,
+    pub key_collations: Vec<CollationSeq>,
+    pub agg_dest_reg: usize,
+    pub agg_payload_values_count: Vec<usize>,
+    pub aggs: Vec<AggFunc>,
+    pub agg_collations: Vec<CollationSeq>,
     pub target_pc: BranchOffset,
 }
 
@@ -2334,6 +2366,27 @@ pub enum Insn {
         data: Box<HashDistinctData>,
     },
 
+    /// Update hash aggregation state for a single input row. Looks up the
+    /// GROUP BY keys and steps every aggregate payload in place, or
+    /// inserts a new entry with initialized payloads. May spill.
+    HashAggStep {
+        data: Box<HashAggStepData>,
+    },
+
+    /// Finalize hash aggregation build and reset emit iteration.
+    /// Must be called before the first HashAggNext.
+    HashAggInit {
+        hash_table_id: usize,
+    },
+
+    /// Emit the next completed aggregation result (group keys plus
+    /// finalized aggregates) to registers. Jumps to target_pc when all
+    /// groups have been emitted. In spilled mode, duplicate keys from
+    /// different spill chunks are merged payload-wise before emit.
+    HashAggNext {
+        data: Box<HashAggNextData>,
+    },
+
     /// Finalize the hash table build phase. Transitions the hash table from Building to Probing state.
     /// Should be called after the HashBuild loop completes.
     HashBuildFinalize {
@@ -2732,6 +2785,9 @@ impl InsnVariants {
             InsnVariants::Filter => execute::op_filter,
             InsnVariants::HashBuild => execute::op_hash_build,
             InsnVariants::HashDistinct => execute::op_hash_distinct,
+            InsnVariants::HashAggStep => execute::op_hash_agg_step,
+            InsnVariants::HashAggInit => execute::op_hash_agg_init,
+            InsnVariants::HashAggNext => execute::op_hash_agg_next,
             InsnVariants::HashBuildFinalize => execute::op_hash_build_finalize,
             InsnVariants::HashProbe => execute::op_hash_probe,
             InsnVariants::HashNext => execute::op_hash_next,
@@ -2777,6 +2833,8 @@ impl Insn {
             }
             Insn::HashBuild { data } => data.collations.clone(),
             Insn::HashDistinct { data } => data.collations.clone(),
+            Insn::HashAggStep { data } => data.collations.clone(),
+            Insn::HashAggNext { data } => data.key_collations.clone(),
             Insn::Function { func, .. } => vec![func.collation.clone()],
             _ => Vec::new(),
         }

@@ -50,7 +50,8 @@ use crate::vdbe::affinity::{
     apply_numeric_affinity, real_to_i64, try_for_float, Affinity, NumericParseResult, ParsedNumber,
 };
 use crate::vdbe::hash_table::{
-    HashEntry, HashInsertResult, HashTable, HashTableConfig, PendingHashInsert, DEFAULT_MEM_BUDGET,
+    hash_join_key, HashEntry, HashInsertResult, HashTable, HashTableConfig, PendingHashInsert,
+    DEFAULT_MEM_BUDGET,
 };
 use crate::vdbe::insn::{AlterColumnData, ConstraintInfo, InsertFlags, TypeText};
 use crate::vdbe::metrics::HashJoinMetrics;
@@ -155,7 +156,7 @@ use super::{
         AddSequenceData, AggStepData, ArrayEncodeData, ArrayEncodeTarget, ClearBtreeCount, Cookie,
         IntegrityCkData, IvmSumKind, RegisterOrLiteral, SorterOpenData,
     },
-    CommitState,
+    CommitState, HashAggEmitState,
 };
 use crate::ast::{self, ForeignKeyClause, Name, QualifiedName, ResolveType};
 use crate::sync::RwLock;
@@ -8667,8 +8668,6 @@ fn finalize_agg_payload(
 /// Sum/Total `[acc, r_err, approx, ovrfl, count, pos_inf, neg_inf]`,
 /// Min/Max `[extreme]`. Other aggregates cannot be merged from their
 /// payloads and are refused.
-// Used by the hash-aggregation spill merge in the next T03 slice.
-#[allow(dead_code)]
 fn merge_agg_payload(
     func: &AggFunc,
     dest: &mut [Value],
@@ -18757,6 +18756,360 @@ pub fn op_hash_distinct(
             Ok(InsnFunctionStepResult::Step)
         }
         IOResult::IO(io) => Ok(state.suspend_on_io(io)),
+    }
+}
+
+fn hash_agg_payload_len(func: &AggFunc) -> Result<usize> {
+    agg_payload_width(func)
+        .or(match func {
+            AggFunc::Min | AggFunc::Max => Some(1),
+            _ => None,
+        })
+        .ok_or_else(|| {
+            LimboError::InternalError(format!("{func:?} does not support hash aggregation"))
+        })
+}
+
+fn step_hash_agg_segment(
+    func: &AggFunc,
+    registers: &[Register],
+    arg_start_reg: usize,
+    arg_count: usize,
+    seg: &mut crate::alloc::Vec<Value>,
+    collation: &CollationSeq,
+    connection: &Connection,
+) -> Result<()> {
+    let arg = if arg_count == 0 {
+        &Value::Null
+    } else {
+        registers[arg_start_reg].get_value()
+    };
+    let arg2 = if arg_count > 1 {
+        Some(registers[arg_start_reg + 1].get_value())
+    } else {
+        None
+    };
+    update_agg_payload(
+        func,
+        arg,
+        arg2,
+        seg,
+        collation,
+        matches!(func, AggFunc::Sum | AggFunc::Total | AggFunc::Avg)
+            && connection.dialect_ref().sum_counts_infinite_inputs(),
+    )
+}
+
+fn step_hash_agg_entry_payload(
+    registers: &[Register],
+    data: &crate::vdbe::insn::HashAggStepData,
+    entry: &mut HashEntry,
+    connection: &Connection,
+) -> Result<()> {
+    let old = std::mem::take(&mut entry.payload_values);
+    let mut new_payload = crate::alloc::Vec::with_capacity(old.len());
+    let mut iter = old.into_iter();
+    for (agg_idx, agg) in data.aggs.iter().enumerate() {
+        let len = hash_agg_payload_len(agg)?;
+        let mut seg: crate::alloc::Vec<Value> = iter.by_ref().take(len).try_collect()?;
+        if seg.len() != len {
+            return Err(LimboError::InternalError(
+                "HashAggStep: entry payload shorter than aggregate width".to_string(),
+            ));
+        }
+        step_hash_agg_segment(
+            agg,
+            registers,
+            data.agg_arg_start_regs[agg_idx],
+            data.agg_arg_counts[agg_idx],
+            &mut seg,
+            &data.agg_collations[agg_idx],
+            connection,
+        )?;
+        new_payload.extend(seg);
+    }
+    new_payload.extend(iter);
+    entry.payload_values = new_payload;
+    Ok(())
+}
+
+pub fn op_hash_agg_step(
+    _program: &Program,
+    state: &mut ProgramState,
+    insn: &Insn,
+    connection: &Arc<Connection>,
+    pager: &Arc<Pager>,
+) -> InsnResult {
+    load_insn!(HashAggStep { data }, insn);
+
+    let temp_store = connection.get_temp_store();
+    let mem_budget = if matches!(temp_store, crate::TempStore::Memory) {
+        usize::MAX
+    } else {
+        DEFAULT_MEM_BUDGET
+    };
+    if let std::collections::hash_map::Entry::Vacant(e) =
+        state.hash_tables.entry(data.hash_table_id)
+    {
+        let config = HashTableConfig {
+            initial_buckets: 1024,
+            mem_budget,
+            num_keys: data.num_keys,
+            collations: data.collations.try_to_vec()?,
+            temp_store,
+            track_matched: false,
+            partition_count: None,
+        };
+        e.insert(HashTable::new(config, pager.io.clone())?);
+    }
+
+    let key_values = &mut state.distinct_key_values;
+    key_values.truncate(data.num_keys);
+    for (i, dst) in key_values.iter_mut().enumerate() {
+        dst.try_clone_from(state.registers[data.key_start_reg + i].get_value())?;
+    }
+    if key_values.len() < data.num_keys {
+        key_values.try_reserve(data.num_keys)?;
+        for i in key_values.len()..data.num_keys {
+            key_values
+                .push_within_capacity(
+                    state.registers[data.key_start_reg + i]
+                        .get_value()
+                        .try_clone()?,
+                )
+                .unwrap();
+        }
+    }
+    let mut key_refs: SmallVec<[ValueRef; 2]> = SmallVec::with_capacity(data.num_keys);
+    key_refs.extend(key_values.iter().map(|v| v.as_ref()));
+    let hash = hash_join_key(&key_refs, &data.collations);
+
+    // Update in place when the group already has an entry. Re-entry
+    // after an IO yield in the insert path below re-runs this whole op;
+    // with no update applied yet on that path, recomputing is safe.
+    {
+        let hash_table = state
+            .hash_tables
+            .get_mut(&data.hash_table_id)
+            .expect("hash table exists");
+        if let Some(entry) = hash_table.find_entry_mut(hash, &key_refs) {
+            step_hash_agg_entry_payload(&state.registers, data, entry, connection)?;
+            state.pc += 1;
+            return Ok(InsnFunctionStepResult::Step);
+        }
+    }
+
+    drop(key_refs);
+    let mut payload = crate::alloc::Vec::new();
+    for (agg_idx, agg) in data.aggs.iter().enumerate() {
+        let mut seg = crate::alloc::Vec::new();
+        init_agg_payload(agg, &mut seg)?;
+        step_hash_agg_segment(
+            agg,
+            &state.registers,
+            data.agg_arg_start_regs[agg_idx],
+            data.agg_arg_counts[agg_idx],
+            &mut seg,
+            &data.agg_collations[agg_idx],
+            connection,
+        )?;
+        payload.extend(seg);
+    }
+
+    let hash_table = state
+        .hash_tables
+        .get_mut(&data.hash_table_id)
+        .expect("hash table exists");
+    match hash_table.insert_group_entry(hash, key_values.clone(), payload)? {
+        IOResult::Done(()) => {
+            state.pc += 1;
+            Ok(InsnFunctionStepResult::Step)
+        }
+        IOResult::IO(io) => Ok(state.suspend_on_io(io)),
+    }
+}
+
+pub fn op_hash_agg_init(
+    _program: &Program,
+    state: &mut ProgramState,
+    insn: &Insn,
+    _connection: &Arc<Connection>,
+    _pager: &Arc<Pager>,
+) -> InsnResult {
+    load_insn!(HashAggInit { hash_table_id }, insn);
+    if let Some(table) = state.hash_tables.get_mut(hash_table_id) {
+        match table.finalize_build(Some(&mut state.metrics.hash_join))? {
+            IOResult::Done(()) => {}
+            IOResult::IO(io) => {
+                return Ok(state.suspend_on_io(io));
+            }
+        }
+        table.reset_agg_iter();
+    }
+    state.hash_agg_emit_state = None;
+    state.pc += 1;
+    Ok(InsnFunctionStepResult::Step)
+}
+
+fn emit_hash_agg_entry(
+    state: &mut ProgramState,
+    data: &crate::vdbe::insn::HashAggNextData,
+    mut entry: HashEntry,
+) -> Result<()> {
+    for i in 0..data.num_keys {
+        state
+            .registers
+            .set_value(data.key_dest_reg + i, entry.key_values[i].clone());
+    }
+    let mut payload_offset = 0;
+    for (agg_idx, agg) in data.aggs.iter().enumerate() {
+        let len = data.agg_payload_values_count[agg_idx];
+        if len == 0 {
+            state
+                .registers
+                .set_value(data.agg_dest_reg + agg_idx, Value::Null);
+            continue;
+        }
+        let value = finalize_agg_payload(
+            agg,
+            &mut entry.payload_values[payload_offset..payload_offset + len],
+            false,
+            None,
+        )?;
+        state
+            .registers
+            .set_value(data.agg_dest_reg + agg_idx, value);
+        payload_offset += len;
+    }
+    Ok(())
+}
+
+fn merge_hash_agg_partition(
+    entries: Vec<HashEntry>,
+    data: &crate::vdbe::insn::HashAggNextData,
+    pager: &Arc<Pager>,
+) -> Result<crate::alloc::Vec<HashEntry>> {
+    // Temporary table with effectively unlimited budget: merging one
+    // already-spilled partition must not spill recursively.
+    let mut agg_table = HashTable::new(
+        HashTableConfig {
+            initial_buckets: 1024,
+            mem_budget: usize::MAX / 4,
+            num_keys: data.num_keys,
+            collations: data.key_collations.clone(),
+            temp_store: crate::TempStore::Memory,
+            track_matched: false,
+            partition_count: None,
+        },
+        pager.io.clone(),
+    )?;
+    for entry in entries {
+        let key_refs: Vec<ValueRef> = entry.key_values.iter().map(|v| v.as_ref()).collect();
+        if let Some(existing) = agg_table.find_entry_mut(entry.hash, &key_refs) {
+            let mut payload_offset = 0;
+            for (agg_idx, agg) in data.aggs.iter().enumerate() {
+                let len = data.agg_payload_values_count[agg_idx];
+                if len > 0 {
+                    merge_agg_payload(
+                        agg,
+                        &mut existing.payload_values[payload_offset..payload_offset + len],
+                        &entry.payload_values[payload_offset..payload_offset + len],
+                        &data.agg_collations[agg_idx],
+                    )?;
+                }
+                payload_offset += len;
+            }
+        } else {
+            match agg_table.insert_group_entry(
+                entry.hash,
+                entry.key_values.clone(),
+                entry.payload_values.clone(),
+            )? {
+                IOResult::Done(()) => {}
+                IOResult::IO(_) => {
+                    return Err(LimboError::InternalError(
+                        "HashAgg flush: merge table spilled unexpectedly".to_string(),
+                    ));
+                }
+            }
+        }
+    }
+    Ok(agg_table.drain_entries())
+}
+
+pub fn op_hash_agg_next(
+    _program: &Program,
+    state: &mut ProgramState,
+    insn: &Insn,
+    _connection: &Arc<Connection>,
+    pager: &Arc<Pager>,
+) -> InsnResult {
+    load_insn!(HashAggNext { data }, insn);
+    let Some(table) = state.hash_tables.get_mut(&data.hash_table_id) else {
+        state.pc = data.target_pc.as_offset_int();
+        return Ok(InsnFunctionStepResult::Step);
+    };
+
+    if !table.has_spilled() {
+        let entry = match table.next_agg_entry()? {
+            IOResult::IO(io) => {
+                return Ok(state.suspend_on_io(io));
+            }
+            IOResult::Done(entry) => entry,
+        };
+        let _ = table;
+        return match entry {
+            None => {
+                state.pc = data.target_pc.as_offset_int();
+                Ok(InsnFunctionStepResult::Step)
+            }
+            Some(entry) => {
+                emit_hash_agg_entry(state, data, entry)?;
+                state.pc += 1;
+                Ok(InsnFunctionStepResult::Step)
+            }
+        };
+    }
+
+    loop {
+        let mut emit_state = state.hash_agg_emit_state.take().unwrap_or_default();
+        if emit_state.hash_table_id != data.hash_table_id {
+            emit_state = HashAggEmitState {
+                hash_table_id: data.hash_table_id,
+                ..Default::default()
+            };
+        }
+        if emit_state.entry_idx < emit_state.entries.len() {
+            let entry = emit_state.entries[emit_state.entry_idx].clone();
+            emit_state.entry_idx += 1;
+            state.hash_agg_emit_state = Some(emit_state);
+            emit_hash_agg_entry(state, data, entry)?;
+            state.pc += 1;
+            return Ok(InsnFunctionStepResult::Step);
+        }
+        let partition_count = table.agg_partition_count();
+        if emit_state.partition_idx >= partition_count {
+            state.hash_agg_emit_state = None;
+            state.pc = data.target_pc.as_offset_int();
+            return Ok(InsnFunctionStepResult::Step);
+        }
+        let partition_idx = emit_state.partition_idx;
+        let entries = match table.load_partition_entries(partition_idx)? {
+            IOResult::IO(io) => {
+                state.hash_agg_emit_state = Some(emit_state);
+                return Ok(state.suspend_on_io(io));
+            }
+            IOResult::Done(entries) => entries,
+        };
+        emit_state.partition_idx += 1;
+        if entries.is_empty() {
+            state.hash_agg_emit_state = Some(emit_state);
+            continue;
+        }
+        let merged = merge_hash_agg_partition(entries, data, pager)?;
+        emit_state.entries = merged;
+        emit_state.entry_idx = 0;
+        state.hash_agg_emit_state = Some(emit_state);
     }
 }
 
