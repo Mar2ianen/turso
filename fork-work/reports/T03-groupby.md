@@ -6,7 +6,11 @@ landed as `610db46fd1` with regression tests verified to fail without
 the fix. Slice B1 HashTable agg APIs `afd60e23a0`. Slice B2 opcodes
 `9c44487da9` reviewed APPROVE-WITH-FIXES (F1 widths, F2 emit state —
 both fixed in slice C). Slice C translator `eddc5cd69d` +
-gate narrowing (see below). A C-specific re-review is pending.
+gate narrowing (see below). Slice C review: APPROVE-WITH-FIXES
+(F1 emit width validation, F3 DISTINCT gate, F4 GroupedOutput/
+SubqueryResult gate) — all fixed in `5f641c102a` with regression
+cases in the spill test (still PASS; sqltest default unchanged
+12 tie-order fails).
 Branch: `t03-hash-agg` on pinned base `0a340583ea`, pushed to fork.
 Worktree `wt/t03-groupby`.
 

@@ -1,0 +1,298 @@
+make: вход в каталог «/home/arch/turso-work/wt/t03-groupby/sqlite/conformance»
+cd /home/arch/turso-work/wt/t03-groupby && cargo build  --package turso_cli --features test_helper
+   Compiling turso_core v0.9.0-pre.8 (/home/arch/turso-work/wt/t03-groupby/core)
+warning: function `clean_up_target_build_after_error` is never used
+   --> core/vdbe/vacuum.rs:539:8
+    |
+539 | pub fn clean_up_target_build_after_error(
+    |        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+    = note: `#[warn(dead_code)]` on by default
+
+   Compiling turso_sqlite v0.9.0-pre.8 (/home/arch/turso-work/wt/t03-groupby/sqlite/frontend)
+   Compiling turso_sync_engine v0.9.0-pre.8 (/home/arch/turso-work/wt/t03-groupby/sync/engine)
+warning: `turso_core` (lib) generated 1 warning
+   Compiling turso_cli v0.9.0-pre.8 (/home/arch/turso-work/wt/t03-groupby/cli)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 17.14s
+cargo build --manifest-path /home/arch/turso-work/wt/t03-groupby/testing/sqltest-sqlite/Cargo.toml 
+   Compiling turso_core v0.9.0-pre.8 (/home/arch/turso-work/wt/t03-groupby/core)
+warning: function `clean_up_target_build_after_error` is never used
+   --> core/vdbe/vacuum.rs:539:8
+    |
+539 | pub fn clean_up_target_build_after_error(
+    |        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+    = note: `#[warn(dead_code)]` on by default
+
+   Compiling turso_sqlite v0.9.0-pre.8 (/home/arch/turso-work/wt/t03-groupby/sqlite/frontend)
+warning: `turso_core` (lib) generated 1 warning
+   Compiling turso_sdk_kit v0.9.0-pre.8 (/home/arch/turso-work/wt/t03-groupby/sdk-kit)
+   Compiling turso v0.9.0-pre.8 (/home/arch/turso-work/wt/t03-groupby/bindings/rust)
+   Compiling sqltest-sqlite v0.1.0 (/home/arch/turso-work/wt/t03-groupby/testing/sqltest-sqlite)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 20.97s
+cargo run --manifest-path /home/arch/turso-work/wt/t03-groupby/testing/sqltest-sqlite/Cargo.toml --bin sqltest  run sqlite-sqltests/groupby/default.sqltest --binary /home/arch/turso-work/wt/t03-groupby/target/debug/tursodb 
+warning: function `clean_up_target_build_after_error` is never used
+   --> core/vdbe/vacuum.rs:539:8
+    |
+539 | pub fn clean_up_target_build_after_error(
+    |        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+    = note: `#[warn(dead_code)]` on by default
+
+warning: `turso_core` (lib) generated 1 warning
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.25s
+     Running `/home/arch/turso-work/.shared-target/debug/sqltest run sqlite-sqltests/groupby/default.sqltest --binary /home/arch/turso-work/wt/t03-groupby/target/debug/tursodb`
+Generating default databases...
+[1msqlite-sqltests/groupby/default.sqltest[0m
+  [[32mPASS[0m] complex_order_by_expression_containing_aggregate [2m(3.48ms)[0m
+  [[32mPASS[0m] more_args_than_aggregates                [2m(1.15ms)[0m
+  [[32mPASS[0m] group_by_order_by                        [2m(35.50ms)[0m
+  [[31mFAIL[0m] proper-sort-order                        [2m(31.02ms)[0m
+  [[32mPASS[0m] group_by_column_number                   [2m(53.37ms)[0m
+  [[32mPASS[0m] group_by_without_aggs                    [2m(54.67ms)[0m
+  [[32mPASS[0m] groupby_orderby_removal_regression_test  [2m(1.00ms)[0m
+  [[32mPASS[0m] group_by_no_sorting_required             [2m(1.23ms)[0m
+  [[32mPASS[0m] group_by_multiple_aggregates_2           [2m(59.21ms)[0m
+  [[32mPASS[0m] group_by_multiple_aggregates_2           [2m(59.09ms)[0m
+  [[32mPASS[0m] group_by                                 [2m(60.44ms)[0m
+  [[32mPASS[0m] group_by_no_sorting_required_and_const_agg_arg [2m(5.13ms)[0m
+  [[32mPASS[0m] group_by                                 [2m(62.72ms)[0m
+  [[32mPASS[0m] group_by_order_by_aggregate              [2m(28.91ms)[0m
+  [[32mPASS[0m] group_by_order_by                        [2m(68.09ms)[0m
+  [[32mPASS[0m] distinct_agg_functions                   [2m(69.01ms)[0m
+  [[32mPASS[0m] complex_result_expression_containing_aggregate [2m(1.20ms)[0m
+  [[32mPASS[0m] complex_result_expression_containing_aggregate_and_rowid [2m(1.02ms)[0m
+  [[32mPASS[0m] complex_having_expression_containing_aggregate [2m(1.18ms)[0m
+  [[32mPASS[0m] group_by_two_joined_columns              [2m(29.65ms)[0m
+  [[32mPASS[0m] group_by_and_binary_expression_that_depends_on_two_aggregates [2m(56.43ms)[0m
+  [[32mPASS[0m] having_with_binary_cond                  [2m(95.75ms)[0m
+  [[32mPASS[0m] group_by_function_expression_ridiculous  [2m(101.34ms)[0m
+  [[32mPASS[0m] group_by_count_star_in_expression        [2m(46.75ms)[0m
+  [[32mPASS[0m] group_by_without_aggs                    [2m(50.41ms)[0m
+  [[32mPASS[0m] group_by_order_by_aggregate              [2m(67.92ms)[0m
+  [[32mPASS[0m] group_by_count_star                      [2m(49.71ms)[0m
+  [[32mPASS[0m] group_by_function_expression_ridiculous  [2m(97.49ms)[0m
+  [[32mPASS[0m] group_by_count_no_args_in_expression     [2m(50.63ms)[0m
+  [[32mPASS[0m] group_by_function_expression             [2m(69.06ms)[0m
+  [[32mPASS[0m] group_by_complex_order_by                [2m(115.31ms)[0m
+  [[32mPASS[0m] group_by_complex_order_by                [2m(115.90ms)[0m
+  [[32mPASS[0m] group_by_two_joined_columns              [2m(69.75ms)[0m
+  [[31mFAIL[0m] column_alias_in_group_by_order_by_having [2m(23.29ms)[0m
+  [[32mPASS[0m] group_by_count_star_in_expression        [2m(47.64ms)[0m
+  [[31mFAIL[0m] having_with_scalar_fn_over_aggregate     [2m(118.36ms)[0m
+  [[32mPASS[0m] group_by_count_star                      [2m(49.00ms)[0m
+  [[32mPASS[0m] groupby_orderby_removal_regression_test  [2m(49.05ms)[0m
+  [[31mFAIL[0m] having_with_scalar_fn_over_aggregate     [2m(121.20ms)[0m
+  [[31mFAIL[0m] having                                   [2m(149.22ms)[0m
+  [[32mPASS[0m] group_by_no_sorting_required             [2m(43.12ms)[0m
+  [[32mPASS[0m] complex_result_expression_containing_aggregate [2m(1.19ms)[0m
+  [[32mPASS[0m] complex_result_expression_containing_aggregate_and_rowid [2m(1.04ms)[0m
+  [[32mPASS[0m] complex_having_expression_containing_aggregate [2m(1.23ms)[0m
+  [[32mPASS[0m] complex_order_by_expression_containing_aggregate [2m(1.27ms)[0m
+  [[32mPASS[0m] more_args_than_aggregates                [2m(1.26ms)[0m
+  [[32mPASS[0m] group_by_column_number                   [2m(47.56ms)[0m
+  [[32mPASS[0m] group_by_count_no_args_in_expression     [2m(47.25ms)[0m
+  [[31mFAIL[0m] column_alias_in_group_by_order_by_having [2m(22.51ms)[0m
+  [[31mFAIL[0m] group_by_multiple_aggregates             [2m(189.86ms)[0m
+  [[32mPASS[0m] group_by_no_sorting_required_and_const_agg_arg [2m(50.80ms)[0m
+  [[32mPASS[0m] distinct_agg_functions                   [2m(56.00ms)[0m
+  [[32mPASS[0m] group_by_and_binary_expression_that_depends_on_two_aggregates [2m(35.93ms)[0m
+  [[32mPASS[0m] group_by_function_expression             [2m(37.82ms)[0m
+  [[31mFAIL[0m] proper-sort-order                        [2m(69.15ms)[0m
+  [[32mPASS[0m] having_with_binary_cond                  [2m(86.64ms)[0m
+  [[31mFAIL[0m] group_by_multiple_aggregates             [2m(176.50ms)[0m
+  [[31mFAIL[0m] group_by_complex_order_by_2              [2m(138.68ms)[0m
+  [[31mFAIL[0m] group_by_complex_order_by_2              [2m(139.24ms)[0m
+  [[32mPASS[0m] having_with_multiple_conditions          [2m(132.10ms)[0m
+  [[32mPASS[0m] having_with_multiple_conditions          [2m(126.97ms)[0m
+  [[31mFAIL[0m] having                                   [2m(103.31ms)[0m
+
+[1m[31mFailures:[39m[0m
+
+[31m── proper-sort-order (sqlite-sqltests/groupby/default.sqltest) - :default:[39m
+   --- expected
+   +++ actual
+   -Roscoe|1
+   +Krystel|1
+   +Chaz|1
+    Nikko|1
+    Lilly|1
+   +Roscoe|1
+    Lexie|1
+   +Gerald|1
+    Lesley|1
+   -Krystel|1
+   -Gerald|1
+   +Dan|1
+    Edmond|1
+   -Darryl|1
+   -Dan|1
+   -Chaz|1
+   +Darryl|1
+
+[31m── column_alias_in_group_by_order_by_having (sqlite-sqltests/groupby/default.sqltest) - :default-no-rowidalias:[39m
+   --- expected
+   +++ actual
+    Trystan|10
+   -America|11
+   -Jaida|11
+   +Jaida|11
+   +America|11
+
+[31m── having_with_scalar_fn_over_aggregate (sqlite-sqltests/groupby/default.sqltest) - :default-no-rowidalias:[39m
+   --- expected
+   +++ actual
+   -Amely|10 people with this name
+    Clifton|10 people with this name
+   +Neha|10 people with this name
+    Garnett|10 people with this name
+   -Neha|10 people with this name
+   -Rosemary|10 people with this name
+   +Rosemary|10 people with this name
+   +Amely|10 people with this name
+
+[31m── having_with_scalar_fn_over_aggregate (sqlite-sqltests/groupby/default.sqltest) - :default:[39m
+   --- expected
+   +++ actual
+   -Amely|10 people with this name
+    Clifton|10 people with this name
+   +Neha|10 people with this name
+    Garnett|10 people with this name
+   -Neha|10 people with this name
+   -Rosemary|10 people with this name
+   +Rosemary|10 people with this name
+   +Amely|10 people with this name
+
+[31m── having (sqlite-sqltests/groupby/default.sqltest) - :default-no-rowidalias:[39m
+   --- expected
+   +++ actual
+   +Sallie|100.0
+    Stefanie|100.0
+   -Sallie|100.0
+   +Casimer|100.0
+    Jennifer|100.0
+   -Geo|100.0
+   -Casimer|100.0
+   +Geo|100.0
+
+[31m── column_alias_in_group_by_order_by_having (sqlite-sqltests/groupby/default.sqltest) - :default:[39m
+   --- expected
+   +++ actual
+    Trystan|10
+   -America|11
+   -Jaida|11
+   +Jaida|11
+   +America|11
+
+[31m── group_by_multiple_aggregates (sqlite-sqltests/groupby/default.sqltest) - :default:[39m
+   --- expected
+   +++ actual
+   -Daniella|1|1
+    Oleta|1|1
+   +Trinity|1|1
+    Raymundo|1|1
+    Rebeca|1|1
+   -Trinity|1|1
+   -Dwight|2|1
+   +Daniella|1|1
+   +Leonor|2|1
+   +Sydni|2|1
+    Lambert|2|1
+   -Leonor|2|1
+    Ruth|2|1
+   -Sydni|2|1
+   +Wilfred|2|1
+
+[31m── proper-sort-order (sqlite-sqltests/groupby/default.sqltest) - :default-no-rowidalias:[39m
+   --- expected
+   +++ actual
+   -Roscoe|1
+   +Krystel|1
+   +Chaz|1
+    Nikko|1
+    Lilly|1
+   +Roscoe|1
+    Lexie|1
+   +Gerald|1
+    Lesley|1
+   -Krystel|1
+   -Gerald|1
+   +Dan|1
+    Edmond|1
+   -Darryl|1
+   -Dan|1
+   -Chaz|1
+   +Darryl|1
+
+[31m── group_by_multiple_aggregates (sqlite-sqltests/groupby/default.sqltest) - :default-no-rowidalias:[39m
+   --- expected
+   +++ actual
+   -Daniella|1|1
+    Oleta|1|1
+   +Trinity|1|1
+    Raymundo|1|1
+    Rebeca|1|1
+   -Trinity|1|1
+   -Dwight|2|1
+   +Daniella|1|1
+   +Leonor|2|1
+   +Sydni|2|1
+    Lambert|2|1
+   -Leonor|2|1
+    Ruth|2|1
+   -Sydni|2|1
+   +Wilfred|2|1
+
+[31m── group_by_complex_order_by_2 (sqlite-sqltests/groupby/default.sqltest) - :default:[39m
+   --- expected
+   +++ actual
+   +Rocky|616
+    Amely|616
+   -Rocky|616
+    Daren|597
+    Rosemary|591
+    America|575
+    Trystan|549
+    Morton|547
+    Sheldon|535
+   -Garnett|515
+   -Neha|515
+   +Neha|515
+   +Garnett|515
+
+[31m── group_by_complex_order_by_2 (sqlite-sqltests/groupby/default.sqltest) - :default-no-rowidalias:[39m
+   --- expected
+   +++ actual
+   +Rocky|616
+    Amely|616
+   -Rocky|616
+    Daren|597
+    Rosemary|591
+    America|575
+    Trystan|549
+    Morton|547
+    Sheldon|535
+   -Garnett|515
+   -Neha|515
+   +Neha|515
+   +Garnett|515
+
+[31m── having (sqlite-sqltests/groupby/default.sqltest) - :default:[39m
+   --- expected
+   +++ actual
+   +Sallie|100.0
+    Stefanie|100.0
+   -Sallie|100.0
+   +Casimer|100.0
+    Jennifer|100.0
+   -Geo|100.0
+   -Casimer|100.0
+   +Geo|100.0
+
+[1mSummary:[0m
+  [32m50 passed[39m, [31m12 failed[39m
+  [2mTotal time: 350.20ms[0m
+
+[1m[31mSome tests failed.[39m[0m
+make: *** [Makefile:105: run-one] Ошибка 1
+make: выход из каталога «/home/arch/turso-work/wt/t03-groupby/sqlite/conformance»
