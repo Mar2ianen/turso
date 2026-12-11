@@ -6,8 +6,8 @@ Statuses: TODO / CLAIMED / BLOCKED / REVIEW / VERIFIED. Claim in a coordinated u
 |---|---|---|---|
 | T00 | Baseline / CI | — | VERIFIED |
 | T01 | WAL | T00 | REVIEW |
-| T02 | DISTINCT | T00 | TODO |
-| T03 | GROUP BY | T00 | TODO |
+| T02 | DISTINCT | T00 | CLAIMED |
+| T03 | GROUP BY | T00 | CLAIMED |
 | T04 | JSONB | T00 | TODO |
 | T05 | Memory | T00 | TODO |
 | T06 | Vector primitives | T00 | TODO |
@@ -37,3 +37,6 @@ Coordination log:
 - T11: owner=main session (+T11 research subagent ses), worktree=wt/t11-tantivy (pending audit), base=fork main 0a340583ea, CLAIMED 2026-12-11.
 - T01: branches t01-wal-streaming 896134797a+8e4272c53a pushed; review APPROVE-WITH-FIXES, fix done; RSS/Quint/lost-ack gates open; evidence fork-work/reports/T01-wal-streaming.md.
 - T11: branches t11-composite-top-k (48df0fc951,9a9fa9fb72,4d7fb6fb7c) + t11-ru-tokenizer (...+c285a1225f) pushed; review APPROVE-WITH-FIXES both; benchmark gate open; evidence fork-work/reports/T11-tantivy-fts.md.
+- T02: owner=main session (+research subagent), worktree=wt/t02-distinct pending audit, base=0a340583ea, CLAIMED 2026-12-11.
+- T03: owner=main session (+research subagent), worktree=wt/t03-groupby pending audit, base=0a340583ea, CLAIMED 2026-12-11.
+- Disk: deleted regenerable lab target dirs (~56G) after preservation pushes/patch exports; sources intact; free space 44G->100G on 2026-12-11.
