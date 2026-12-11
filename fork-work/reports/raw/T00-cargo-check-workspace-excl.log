@@ -1,0 +1,28 @@
+   Compiling aws-lc-rs v1.18.2
+    Checking aws-lc-sys v0.46.0
+    Checking pg_query v18.1.0
+   Compiling rustls v0.23.46
+    Checking fts-benchmark v0.1.0 (/home/arch/turso-work/turso/perf/fts)
+    Checking turso-txn-latency v0.9.0-pre.8 (/home/arch/turso-work/turso/perf/latency)
+    Checking encryption-throughput v0.1.0 (/home/arch/turso-work/turso/perf/encryption)
+    Checking txn-throughput v0.1.0 (/home/arch/turso-work/turso/perf/throughput)
+    Checking tatp v0.9.0-pre.8 (/home/arch/turso-work/turso/perf/tatp)
+    Checking turso_ext_tests v0.9.0-pre.8 (/home/arch/turso-work/turso/extensions/tests)
+    Checking turso-join-benchmark v0.9.0-pre.8 (/home/arch/turso-work/turso/perf/join-benchmark)
+    Checking rustls-webpki v0.103.15
+    Checking tokio-rustls v0.26.4
+    Checking rustls-platform-verifier v0.6.2
+    Checking hyper-rustls v0.27.9
+    Checking pgwire v0.36.3
+    Checking reqwest v0.13.2
+    Checking turso_serverless_conformance v0.9.0-pre.8 (/home/arch/turso-work/turso/serverless/rust/conformance)
+    Checking turso_serverless v0.1.3 (/home/arch/turso-work/turso/serverless/rust)
+    Checking turso_pg_parser v0.9.0-pre.8 (/home/arch/turso-work/turso/postgres/parser)
+    Checking sqltest v0.1.0 (/home/arch/turso-work/turso/testing/sqltest)
+    Checking turso_pg_dump_fuzzer v0.9.0-pre.8 (/home/arch/turso-work/turso/postgres/dump-fuzzer)
+    Checking turso_pg v0.9.0-pre.8 (/home/arch/turso-work/turso/postgres/frontend)
+    Checking sqltest-sqlite v0.1.0 (/home/arch/turso-work/turso/testing/sqltest-sqlite)
+    Checking sqltest-pg v0.1.0 (/home/arch/turso-work/turso/testing/sqltest-pg)
+    Checking turso_pg_server v0.9.0-pre.8 (/home/arch/turso-work/turso/postgres/server)
+    Checking tursopg v0.9.0-pre.8 (/home/arch/turso-work/turso/postgres/cli)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 11.49s

@@ -1,0 +1,8 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.22s
+     Running integration/mod.rs (/home/arch/turso-work/.shared-target/debug/deps/integration_tests-d94f2da2e2f9beca)
+
+running 1 test
+test alter_table::test_rewrite_view_sql_select_table_branch ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 2544 filtered out; finished in 0.00s
+

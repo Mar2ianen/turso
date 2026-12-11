@@ -1,0 +1,7 @@
+    Checking memory-benchmark v0.1.0 (/home/arch/turso-work/turso/perf/memory)
+error: the `#[global_allocator]` in this crate conflicts with global allocator in: turso
+
+error: could not compile `memory-benchmark` (bin "fts-memory") due to 1 previous error
+warning: build failed, waiting for other jobs to finish...
+error: could not compile `memory-benchmark` (bin "memory-benchmark") due to 1 previous error
+error: could not compile `memory-benchmark` (bin "mvcc-row-memory") due to 1 previous error

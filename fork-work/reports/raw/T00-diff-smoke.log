@@ -1,0 +1,7 @@
+PASS: t00-smoke-arith
+PASS: t00-smoke-agg
+# rerun 2026-12-11 commands expanded per T00 review
+$ scripts/diff.sh "SELECT 1+2;" t00-smoke-arith
+PASS: t00-smoke-arith
+$ scripts/diff.sh "CREATE TABLE t(x); INSERT INTO t VALUES(1),(2),(3); SELECT sum(x) FROM t;" t00-smoke-agg
+PASS: t00-smoke-agg
