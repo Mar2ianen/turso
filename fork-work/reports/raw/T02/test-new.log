@@ -1,0 +1,5 @@
+error: unexpected argument 'test_distinct_key_places_charge_mem_used' found
+
+Usage: cargo test [OPTIONS] [TESTNAME] [-- [ARGS]...]
+
+For more information, try '--help'.

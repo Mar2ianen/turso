@@ -6,7 +6,7 @@ Statuses: TODO / CLAIMED / BLOCKED / REVIEW / VERIFIED. Claim in a coordinated u
 |---|---|---|---|
 | T00 | Baseline / CI | — | VERIFIED |
 | T01 | WAL | T00 | REVIEW |
-| T02 | DISTINCT | T00 | CLAIMED |
+| T02 | DISTINCT | T00 | REVIEW |
 | T03 | GROUP BY | T00 | CLAIMED |
 | T04 | JSONB | T00 | TODO |
 | T05 | Memory | T00 | TODO |
@@ -40,3 +40,5 @@ Coordination log:
 - T02: owner=main session (+research subagent), worktree=wt/t02-distinct pending audit, base=0a340583ea, CLAIMED 2026-12-11.
 - T03: owner=main session (+research subagent), worktree=wt/t03-groupby pending audit, base=0a340583ea, CLAIMED 2026-12-11.
 - Disk: deleted regenerable lab target dirs (~56G) after preservation pushes/patch exports; sources intact; free space 44G->100G on 2026-12-11.
+- T02: branch t02-distinct 40be9b98a2+f356fc824f pushed; hashtests 56/56, integration distinct 9 PASS, diff PASSx3; RSS gate + planner covering-index + radix port open; evidence fork-work/reports/T02-adaptive-distinct.md.
+- T02: review APPROVE-WITH-FIXES applied in 62c65c3fd1; remains REVIEW (RSS gate, planner, radix open).

@@ -1,0 +1,12 @@
+Diff in /home/arch/turso-work/wt/t02-distinct/core/vdbe/hash_table.rs:4027:
+             assert!(insert_distinct_i64(&mut ht, key));
+         }
+         let before = ht.mem_used;
+[31m-        ht.spill_state = Some(
+(B[m[31m-            SpillState::new(&io, crate::TempStore::Default, Partitioning::new(4)).unwrap(),
+(B[m[31m-        );
+(B[m[32m+        ht.spill_state =
+(B[m[32m+            Some(SpillState::new(&io, crate::TempStore::Default, Partitioning::new(4)).unwrap());
+(B[m         ht.redistribute_to_partitions().unwrap();
+         ht.record_distinct_key_places().unwrap();
+         let places: usize = ht

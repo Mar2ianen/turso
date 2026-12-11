@@ -1,0 +1,2 @@
+$ cargo +1.88 fmt --check
+fmt-exit:0
