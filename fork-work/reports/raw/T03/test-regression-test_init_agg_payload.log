@@ -1,0 +1,11 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.49s
+     Running unittests lib.rs (/home/arch/turso-work/.shared-target/debug/deps/turso_core-9aed88cfac10577d)
+
+running 4 tests
+test vdbe::execute::tests::test_init_agg_payload_count ... ok
+test vdbe::execute::tests::test_init_agg_payload_sum ... ok
+test vdbe::execute::tests::test_init_agg_payload_avg ... ok
+test vdbe::execute::tests::test_init_agg_payload_reserves_exact_capacity ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 1960 filtered out; finished in 0.00s
+
