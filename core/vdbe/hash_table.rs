@@ -1393,7 +1393,14 @@ impl HashTable {
             }
 
             let entry_size = HashEntry::size_from_values(key_values, &[]);
-            if let Some(c) = self.spill_partitions_for_entry(entry_size, metrics.as_deref_mut())? {
+            let spill_requirement = if place.is_none() {
+                entry_size.saturating_add(DISTINCT_KEY_PLACE_BYTES)
+            } else {
+                entry_size
+            };
+            if let Some(c) =
+                self.spill_partitions_for_entry(spill_requirement, metrics.as_deref_mut())?
+            {
                 if !c.succeeded() {
                     return Ok(IOResult::IO(IOCompletions(c)));
                 }
@@ -1414,7 +1421,7 @@ impl HashTable {
                     .try_insert(hash, PackedDistinctKeyPlace::new(new_place))?;
             }
             self.num_entries += 1;
-            self.mem_used += entry_size;
+            self.mem_used = self.mem_used.saturating_add(entry_size);
             if place.is_none() {
                 self.mem_used = self.mem_used.saturating_add(DISTINCT_KEY_PLACE_BYTES);
             }
@@ -4043,6 +4050,18 @@ mod hashtests {
             .sum();
         assert!(places > 0);
         assert_eq!(ht.mem_used, before + places * DISTINCT_KEY_PLACE_BYTES);
+
+        // A new key inserted through the spilled path charges both its
+        // entry estimate and one new distinct-key place. The budget is
+        // large enough that no partition spills for this insert.
+        let before_spilled_insert = ht.mem_used;
+        let new_key = 999;
+        assert!(insert_distinct_i64(&mut ht, new_key));
+        let entry_size = HashEntry::size_from_values(&[Value::from_i64(new_key)], &[]);
+        assert_eq!(
+            ht.mem_used,
+            before_spilled_insert + entry_size + DISTINCT_KEY_PLACE_BYTES
+        );
     }
 
     #[test]
@@ -4113,6 +4132,7 @@ mod hashtests {
                 &mut metrics
             ));
         }
+        let mut rewritten = 0usize;
         for map in ht
             .spill_state
             .as_mut()
@@ -4127,9 +4147,14 @@ mod hashtests {
                 // buffered depends on spill timing (memory accounting).
                 if matches!(stored_place.get(), DistinctKeyPlace::OnDisk { .. }) {
                     *stored_place = PackedDistinctKeyPlace::new(place);
+                    rewritten += 1;
                 }
             }
         }
+        assert!(
+            rewritten > 0,
+            "the forced-place variant must rewrite at least one spilled key"
+        );
 
         for key in (0..2048).rev() {
             assert!(
