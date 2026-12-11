@@ -1,0 +1,14 @@
+   Compiling turso_core v0.9.0-pre.8 (/home/arch/turso-work/wt/t03-groupby/core)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 13.93s
+     Running unittests lib.rs (/home/arch/turso-work/.shared-target/debug/deps/turso_core-9aed88cfac10577d)
+
+running 6 tests
+test vdbe::execute::tests::test_merge_agg_payload_overflow_semantics ... ok
+test vdbe::execute::tests::test_merge_agg_payload_empty_and_null_partitions ... ok
+test vdbe::execute::tests::test_merge_agg_payload_collation_and_validation ... ok
+test vdbe::execute::tests::test_merge_agg_payload_pg_infinite_counts ... ok
+test vdbe::execute::tests::test_merge_agg_payload_nan_propagates ... ok
+test vdbe::execute::tests::test_merge_agg_payload_count_sum_avg_min_max ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 1963 filtered out; finished in 0.00s
+

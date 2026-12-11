@@ -1,0 +1,57 @@
+Diff in /home/arch/turso-work/wt/t03-groupby/core/vdbe/hash_table.rs:1430:
+     /// updates cannot touch entries already written to disk, so a key
+     /// whose entry spilled earlier is inserted again and the duplicate
+     /// payloads are merged at emit time (see `next_agg_entry` callers).
+[31m-    pub fn find_entry_mut(
+(B[m[31m-        &mut self,
+(B[m[31m-        hash: u64,
+(B[m[31m-        key_refs: &[ValueRef],
+(B[m[31m-    ) -> Option<&mut HashEntry> {
+(B[m[32m+    pub fn find_entry_mut(&mut self, hash: u64, key_refs: &[ValueRef]) -> Option<&mut HashEntry> {
+(B[m         if self.spill_state.is_some() {
+             let partition_idx = self.partition_index(hash);
+[31m-            let buffer =
+(B[m[31m-                &mut self.spill_state.as_mut().expect("spill state exists").partition_buffers
+(B[m[31m-                    [partition_idx];
+(B[m[32m+            let buffer = &mut self
+(B[m[32m+                .spill_state
+(B[m[32m+                .as_mut()
+(B[m[32m+                .expect("spill state exists")
+(B[m[32m+                .partition_buffers[partition_idx];
+(B[m             return buffer.entries.iter_mut().find(|entry| {
+                 entry.hash == hash
+                     && keys_equal_distinct(&entry.key_values, key_refs, &self.collations)
+Diff in /home/arch/turso-work/wt/t03-groupby/core/vdbe/hash_table.rs:1448:
+         let bucket_idx = (hash as usize) % self.buckets.len();
+         let bucket = &mut self.buckets[bucket_idx];
+         bucket.entries.iter_mut().find(|entry| {
+[31m-            entry.hash == hash
+(B[m[31m-                && keys_equal_distinct(&entry.key_values, key_refs, &self.collations)
+(B[m[32m+            entry.hash == hash && keys_equal_distinct(&entry.key_values, key_refs, &self.collations)
+(B[m         })
+     }
+ 
+Diff in /home/arch/turso-work/wt/t03-groupby/core/vdbe/hash_table.rs:1474:
+         if self.mem_used + entry_size > self.mem_budget && self.spill_state.is_none() {
+             let partition_count = self.choose_partition_count(entry_size);
+             let partitioning = Partitioning::new(partition_count);
+[31m-            self.spill_state =
+(B[m[31m-                Some(SpillState::new(&self.io, self.temp_store, partitioning)?);
+(B[m[32m+            self.spill_state = Some(SpillState::new(&self.io, self.temp_store, partitioning)?);
+(B[m             self.redistribute_to_partitions()?;
+             self.state = HashTableState::Spilled;
+         }
+Diff in /home/arch/turso-work/wt/t03-groupby/core/vdbe/hash_table.rs:4103:
+         entry.payload_values[0] = Value::from_i64(11);
+         let missing = [Value::from_i64(99)];
+         let missing_hash = hash_join_key(&[missing[0].as_ref()], &ht.collations);
+[31m-        assert!(
+(B[m[31m-            ht.find_entry_mut(missing_hash, &[missing[0].as_ref()])
+(B[m[31m-                .is_none()
+(B[m[31m-        );
+(B[m[32m+        assert!(ht
+(B[m[32m+            .find_entry_mut(missing_hash, &[missing[0].as_ref()])
+(B[m[32m+            .is_none());
+(B[m 
+         finalize_agg_build(&mut ht);
+         let mut got: Vec<(i64, i64)> = collect_agg_entries(&mut ht)

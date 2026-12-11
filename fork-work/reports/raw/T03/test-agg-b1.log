@@ -1,0 +1,10 @@
+   Compiling turso_core v0.9.0-pre.8 (/home/arch/turso-work/wt/t03-groupby/core)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 18.24s
+     Running unittests lib.rs (/home/arch/turso-work/.shared-target/debug/deps/turso_core-9aed88cfac10577d)
+
+running 2 tests
+test vdbe::hash_table::hashtests::test_agg_entry_find_insert_and_next_in_memory ... ok
+test vdbe::hash_table::hashtests::test_agg_entries_spill_and_iterate_with_duplicate_key ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 1969 filtered out; finished in 0.00s
+
