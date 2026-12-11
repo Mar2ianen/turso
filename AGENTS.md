@@ -129,3 +129,31 @@ PR comments, indicate clearly in a footer that you're an agent.
 
 Address comments from Autofixer, our review bot, and iterate with it. Often, maintainers will only
 consider a PR once Autofixer is happy with it.
+
+## Fork contract (Mar2ianen/turso)
+
+This section applies only in the Mar2ianen fork. Upstream rules above win
+for upstream-bound work; fork rules below win for fork-only branches.
+
+- Fork remote: `origin` = https://github.com/Mar2ianen/turso.
+  `upstream` = https://github.com/tursodatabase/turso. Push only to the
+  fork. Open no upstream PR or issue without explicit permission.
+- No AI attribution in commit authors or branch names.
+- One branch and worktree per task under `fork-work/` coordination
+  (`fork-work/AUDIT-QUEUE.md`, `fork-work/reports/Txx-*.md`). Do not edit
+  another agent's worktree or discard work.
+- Pin baseline SHA, compiler, hardware, workload and seeds in
+  `fork-work/BASELINE.md` and each report. Retain raw measurements and
+  the exact commands that produced them. Missing evidence is not a result.
+- Use independent subagents for architecture, correctness, performance
+  and test review at each substantial stage when available. Record their
+  findings, including disagreements.
+- Preserve SQL semantics, durability, snapshot visibility and disk
+  format. Experimental behavior is opt-in, versioned and documented.
+  Never silently substitute approximation for exact search.
+- Keep resource budgets explicit: shared cargo target dir, bounded
+  build jobs, disk checks. Never delete active worktrees.
+- Close a task only when its acceptance criteria actually hold. End
+  each task with focused commits, evidence, review findings, remaining
+  blockers and an updated queue status. Do not merge unrelated
+  experimental patches automatically.

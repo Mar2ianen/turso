@@ -1,0 +1,35 @@
+# Work queue
+
+Statuses: TODO / CLAIMED / BLOCKED / REVIEW / VERIFIED. Claim in a coordinated update; record owner, worktree, base SHA, evidence and integration SHA. This file is a registry, not a distributed lock: use an atomic coordination mechanism if agents run concurrently.
+
+| ID | Task | Dependencies for completion | Status |
+|---|---|---|---|
+| T00 | Baseline / CI | — | REVIEW |
+| T01 | WAL | T00 | TODO |
+| T02 | DISTINCT | T00 | TODO |
+| T03 | GROUP BY | T00 | TODO |
+| T04 | JSONB | T00 | TODO |
+| T05 | Memory | T00 | TODO |
+| T06 | Vector primitives | T00 | TODO |
+| T07 | TurboQuant | T06 | TODO |
+| T08 | Matryoshka | T06,T07 | TODO |
+| T09 | Dense cache | T06,T20 (snapshot contract) | TODO |
+| T10 | ANN planner | T06,T08,T09 | TODO |
+| T11 | Tantivy | T00 | TODO |
+| T12 | Hybrid search | T10,T11,T20 | TODO |
+| T13 | Embedding API | T00 | TODO |
+| T14 | Query IR | T00 | TODO |
+| T15 | Semantic cache | T14 | TODO |
+| T16 | PGO | T14,T15 | TODO |
+| T17 | Query fusion | T03,T14,T15,T16 | TODO |
+| T18 | Compute API | T06 | TODO |
+| T19 | Elasticsearch frontend | T04,T11,T12 | TODO |
+| T20 | MVCC/recovery | T00,T01 for final verification | TODO |
+| T21 | Observability | T00 | TODO |
+| T22 | NedoBot | T00,T01,T11,T12,T20 for production | TODO |
+
+Dependencies are gates for completion, not a ban on early independent research. Re-run affected workloads after integration. T19 and T21 do not block T22.
+
+Coordination log:
+
+- T00: owner=main session, worktree=/home/arch/turso-work/turso branch=t00-baseline, base=fork main 0a340583eabbfeaea1f64c63290f85ec62b64173, evidence=fork-work/reports/T00-baseline.md, status CLAIMED->REVIEW 2026-12-11.
