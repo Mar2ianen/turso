@@ -1,7 +1,7 @@
 use crate::translate::plan::Operation::HashJoin;
 use crate::translate::plan::SimpleAggregate;
 use crate::translate::{order_by::EmitOrderBy, window::EmitWindow};
-use crate::vdbe::insn::AggStepData;
+use crate::vdbe::insn::{AggStepData, HashAggStepData};
 
 use super::*;
 
@@ -212,6 +212,33 @@ fn emit_loop_source<'a>(
                         }
                     }
                     group_by_agg_phase(program, t_ctx, plan)?;
+                }
+                GroupByRowSource::HashAgg(data) => {
+                    for agg in plan.aggregates.iter() {
+                        for expr in agg.args.iter() {
+                            let agg_reg = cur_reg;
+                            cur_reg += 1;
+                            translate_expr(
+                                program,
+                                Some(&plan.table_references),
+                                expr,
+                                agg_reg,
+                                &t_ctx.resolver,
+                            )?;
+                        }
+                    }
+                    program.emit_insn(Insn::HashAggStep {
+                        data: Box::new(HashAggStepData {
+                            hash_table_id: data.hash_table_id,
+                            key_start_reg: data.key_start_reg,
+                            num_keys: data.key_count,
+                            collations: data.key_collations.clone(),
+                            aggs: data.agg_funcs.clone(),
+                            agg_arg_start_regs: data.agg_arg_start_regs.clone(),
+                            agg_arg_counts: data.agg_arg_counts.clone(),
+                            agg_collations: data.agg_collations.clone(),
+                        }),
+                    });
                 }
             }
 
