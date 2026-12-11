@@ -44,7 +44,7 @@ CREATE INDEX idx_tags ON tags USING fts (tag) WITH (tokenizer = 'raw');
 
 | Tokenizer | Description | Use case |
 |-----------|-------------|----------|
-| `default` | Unicode-aware tokenizer with lowercasing and punctuation splitting (40-char limit) | General-purpose text search |
+| `default` | Unicode-aware tokenizer with lowercasing and punctuation splitting (40-byte limit) | General-purpose text search |
 | `en_stem` | Like `default`, plus English stemming, so `running` matches `runs` | Natural-language text |
 | `ru_stem` | Folds `ё` to `е`, lowercases tokens and applies Tantivy's Russian Snowball stemmer | Russian text with inflected word forms |
 | `raw` | No tokenization -- matches the entire field value as a single token | IDs, UUIDs, tags, exact-match fields |

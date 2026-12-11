@@ -676,7 +676,7 @@ pub struct FtsIndexAttachment {
 
 /// Supported tokenizer names for FTS indexes
 pub const SUPPORTED_TOKENIZERS: &[&str] = &[
-    "default",    // Tantivy default: lowercase + punctuation split + 40 char limit
+    "default",    // Tantivy default: lowercase + punctuation split + 40-byte limit
     "en_stem",    // Like default, plus English stemming ("running" matches "runs")
     "ru_stem",    // Lowercase and apply Russian Snowball stemming
     "raw",        // No tokenization - exact match only
