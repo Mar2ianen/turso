@@ -40,13 +40,15 @@ use crate::{
 };
 use parking_lot::Mutex;
 use rustc_hash::{FxHashMap as HashMap, FxHashSet as HashSet};
-use std::collections::{BTreeSet, VecDeque};
+use std::cmp::Ordering as CmpOrdering;
+use std::collections::{BTreeSet, BinaryHeap, VecDeque};
 use std::path::PathBuf;
 use std::{
     cell::RefCell,
     sync::atomic::{AtomicU64, AtomicUsize, Ordering},
 };
 use tantivy::{
+    collector::{Collector, SegmentCollector, TopDocs},
     directory::RamDirectory,
     fastfield::Column,
     index::SegmentId,
@@ -60,8 +62,8 @@ use tantivy::{
         NgramTokenizer, RawTokenizer, SimpleTokenizer, TextAnalyzer, TokenStream,
         WhitespaceTokenizer,
     },
-    DocAddress, DocSet, Index, IndexReader, IndexSettings, Searcher, SegmentReader,
-    TantivyDocument, Term, TERMINATED,
+    DocAddress, DocId, DocSet, Index, IndexReader, IndexSettings, Score, Searcher, SegmentReader,
+    TantivyDocument, TantivyError, Term, TERMINATED,
 };
 use uncased::UncasedStr;
 
@@ -914,7 +916,7 @@ impl FtsIndexAttachment {
 
 /// The SQL of the query patterns of an FTS index on `cfg`, more specific
 /// patterns first.
-fn query_pattern_sql(cfg: &IndexMethodConfiguration) -> [String; 7] {
+fn query_pattern_sql(cfg: &IndexMethodConfiguration) -> [String; 8] {
     let cols = cfg
         .columns
         .iter()
@@ -925,19 +927,21 @@ fn query_pattern_sql(cfg: &IndexMethodConfiguration) -> [String; 7] {
     let score = format!("fts_score({cols}, ?1) as score FROM {table}");
     let fts_match = format!("WHERE fts_match({cols}, ?1)");
     [
-        // 0: score with ORDER BY DESC LIMIT
+        // 0: combined + composite score,rowid ordering + LIMIT
+        format!("SELECT {score} {fts_match} ORDER BY score DESC, rowid ASC LIMIT ?"),
+        // 1: score with ORDER BY DESC LIMIT
         format!("SELECT fts_score({cols}, ?) as score FROM {table} ORDER BY score DESC LIMIT ?"),
-        // 1: combined + ORDER BY DESC + LIMIT (most specific)
+        // 2: combined + ORDER BY DESC + LIMIT
         format!("SELECT {score} {fts_match} ORDER BY score DESC LIMIT ?"),
-        // 2: combined + ORDER BY DESC (no LIMIT)
+        // 3: combined + ORDER BY DESC (no LIMIT)
         format!("SELECT {score} {fts_match} ORDER BY score DESC"),
-        // 3: combined + LIMIT (no ORDER BY)
+        // 4: combined + LIMIT (no ORDER BY)
         format!("SELECT {score} {fts_match} LIMIT ?"),
-        // 4: combined (no ORDER BY, no LIMIT)
+        // 5: combined (no ORDER BY, no LIMIT)
         format!("SELECT {score} {fts_match}"),
-        // 5: match + LIMIT
+        // 6: match + LIMIT
         format!("SELECT * FROM {table} WHERE fts_match({cols}, ?) LIMIT ?"),
-        // 6: match (no LIMIT)
+        // 7: match (no LIMIT)
         format!("SELECT * FROM {table} WHERE fts_match({cols}, ?)"),
     ]
 }
@@ -1055,13 +1059,130 @@ impl IndexMethodAttachment for FtsIndexAttachment {
 }
 
 /// Pattern indices for FTS queries
-const FTS_PATTERN_SCORE: i64 = 0;
-const FTS_PATTERN_COMBINED_ORDERED_LIMIT: i64 = 1;
-const FTS_PATTERN_COMBINED_ORDERED: i64 = 2;
-const FTS_PATTERN_COMBINED_LIMIT: i64 = 3;
-const FTS_PATTERN_COMBINED: i64 = 4;
-pub(crate) const FTS_PATTERN_MATCH_LIMIT: i64 = 5;
-pub(crate) const FTS_PATTERN_MATCH: i64 = 6;
+const FTS_PATTERN_COMBINED_TIE_LIMIT: i64 = 0;
+const FTS_PATTERN_SCORE: i64 = 1;
+const FTS_PATTERN_COMBINED_ORDERED_LIMIT: i64 = 2;
+const FTS_PATTERN_COMBINED_ORDERED: i64 = 3;
+const FTS_PATTERN_COMBINED_LIMIT: i64 = 4;
+const FTS_PATTERN_COMBINED: i64 = 5;
+pub(crate) const FTS_PATTERN_MATCH_LIMIT: i64 = 6;
+pub(crate) const FTS_PATTERN_MATCH: i64 = 7;
+
+#[derive(Clone, Copy, Debug)]
+struct CompositeHit {
+    score: Score,
+    rowid: i64,
+    address: DocAddress,
+}
+
+// BinaryHeap keeps the worst retained hit at the root: low score, then high
+// rowid. Segment and document address provide deterministic ordering if rowids
+// are equal across multiple visible segments.
+impl PartialEq for CompositeHit {
+    fn eq(&self, other: &Self) -> bool {
+        self.score.total_cmp(&other.score) == CmpOrdering::Equal
+            && self.rowid == other.rowid
+            && self.address.segment_ord == other.address.segment_ord
+            && self.address.doc_id == other.address.doc_id
+    }
+}
+impl Eq for CompositeHit {}
+impl PartialOrd for CompositeHit {
+    fn partial_cmp(&self, other: &Self) -> Option<CmpOrdering> {
+        Some(self.cmp(other))
+    }
+}
+impl Ord for CompositeHit {
+    fn cmp(&self, other: &Self) -> CmpOrdering {
+        other
+            .score
+            .total_cmp(&self.score)
+            .then_with(|| self.rowid.cmp(&other.rowid))
+            .then_with(|| self.address.segment_ord.cmp(&other.address.segment_ord))
+            .then_with(|| self.address.doc_id.cmp(&other.address.doc_id))
+    }
+}
+
+struct CompositeTopDocs {
+    limit: usize,
+}
+struct CompositeTopDocsSegment {
+    limit: usize,
+    segment_ord: u32,
+    rowids: Column<i64>,
+    hits: BinaryHeap<CompositeHit>,
+    missing_rowid: bool,
+}
+
+impl Collector for CompositeTopDocs {
+    type Fruit = Result<Vec<CompositeHit>, TantivyError>;
+    type Child = CompositeTopDocsSegment;
+
+    fn for_segment(
+        &self,
+        segment_local_id: u32,
+        segment: &SegmentReader,
+    ) -> tantivy::Result<Self::Child> {
+        let rowids = segment.fast_fields().i64(ROWID_FIELD).map_err(|error| {
+            TantivyError::InvalidArgument(format!("FTS rowid fast field: {error}"))
+        })?;
+        Ok(CompositeTopDocsSegment {
+            limit: self.limit,
+            segment_ord: segment_local_id,
+            rowids,
+            hits: BinaryHeap::with_capacity(self.limit),
+            missing_rowid: false,
+        })
+    }
+
+    fn requires_scoring(&self) -> bool {
+        true
+    }
+
+    fn merge_fruits(
+        &self,
+        segment_fruits: Vec<Result<Vec<CompositeHit>, TantivyError>>,
+    ) -> tantivy::Result<Self::Fruit> {
+        let mut hits = Vec::new();
+        for fruit in segment_fruits {
+            hits.extend(fruit?);
+        }
+        hits.sort_unstable();
+        hits.truncate(self.limit);
+        Ok(Ok(hits))
+    }
+}
+
+impl SegmentCollector for CompositeTopDocsSegment {
+    type Fruit = Result<Vec<CompositeHit>, TantivyError>;
+
+    fn collect(&mut self, doc: DocId, score: Score) {
+        let Some(rowid) = self.rowids.first(doc) else {
+            self.missing_rowid = true;
+            return;
+        };
+        let hit = CompositeHit {
+            score,
+            rowid,
+            address: DocAddress::new(self.segment_ord, doc),
+        };
+        if self.hits.len() < self.limit {
+            self.hits.push(hit);
+        } else if self.hits.peek().is_some_and(|worst| hit < *worst) {
+            self.hits.pop();
+            self.hits.push(hit);
+        }
+    }
+
+    fn harvest(self) -> Self::Fruit {
+        if self.missing_rowid {
+            return Err(TantivyError::InvalidArgument(
+                "FTS document is missing its rowid fast-field value".into(),
+            ));
+        }
+        Ok(self.hits.into_sorted_vec())
+    }
+}
 
 fn bounded_query_limit(limit: Option<i64>, live_docs: u64) -> usize {
     let live_docs = usize::try_from(live_docs).unwrap_or(usize::MAX);
@@ -3296,7 +3417,8 @@ impl IndexMethodCursor for FtsCursor {
             // Patterns without LIMIT fetch every live document that matches.
             FTS_PATTERN_MATCH | FTS_PATTERN_COMBINED | FTS_PATTERN_COMBINED_ORDERED => None,
             // Patterns with LIMIT use the captured value.
-            FTS_PATTERN_SCORE
+            FTS_PATTERN_COMBINED_TIE_LIMIT
+            | FTS_PATTERN_SCORE
             | FTS_PATTERN_MATCH_LIMIT
             | FTS_PATTERN_COMBINED_LIMIT
             | FTS_PATTERN_COMBINED_ORDERED_LIMIT => Some(if values.len() > 2 {
@@ -3499,17 +3621,32 @@ impl IndexMethodCursor for FtsCursor {
                     ));
                 }
             }
-            self.current_hits
-                .sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap_or(std::cmp::Ordering::Equal));
+            if pattern_idx == FTS_PATTERN_COMBINED_TIE_LIMIT {
+                self.current_hits
+                    .sort_by(|a, b| b.0.total_cmp(&a.0).then_with(|| a.2.cmp(&b.2)));
+            } else {
+                self.current_hits
+                    .sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap_or(CmpOrdering::Equal));
+            }
             return Ok(IOResult::Done(!self.current_hits.is_empty()));
         }
 
-        let top_docs = searcher
-            .search(
-                &query,
-                &tantivy::collector::TopDocs::with_limit(limit).order_by_score(),
-            )
-            .map_err(|e| LimboError::InternalError(format!("FTS search error: {e}")))?;
+        let top_docs: Vec<(f32, tantivy::DocAddress)> = if pattern_idx
+            == FTS_PATTERN_COMBINED_TIE_LIMIT
+        {
+            let ranked = searcher
+                .search(&query, &CompositeTopDocs { limit })
+                .map_err(|e| LimboError::InternalError(format!("FTS search error: {e}")))?
+                .map_err(|e| LimboError::InternalError(format!("FTS rowid ordering error: {e}")))?;
+            ranked
+                .into_iter()
+                .map(|hit| (hit.score, hit.address))
+                .collect()
+        } else {
+            searcher
+                .search(&query, &TopDocs::with_limit(limit).order_by_score())
+                .map_err(|e| LimboError::InternalError(format!("FTS search error: {e}")))?
+        };
 
         // Group results by segment for efficient fast field access.
         // This avoids creating a new fast field reader for each document.
@@ -3534,9 +3671,14 @@ impl IndexMethodCursor for FtsCursor {
             }
         }
 
-        // Re-sort by score since we grouped by segment (preserves original ranking order)
-        self.current_hits
-            .sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap_or(std::cmp::Ordering::Equal));
+        // Restore the SQL order after grouping Top-K hits by segment.
+        if pattern_idx == FTS_PATTERN_COMBINED_TIE_LIMIT {
+            self.current_hits
+                .sort_by(|a, b| b.0.total_cmp(&a.0).then_with(|| a.2.cmp(&b.2)));
+        } else {
+            self.current_hits
+                .sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap_or(CmpOrdering::Equal));
+        }
 
         Ok(IOResult::Done(!self.current_hits.is_empty()))
     }
@@ -3860,7 +4002,8 @@ impl IndexMethodCursor for FtsCursor {
         let estimated_matches = (context.base_table_rows * selectivity).max(1.0).ceil() as u64;
         let literal_limit = if matches!(
             context.pattern_idx as i64,
-            FTS_PATTERN_SCORE
+            FTS_PATTERN_COMBINED_TIE_LIMIT
+                | FTS_PATTERN_SCORE
                 | FTS_PATTERN_COMBINED_ORDERED_LIMIT
                 | FTS_PATTERN_COMBINED_LIMIT
                 | FTS_PATTERN_MATCH_LIMIT
@@ -3882,7 +4025,10 @@ impl IndexMethodCursor for FtsCursor {
 
         let globally_ranked = matches!(
             context.pattern_idx as i64,
-            FTS_PATTERN_SCORE | FTS_PATTERN_COMBINED_ORDERED_LIMIT | FTS_PATTERN_COMBINED_ORDERED
+            FTS_PATTERN_COMBINED_TIE_LIMIT
+                | FTS_PATTERN_SCORE
+                | FTS_PATTERN_COMBINED_ORDERED_LIMIT
+                | FTS_PATTERN_COMBINED_ORDERED
         );
         let streaming_limit = matches!(
             context.pattern_idx as i64,
