@@ -8645,13 +8645,25 @@ fn finalize_agg_payload(
 
 /// Merge `src` (a finished partial aggregate payload, e.g. one spilled
 /// hash partition) into `dest` (the running payload for the same group),
-/// following the same semantics as replaying `src`'s rows through
-/// `update_agg_payload`: KBN compensation carries across the merge,
-/// integer overflow promotes to float and is reported by `finalize`
-/// (not here), a float input clears the overflow flag, and a NaN
-/// (NULL) accumulator stays NULL. Payload layouts are the
-/// `[init_agg_payload]` layouts for the pinned widths:
-/// Count `[count]`, Avg `[sum, r_err, count, pos_inf, neg_inf]`,
+/// following the semantics of replaying `src`'s rows through
+/// `update_agg_payload` as closely as payloads allow: KBN compensation
+/// carries across the merge, integer overflow promotes to float and is
+/// reported by `finalize` (not here), a float input clears the overflow
+/// flag, and a NaN (NULL) accumulator — in either payload — makes the
+/// result NULL. Two deliberate decisions where payloads cannot reproduce
+/// replay exactly:
+///
+/// - Overflow propagation: `src`'s overflow flag is OR-ed in only when
+///   `dest` was not already a float (replayed integer rows onto a float
+///   accumulator never set it). A cancellation across the partition
+///   boundary (dest `-MAX`, src `MAX, 1`) therefore still reports
+///   overflow where sequential replay would succeed; fixing that needs
+///   an exact wider total, deferred to the hash-aggregation slice.
+/// - Integer slots (counts, flags) are validated strictly; float slots
+///   read leniently, matching `update_agg_payload`.
+///
+/// Payload layouts are the `[init_agg_payload]` layouts for the pinned
+/// widths: Count `[count]`, Avg `[sum, r_err, count, pos_inf, neg_inf]`,
 /// Sum/Total `[acc, r_err, approx, ovrfl, count, pos_inf, neg_inf]`,
 /// Min/Max `[extreme]`. Other aggregates cannot be merged from their
 /// payloads and are refused.
@@ -8731,23 +8743,35 @@ fn merge_agg_payload(
             add_slot(&mut dest[4], count_add, "Sum/Total")?;
             add_slot(&mut dest[5], pos_add, "Sum/Total")?;
             add_slot(&mut dest[6], neg_add, "Sum/Total")?;
+            let dest_was_float = matches!(dest[0], Value::Numeric(Numeric::Float(_)));
             let [acc, r_err_val, approx_val, ovrfl_val, ..] = &mut dest[..] else {
                 return Err(LimboError::InternalError(
                     "Sum/Total merge: dest too short".to_string(),
                 ));
             };
-            let src_approx = src[2].as_int().unwrap_or(0) != 0;
-            let src_ovrfl = src[3].as_int().unwrap_or(0) != 0;
-            let dest_approx = approx_val.as_int().unwrap_or(0) != 0;
+            let src_approx = int_slot(&src[2], "Sum/Total")? != 0;
+            let src_ovrfl = int_slot(&src[3], "Sum/Total")? != 0;
+            let dest_approx = int_slot(approx_val, "Sum/Total")? != 0;
             // A NULL accumulator with the approx flag set is the sticky
             // NaN state (e.g. Inf + -Inf): replaying more inputs keeps it.
             if matches!(acc, Value::Null) && dest_approx {
                 return Ok(());
             }
+            // Propagate a NaN `src`: replaying its rows (Inf then -Inf)
+            // would drive any dest accumulator to NULL. The overflow
+            // flag clears, as the float steps that caused the NaN do.
+            // (`count_add > 0` distinguishes a NaN partition from an
+            // empty one, whose accumulator is also NULL.)
+            if matches!(&src[0], Value::Null) && src_approx && count_add > 0 {
+                *acc = Value::Null;
+                *approx_val = Value::from_i64(1);
+                *ovrfl_val = Value::from_i64(0);
+                return Ok(());
+            }
             let mut sum_state = SumAggState {
                 r_err: r_err_val.to_float_or_zero(),
                 approx: dest_approx,
-                ovrfl: ovrfl_val.as_int().unwrap_or(0) != 0,
+                ovrfl: int_slot(ovrfl_val, "Sum/Total")? != 0,
             };
             match &src[0] {
                 Value::Null => {}
@@ -8768,7 +8792,11 @@ fn merge_agg_payload(
                     Value::Numeric(Numeric::Float(_)) => {
                         apply_kbn_step_int(acc, *i, &mut sum_state);
                     }
-                    _ => unreachable!("Sum/Total accumulator initialized to Null/Integer/Float"),
+                    _ => {
+                        return Err(LimboError::InternalError(
+                            "Sum/Total merge: accumulator is not Null/Integer/Float".to_string(),
+                        ));
+                    }
                 },
                 Value::Numeric(Numeric::Float(f)) => match acc {
                     Value::Null => {
@@ -8786,16 +8814,31 @@ fn merge_agg_payload(
                         sum_state.ovrfl = false;
                         apply_kbn_step(acc, f64::from(*f), &mut sum_state);
                     }
-                    _ => unreachable!("Sum/Total accumulator initialized to Null/Integer/Float"),
+                    _ => {
+                        return Err(LimboError::InternalError(
+                            "Sum/Total merge: accumulator is not Null/Integer/Float".to_string(),
+                        ));
+                    }
                 },
-                _ => unreachable!("Sum/Total partial accumulator is Null/Integer/Float"),
+                _ => {
+                    return Err(LimboError::InternalError(
+                        "Sum/Total merge: partial accumulator is not Null/Integer/Float"
+                            .to_string(),
+                    ));
+                }
             }
             let src_r_err = src[1].to_float_or_zero();
             if src_r_err != 0.0 {
                 apply_kbn_step(acc, src_r_err, &mut sum_state);
             }
             sum_state.approx |= src_approx;
-            sum_state.ovrfl |= src_ovrfl;
+            // Replayed integer rows onto an already-float accumulator
+            // never set the overflow flag, so a float `dest` does not
+            // inherit `src`'s. Integer/NULL dests keep the propagation;
+            // see the cancellation note on this function.
+            if !dest_was_float {
+                sum_state.ovrfl |= src_ovrfl;
+            }
             *r_err_val = Value::from_f64(sum_state.r_err);
             *approx_val = Value::from_i64(sum_state.approx as i64);
             *ovrfl_val = Value::from_i64(sum_state.ovrfl as i64);
@@ -21074,22 +21117,12 @@ mod tests {
         assert_eq!(payload[4], Value::from_i64(0)); // neg_inf
     }
 
-    fn merged_final(func: &AggFunc, left: &[Value], right: &[Value]) -> Result<Value> {
-        let mut dest = crate::alloc::vec![];
-        init_agg_payload(func, &mut dest)?;
-        for value in left {
-            update_agg_payload(func, value, None, &mut dest, &CollationSeq::BINARY, false)?;
-        }
-        let mut src = crate::alloc::vec![];
-        init_agg_payload(func, &mut src)?;
-        for value in right {
-            update_agg_payload(func, value, None, &mut src, &CollationSeq::BINARY, false)?;
-        }
-        merge_agg_payload(func, &mut dest, &src, &CollationSeq::BINARY)?;
-        finalize_agg_payload(func, &mut dest, false, None)
-    }
-
-    fn sequential_final(func: &AggFunc, rows: &[Value]) -> Result<Value> {
+    fn payload_of(
+        func: &AggFunc,
+        rows: &[Value],
+        collation: &CollationSeq,
+        counts_infinite_inputs: bool,
+    ) -> Result<crate::alloc::Vec<Value>> {
         let mut payload = crate::alloc::vec![];
         init_agg_payload(func, &mut payload)?;
         for value in rows {
@@ -21098,11 +21131,53 @@ mod tests {
                 value,
                 None,
                 &mut payload,
-                &CollationSeq::BINARY,
-                false,
+                collation,
+                counts_infinite_inputs,
             )?;
         }
+        Ok(payload)
+    }
+
+    fn merged_payload(
+        func: &AggFunc,
+        left: &[Value],
+        right: &[Value],
+        collation: &CollationSeq,
+        counts_infinite_inputs: bool,
+    ) -> Result<crate::alloc::Vec<Value>> {
+        let mut dest = payload_of(func, left, collation, counts_infinite_inputs)?;
+        let src = payload_of(func, right, collation, counts_infinite_inputs)?;
+        merge_agg_payload(func, &mut dest, &src, collation)?;
+        Ok(dest)
+    }
+
+    fn merged_final_with(
+        func: &AggFunc,
+        left: &[Value],
+        right: &[Value],
+        collation: &CollationSeq,
+        counts_infinite_inputs: bool,
+    ) -> Result<Value> {
+        let mut dest = merged_payload(func, left, right, collation, counts_infinite_inputs)?;
+        finalize_agg_payload(func, &mut dest, false, None)
+    }
+
+    fn merged_final(func: &AggFunc, left: &[Value], right: &[Value]) -> Result<Value> {
+        merged_final_with(func, left, right, &CollationSeq::BINARY, false)
+    }
+
+    fn sequential_final_with(
+        func: &AggFunc,
+        rows: &[Value],
+        collation: &CollationSeq,
+        counts_infinite_inputs: bool,
+    ) -> Result<Value> {
+        let mut payload = payload_of(func, rows, collation, counts_infinite_inputs)?;
         finalize_agg_payload(func, &mut payload, false, None)
+    }
+
+    fn sequential_final(func: &AggFunc, rows: &[Value]) -> Result<Value> {
+        sequential_final_with(func, rows, &CollationSeq::BINARY, false)
     }
 
     #[test]
@@ -21162,24 +21237,272 @@ mod tests {
         );
         // Integer overflow across the merge is reported at finalize,
         // exactly as in the sequential path.
-        assert!(merged_final(
+        assert!(matches!(
+            merged_final(
+                &AggFunc::Sum,
+                &[Value::from_i64(i64::MAX)],
+                &[Value::from_i64(1)],
+            ),
+            Err(LimboError::IntegerOverflow)
+        ));
+        assert!(matches!(
+            sequential_final(
+                &AggFunc::Sum,
+                &[Value::from_i64(i64::MAX), Value::from_i64(1)],
+            ),
+            Err(LimboError::IntegerOverflow)
+        ));
+        // Aggregates without a payload merge are refused at merge time.
+        assert!(matches!(
+            merged_payload(
+                &AggFunc::GroupConcat,
+                &[Value::build_text("a".to_owned())],
+                &[Value::build_text("b".to_owned())],
+                &CollationSeq::BINARY,
+                false,
+            ),
+            Err(LimboError::InternalError(_))
+        ));
+    }
+
+    #[test]
+    fn test_merge_agg_payload_nan_propagates() {
+        for func in [AggFunc::Sum, AggFunc::Total] {
+            // A NaN partition (Inf + -Inf) poisons any dest, and a NaN
+            // dest stays NaN; both match sequential replay.
+            for (left, right) in [
+                (
+                    vec![Value::from_f64(1.5)],
+                    vec![
+                        Value::from_f64(f64::INFINITY),
+                        Value::from_f64(f64::NEG_INFINITY),
+                    ],
+                ),
+                (
+                    vec![
+                        Value::from_f64(f64::INFINITY),
+                        Value::from_f64(f64::NEG_INFINITY),
+                    ],
+                    vec![Value::from_f64(1.5)],
+                ),
+                (
+                    vec![],
+                    vec![
+                        Value::from_f64(f64::INFINITY),
+                        Value::from_f64(f64::NEG_INFINITY),
+                    ],
+                ),
+            ] {
+                let mut all = left.clone();
+                all.extend(right.iter().cloned());
+                assert_eq!(
+                    merged_final(&func, &left, &right).unwrap(),
+                    sequential_final(&func, &all).unwrap(),
+                    "{func:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn test_merge_agg_payload_overflow_semantics() {
+        // Merge itself succeeds; the overflow error surfaces at finalize.
+        let mut dest = merged_payload(
             &AggFunc::Sum,
             &[Value::from_i64(i64::MAX)],
             &[Value::from_i64(1)],
+            &CollationSeq::BINARY,
+            false,
         )
-        .is_err());
-        assert!(sequential_final(
+        .unwrap();
+        assert!(matches!(
+            finalize_agg_payload(&AggFunc::Sum, &mut dest, false, None),
+            Err(LimboError::IntegerOverflow)
+        ));
+        // An overflowed integer partition merged into a float dest does
+        // not resurrect the overflow error (replayed integer rows onto a
+        // float accumulator never set it).
+        let merged = merged_final(
             &AggFunc::Sum,
+            &[Value::from_f64(1.5)],
             &[Value::from_i64(i64::MAX), Value::from_i64(1)],
         )
-        .is_err());
-        // Aggregates without a payload merge are refused.
-        assert!(merged_final(
-            &AggFunc::GroupConcat,
-            &[Value::build_text("a".to_owned())],
-            &[Value::build_text("b".to_owned())],
+        .unwrap();
+        let sequential = sequential_final(
+            &AggFunc::Sum,
+            &[
+                Value::from_f64(1.5),
+                Value::from_i64(i64::MAX),
+                Value::from_i64(1),
+            ],
         )
-        .is_err());
+        .unwrap();
+        let (merged_f, sequential_f) = (merged.to_float_or_zero(), sequential.to_float_or_zero());
+        assert!(
+            (merged_f - sequential_f).abs() <= sequential_f.abs() * 1e-12,
+            "merged {merged_f} vs sequential {sequential_f}"
+        );
+        // Documented deviation: cancellation across the partition
+        // boundary reports overflow where sequential replay succeeds.
+        assert!(matches!(
+            merged_final(
+                &AggFunc::Sum,
+                &[Value::from_i64(-i64::MAX)],
+                &[Value::from_i64(i64::MAX), Value::from_i64(1)],
+            ),
+            Err(LimboError::IntegerOverflow)
+        ));
+        assert_eq!(
+            sequential_final(
+                &AggFunc::Sum,
+                &[
+                    Value::from_i64(-i64::MAX),
+                    Value::from_i64(i64::MAX),
+                    Value::from_i64(1),
+                ],
+            )
+            .unwrap(),
+            Value::from_i64(1)
+        );
+    }
+
+    #[test]
+    fn test_merge_agg_payload_pg_infinite_counts() {
+        for (left, right) in [
+            (
+                vec![Value::from_f64(1.0)],
+                vec![Value::from_f64(f64::INFINITY)],
+            ),
+            (
+                vec![Value::from_f64(f64::INFINITY)],
+                vec![Value::from_f64(f64::NEG_INFINITY)],
+            ),
+        ] {
+            let mut all = left.clone();
+            all.extend(right.iter().cloned());
+            assert_eq!(
+                merged_final_with(&AggFunc::Sum, &left, &right, &CollationSeq::BINARY, true)
+                    .unwrap(),
+                sequential_final_with(&AggFunc::Sum, &all, &CollationSeq::BINARY, true).unwrap()
+            );
+        }
+    }
+
+    #[test]
+    fn test_merge_agg_payload_empty_and_null_partitions() {
+        for func in [AggFunc::Sum, AggFunc::Avg] {
+            assert_eq!(
+                merged_final(&func, &[], &[Value::from_i64(1), Value::from_i64(2)]).unwrap(),
+                sequential_final(&func, &[Value::from_i64(1), Value::from_i64(2)]).unwrap(),
+                "{func:?} empty dest"
+            );
+            assert_eq!(
+                merged_final(&func, &[Value::from_i64(1), Value::from_i64(2)], &[]).unwrap(),
+                sequential_final(&func, &[Value::from_i64(1), Value::from_i64(2)]).unwrap(),
+                "{func:?} empty src"
+            );
+        }
+        assert_eq!(
+            merged_final(
+                &AggFunc::Sum,
+                &[Value::Null, Value::Null],
+                &[Value::from_i64(1)],
+            )
+            .unwrap(),
+            Value::from_i64(1)
+        );
+        assert_eq!(
+            merged_final(&AggFunc::Min, &[], &[Value::build_text("a".to_owned())],).unwrap(),
+            Value::build_text("a".to_owned())
+        );
+        // Chained merges match sequential replay.
+        let mut dest = payload_of(
+            &AggFunc::Sum,
+            &[Value::from_i64(1)],
+            &CollationSeq::BINARY,
+            false,
+        )
+        .unwrap();
+        for rows in [&[Value::from_i64(2)][..], &[Value::from_i64(3)][..]] {
+            let src = payload_of(&AggFunc::Sum, rows, &CollationSeq::BINARY, false).unwrap();
+            merge_agg_payload(&AggFunc::Sum, &mut dest, &src, &CollationSeq::BINARY).unwrap();
+        }
+        assert_eq!(
+            finalize_agg_payload(&AggFunc::Sum, &mut dest, false, None).unwrap(),
+            Value::from_i64(6)
+        );
+        // Large float merge takes the identical KBN steps as sequential.
+        assert_eq!(
+            merged_final(
+                &AggFunc::Sum,
+                &[Value::from_f64(1e16)],
+                &[Value::from_f64(1.0)],
+            )
+            .unwrap(),
+            sequential_final(
+                &AggFunc::Sum,
+                &[Value::from_f64(1e16), Value::from_f64(1.0)]
+            )
+            .unwrap()
+        );
+    }
+
+    #[test]
+    fn test_merge_agg_payload_collation_and_validation() {
+        assert_eq!(
+            merged_final_with(
+                &AggFunc::Min,
+                &[Value::build_text("B".to_owned())],
+                &[Value::build_text("a".to_owned())],
+                &CollationSeq::NOCASE,
+                false,
+            )
+            .unwrap(),
+            Value::build_text("a".to_owned())
+        );
+        assert_eq!(
+            merged_final_with(
+                &AggFunc::Max,
+                &[Value::build_text("a".to_owned())],
+                &[Value::build_text("B".to_owned())],
+                &CollationSeq::NOCASE,
+                false,
+            )
+            .unwrap(),
+            Value::build_text("B".to_owned())
+        );
+        // Short dest payloads and non-integer count slots are refused.
+        let mut short_dest = crate::alloc::vec![Value::from_i64(1)];
+        let src = payload_of(
+            &AggFunc::Sum,
+            &[Value::from_i64(1)],
+            &CollationSeq::BINARY,
+            false,
+        )
+        .unwrap();
+        assert!(matches!(
+            merge_agg_payload(&AggFunc::Sum, &mut short_dest, &src, &CollationSeq::BINARY),
+            Err(LimboError::InternalError(_))
+        ));
+        let mut dest = payload_of(
+            &AggFunc::Sum,
+            &[Value::from_i64(1)],
+            &CollationSeq::BINARY,
+            false,
+        )
+        .unwrap();
+        let mut bad_src = payload_of(
+            &AggFunc::Sum,
+            &[Value::from_i64(1)],
+            &CollationSeq::BINARY,
+            false,
+        )
+        .unwrap();
+        bad_src[4] = Value::build_text("x".to_owned());
+        assert!(matches!(
+            merge_agg_payload(&AggFunc::Sum, &mut dest, &bad_src, &CollationSeq::BINARY),
+            Err(LimboError::InternalError(_))
+        ));
     }
 
     #[test]
