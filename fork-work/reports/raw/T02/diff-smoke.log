@@ -1,0 +1,6 @@
+$ scripts/diff.sh "CREATE TABLE t(x); INSERT INTO t VALUES(1),(1),(2),(NULL),(NULL),(10),(10.0); SELECT DISTINCT x FROM t ORDER BY x;"
+PASS: t02-smoke
+$ scripts/diff.sh "CREATE TABLE t(x TEXT COLLATE NOCASE); INSERT INTO t VALUES('a'),('A'),('b'); SELECT count(DISTINCT x) FROM t;"
+PASS: t02-smoke
+$ scripts/diff.sh "CREATE TABLE t(x); INSERT INTO t VALUES(1),(2),(2),(3); SELECT sum(DISTINCT x) FROM t;"
+PASS: t02-smoke
