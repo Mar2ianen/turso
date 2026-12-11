@@ -18956,6 +18956,11 @@ fn emit_hash_agg_entry(
     data: &crate::vdbe::insn::HashAggNextData,
     mut entry: HashEntry,
 ) -> Result<()> {
+    if entry.key_values.len() != data.num_keys {
+        return Err(LimboError::InternalError(
+            "HashAggNext: entry key count mismatch".to_string(),
+        ));
+    }
     for i in 0..data.num_keys {
         state
             .registers
@@ -18963,12 +18968,16 @@ fn emit_hash_agg_entry(
     }
     let mut payload_offset = 0;
     for (agg_idx, agg) in data.aggs.iter().enumerate() {
-        let len = data.agg_payload_values_count[agg_idx];
-        if len == 0 {
-            state
-                .registers
-                .set_value(data.agg_dest_reg + agg_idx, Value::Null);
-            continue;
+        let len = hash_agg_payload_len(agg)?;
+        if len != data.agg_payload_values_count[agg_idx] {
+            return Err(LimboError::InternalError(
+                "HashAggNext: payload width mismatch".to_string(),
+            ));
+        }
+        if payload_offset + len > entry.payload_values.len() {
+            return Err(LimboError::InternalError(
+                "HashAggNext: entry payload shorter than aggregate width".to_string(),
+            ));
         }
         let value = finalize_agg_payload(
             agg,
@@ -19004,8 +19013,22 @@ fn merge_hash_agg_partition(
         pager.io.clone(),
     )?;
     for entry in entries {
+        let mut total_width = 0usize;
+        for agg in data.aggs.iter() {
+            total_width += hash_agg_payload_len(agg)?;
+        }
+        if entry.payload_values.len() < total_width {
+            return Err(LimboError::InternalError(
+                "HashAgg merge: entry payload shorter than aggregate width".to_string(),
+            ));
+        }
         let key_refs: Vec<ValueRef> = entry.key_values.iter().map(|v| v.as_ref()).collect();
         if let Some(existing) = agg_table.find_entry_mut(entry.hash, &key_refs) {
+            if existing.payload_values.len() < total_width {
+                return Err(LimboError::InternalError(
+                    "HashAgg merge: existing payload shorter than aggregate width".to_string(),
+                ));
+            }
             let mut payload_offset = 0;
             for (agg_idx, agg) in data.aggs.iter().enumerate() {
                 let len = hash_agg_payload_len(agg)?;
