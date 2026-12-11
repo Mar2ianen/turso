@@ -1079,6 +1079,11 @@ pub struct HashTable {
     probe_spill_state: Option<ProbeSpillState>,
     /// Grace processing state machine.
     grace_state: Option<GraceState>,
+    /// Aggregation emit iteration over spilled partitions (see
+    /// [HashTable::next_agg_entry]): partition, bucket and entry cursors.
+    agg_iter_partition_idx: usize,
+    agg_iter_bucket_idx: usize,
+    agg_iter_entry_idx: usize,
 }
 
 crate::assert::assert_send!(HashTable);
@@ -1158,6 +1163,9 @@ impl HashTable {
             partition_count_override: config.partition_count,
             probe_spill_state: None,
             grace_state: None,
+            agg_iter_partition_idx: 0,
+            agg_iter_bucket_idx: 0,
+            agg_iter_entry_idx: 0,
         })
     }
 
@@ -1538,6 +1546,163 @@ impl HashTable {
             }
         }
         Ok(())
+    /// Find the mutable entry for a GROUP BY key during hash aggregation.
+    /// In spilled mode only the resident partition buffer is searched:
+    /// updates cannot touch entries already written to disk, so a key
+    /// whose entry spilled earlier is inserted again and the duplicate
+    /// payloads are merged at emit time (see `next_agg_entry` callers).
+    pub fn find_entry_mut(&mut self, hash: u64, key_refs: &[ValueRef]) -> Option<&mut HashEntry> {
+        if self.spill_state.is_some() {
+            let partition_idx = self.partition_index(hash);
+            let buffer = &mut self
+                .spill_state
+                .as_mut()
+                .expect("spill state exists")
+                .partition_buffers[partition_idx];
+            return buffer.entries.iter_mut().find(|entry| {
+                entry.hash == hash
+                    && keys_equal_distinct(&entry.key_values, key_refs, &self.collations)
+            });
+        }
+        let bucket_idx = (hash as usize) % self.buckets.len();
+        let bucket = &mut self.buckets[bucket_idx];
+        bucket.entries.iter_mut().find(|entry| {
+            entry.hash == hash && keys_equal_distinct(&entry.key_values, key_refs, &self.collations)
+        })
+    }
+
+    /// Insert a new GROUP BY key with its initial aggregate payload.
+    /// If this yields for spill I/O, the entry is dropped and the caller
+    /// must recreate it on re-entry (the spill state persists, so the
+    /// retry finds room). Does not check for an existing key; callers
+    /// use [HashTable::find_entry_mut] first.
+    pub fn insert_group_entry(
+        &mut self,
+        hash: u64,
+        key_values: Vec<Value>,
+        payload_values: Vec<Value>,
+    ) -> IOResultOr<()> {
+        turso_assert!(
+            self.state == HashTableState::Building || self.state == HashTableState::Spilled,
+            "Cannot insert_group_entry in unexpected state",
+            { "state": format!("{:?}", self.state) }
+        );
+        let entry = HashEntry::new_with_payload(hash, key_values, 0, payload_values);
+        let entry_size = entry.size_bytes();
+        if self.mem_used + entry_size > self.mem_budget && self.spill_state.is_none() {
+            let partition_count = self.choose_partition_count(entry_size);
+            let partitioning = Partitioning::new(partition_count);
+            self.spill_state = Some(SpillState::new(&self.io, self.temp_store, partitioning)?);
+            self.redistribute_to_partitions()?;
+            self.state = HashTableState::Spilled;
+        }
+        if self.spill_state.is_some() {
+            let partition_idx = self.partition_index(hash);
+            if let Some(c) = self.spill_partitions_for_entry(entry_size, None)? {
+                if !c.succeeded() {
+                    return Ok(IOResult::IO(IOCompletions(c)));
+                }
+            }
+            self.spill_state
+                .as_mut()
+                .expect("spill state exists")
+                .partition_buffers[partition_idx]
+                .insert(entry)?;
+            self.num_entries += 1;
+            self.mem_used = self.mem_used.saturating_add(entry_size);
+            return Ok(IOResult::Done(()));
+        }
+        let bucket_idx = (hash as usize) % self.buckets.len();
+        if self.buckets[bucket_idx].entries.is_empty() {
+            self.non_empty_buckets.try_push(bucket_idx)?;
+        }
+        self.buckets[bucket_idx].insert(entry)?;
+        self.num_entries += 1;
+        self.mem_used = self.mem_used.saturating_add(entry_size);
+        Ok(IOResult::Done(()))
+    }
+
+    /// Restart aggregation emit iteration from the first entry. The
+    /// build phase must have been finalized ([HashTable::finalize_build])
+    /// before entries are consumed with [HashTable::next_agg_entry].
+    pub fn reset_agg_iter(&mut self) {
+        self.agg_iter_partition_idx = 0;
+        self.agg_iter_bucket_idx = 0;
+        self.agg_iter_entry_idx = 0;
+    }
+
+    /// Return the next entry during hash aggregation emit phase. Each
+    /// entry is returned once per stored copy: when a key spilled in
+    /// several chunks, its partial payloads are separate entries and
+    /// the caller merges them (e.g. with `merge_agg_payload`).
+    pub fn next_agg_entry(&mut self) -> IOResultOr<Option<HashEntry>> {
+        turso_assert!(
+            self.state == HashTableState::Probing,
+            "next_agg_entry requires Probing state",
+            { "state": format!("{:?}", self.state) }
+        );
+        if self.spill_state.is_some() {
+            loop {
+                let partition_count = self
+                    .spill_state
+                    .as_ref()
+                    .expect("spill state exists")
+                    .partitioning
+                    .count;
+                if self.agg_iter_partition_idx >= partition_count {
+                    return Ok(IOResult::Done(None));
+                }
+                let partition_idx = self.agg_iter_partition_idx;
+                let partition_exists = self
+                    .spill_state
+                    .as_ref()
+                    .expect("spill state exists")
+                    .find_partition(partition_idx)
+                    .is_some();
+                if !partition_exists {
+                    self.agg_iter_partition_idx += 1;
+                    self.agg_iter_bucket_idx = 0;
+                    self.agg_iter_entry_idx = 0;
+                    continue;
+                }
+                return_if_io!(self.load_spilled_partition(partition_idx, None));
+                let (bucket_len, entry) = {
+                    let spill_state = self.spill_state.as_ref().expect("spill state exists");
+                    let partition = spill_state
+                        .find_partition(partition_idx)
+                        .expect("partition exists after load");
+                    let entry = partition
+                        .buckets
+                        .get(self.agg_iter_bucket_idx)
+                        .and_then(|bucket| bucket.entries.get(self.agg_iter_entry_idx))
+                        .cloned();
+                    (partition.buckets.len(), entry)
+                };
+                if let Some(entry) = entry {
+                    self.agg_iter_entry_idx += 1;
+                    return Ok(IOResult::Done(Some(entry)));
+                }
+                if self.agg_iter_bucket_idx >= bucket_len {
+                    self.agg_iter_partition_idx += 1;
+                    self.agg_iter_bucket_idx = 0;
+                    self.agg_iter_entry_idx = 0;
+                    continue;
+                }
+                self.agg_iter_bucket_idx += 1;
+                self.agg_iter_entry_idx = 0;
+            }
+        }
+        while self.agg_iter_bucket_idx < self.buckets.len() {
+            let bucket = &self.buckets[self.agg_iter_bucket_idx];
+            if let Some(entry) = bucket.entries.get(self.agg_iter_entry_idx) {
+                let entry = entry.clone();
+                self.agg_iter_entry_idx += 1;
+                return Ok(IOResult::Done(Some(entry)));
+            }
+            self.agg_iter_bucket_idx += 1;
+            self.agg_iter_entry_idx = 0;
+        }
+        Ok(IOResult::Done(None))
     }
 
     fn spilled_key_equals(
@@ -4110,6 +4275,126 @@ mod hashtests {
             }
         }
         assert!(ht.has_spilled());
+    }
+
+    fn insert_group_i64(ht: &mut HashTable, key: i64, payload: i64) {
+        let key_values = vec![Value::from_i64(key)];
+        let hash = hash_join_key(&[key_values[0].as_ref()], &ht.collations);
+        loop {
+            match ht
+                .insert_group_entry(hash, key_values.clone(), vec![Value::from_i64(payload)])
+                .unwrap()
+            {
+                IOResult::Done(()) => return,
+                IOResult::IO(_) => {}
+            }
+        }
+    }
+
+    fn collect_agg_entries(ht: &mut HashTable) -> Vec<HashEntry> {
+        ht.reset_agg_iter();
+        let mut entries = Vec::new();
+        loop {
+            match ht.next_agg_entry().unwrap() {
+                IOResult::Done(Some(entry)) => entries.push(entry),
+                IOResult::Done(None) => return entries,
+                IOResult::IO(_) => {}
+            }
+        }
+    }
+
+    fn finalize_agg_build(ht: &mut HashTable) {
+        loop {
+            match ht.finalize_build(None).unwrap() {
+                IOResult::Done(()) => return,
+                IOResult::IO(_) => {}
+            }
+        }
+    }
+
+    #[test]
+    fn test_agg_entry_find_insert_and_next_in_memory() {
+        let io = Arc::new(MemoryIO::new());
+        let config = HashTableConfig {
+            initial_buckets: 4,
+            mem_budget: 1_000_000,
+            num_keys: 1,
+            collations: vec![CollationSeq::BINARY],
+            temp_store: crate::TempStore::Default,
+            track_matched: false,
+            partition_count: Some(4),
+        };
+        let mut ht = HashTable::new(config, io).unwrap();
+        for key in [3_i64, 1, 2] {
+            insert_group_i64(&mut ht, key, key * 10);
+        }
+        let key1 = [Value::from_i64(1)];
+        let hash1 = hash_join_key(&[key1[0].as_ref()], &ht.collations);
+        let entry = ht
+            .find_entry_mut(hash1, &[key1[0].as_ref()])
+            .expect("group key 1 must be found");
+        assert_eq!(entry.payload_values, vec![Value::from_i64(10)]);
+        entry.payload_values[0] = Value::from_i64(11);
+        let missing = [Value::from_i64(99)];
+        let missing_hash = hash_join_key(&[missing[0].as_ref()], &ht.collations);
+        assert!(ht
+            .find_entry_mut(missing_hash, &[missing[0].as_ref()])
+            .is_none());
+
+        finalize_agg_build(&mut ht);
+        let mut got: Vec<(i64, i64)> = collect_agg_entries(&mut ht)
+            .iter()
+            .map(|entry| {
+                (
+                    entry.key_values[0].as_int().unwrap(),
+                    entry.payload_values[0].as_int().unwrap(),
+                )
+            })
+            .collect();
+        got.sort();
+        assert_eq!(got, vec![(1, 11), (2, 20), (3, 30)]);
+    }
+
+    #[test]
+    fn test_agg_entries_spill_and_iterate_with_duplicate_key() {
+        let io = Arc::new(MemoryIO::new());
+        let config = HashTableConfig {
+            initial_buckets: 4,
+            mem_budget: 512,
+            num_keys: 1,
+            collations: vec![CollationSeq::BINARY],
+            temp_store: crate::TempStore::Default,
+            track_matched: false,
+            partition_count: Some(4),
+        };
+        let mut ht = HashTable::new(config, io).unwrap();
+        for key in 0..32_i64 {
+            insert_group_i64(&mut ht, key, key * 10);
+        }
+        assert!(ht.has_spilled(), "agg entries must spill at this budget");
+        // The same key inserted again after spilling stays a separate
+        // entry; emit-time merging combines the partial payloads.
+        insert_group_i64(&mut ht, 5, 999);
+
+        finalize_agg_build(&mut ht);
+        let entries = collect_agg_entries(&mut ht);
+        assert_eq!(entries.len(), 33);
+        let mut payloads_for_5: Vec<i64> = entries
+            .iter()
+            .filter(|entry| entry.key_values[0].as_int() == Some(5))
+            .map(|entry| entry.payload_values[0].as_int().unwrap())
+            .collect();
+        payloads_for_5.sort();
+        assert_eq!(payloads_for_5, vec![50, 999]);
+        let mut keys: Vec<i64> = entries
+            .iter()
+            .map(|entry| entry.key_values[0].as_int().unwrap())
+            .collect();
+        keys.sort();
+        let mut expected: Vec<i64> = (0..32).collect();
+        expected.push(5);
+        expected.sort();
+        assert_eq!(keys, expected);
     }
 
     fn insert_distinct_i64(ht: &mut HashTable, key: i64) -> bool {
