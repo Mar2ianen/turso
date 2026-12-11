@@ -1,0 +1,14 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.17s
+     Running unittests lib.rs (/home/arch/turso-work/.shared-target/debug/deps/turso_core-9aed88cfac10577d)
+
+running 7 tests
+test vdbe::execute::tests::test_update_count_skips_null ... ok
+test vdbe::execute::tests::test_update_avg ... ok
+test vdbe::execute::tests::test_update_count_increments ... ok
+test vdbe::execute::tests::test_update_sum_null_is_skipped ... ok
+test vdbe::execute::tests::test_update_sum_integers ... ok
+test vdbe::execute::tests::test_update_min_max ... ok
+test mvcc::database::tests::test_update_fails_when_speculatively_read_writer_aborts ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 1962 filtered out; finished in 0.01s
+

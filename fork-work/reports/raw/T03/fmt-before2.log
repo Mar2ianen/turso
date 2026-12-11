@@ -1,0 +1,124 @@
+Diff in /home/arch/turso-work/wt/t03-groupby/core/vdbe/execute.rs:8794:
+                     }
+                     _ => {
+                         return Err(LimboError::InternalError(
+[31m-                            "Sum/Total merge: accumulator is not Null/Integer/Float"
+(B[m[31m-                                .to_string(),
+(B[m[32m+                            "Sum/Total merge: accumulator is not Null/Integer/Float".to_string(),
+(B[m                         ));
+                     }
+                 },
+Diff in /home/arch/turso-work/wt/t03-groupby/core/vdbe/execute.rs:8817:
+                     }
+                     _ => {
+                         return Err(LimboError::InternalError(
+[31m-                            "Sum/Total merge: accumulator is not Null/Integer/Float"
+(B[m[31m-                                .to_string(),
+(B[m[32m+                            "Sum/Total merge: accumulator is not Null/Integer/Float".to_string(),
+(B[m                         ));
+                     }
+                 },
+Diff in /home/arch/turso-work/wt/t03-groupby/core/vdbe/execute.rs:21275:
+             for (left, right) in [
+                 (
+                     vec![Value::from_f64(1.5)],
+[31m-                    vec![Value::from_f64(f64::INFINITY), Value::from_f64(f64::NEG_INFINITY)],
+(B[m[32m+                    vec![
+(B[m[32m+                        Value::from_f64(f64::INFINITY),
+(B[m[32m+                        Value::from_f64(f64::NEG_INFINITY),
+(B[m[32m+                    ],
+(B[m                 ),
+                 (
+                     vec![
+Diff in /home/arch/turso-work/wt/t03-groupby/core/vdbe/execute.rs:21286:
+                 ),
+                 (
+                     vec![],
+[31m-                    vec![Value::from_f64(f64::INFINITY), Value::from_f64(f64::NEG_INFINITY)],
+(B[m[32m+                    vec![
+(B[m[32m+                        Value::from_f64(f64::INFINITY),
+(B[m[32m+                        Value::from_f64(f64::NEG_INFINITY),
+(B[m[32m+                    ],
+(B[m                 ),
+             ] {
+                 let mut all = left.clone();
+Diff in /home/arch/turso-work/wt/t03-groupby/core/vdbe/execute.rs:21408:
+             Value::from_i64(1)
+         );
+         assert_eq!(
+[31m-            merged_final(
+(B[m[31m-                &AggFunc::Min,
+(B[m[31m-                &[],
+(B[m[31m-                &[Value::build_text("a".to_owned())],
+(B[m[31m-            )
+(B[m[31m-            .unwrap(),
+(B[m[32m+            merged_final(&AggFunc::Min, &[], &[Value::build_text("a".to_owned())],).unwrap(),
+(B[m             Value::build_text("a".to_owned())
+         );
+         // Chained merges match sequential replay.
+Diff in /home/arch/turso-work/wt/t03-groupby/core/vdbe/execute.rs:21420:
+[31m-        let mut dest = payload_of(&AggFunc::Sum, &[Value::from_i64(1)], &CollationSeq::BINARY, false)
+(B[m[31m-            .unwrap();
+(B[m[32m+        let mut dest = payload_of(
+(B[m[32m+            &AggFunc::Sum,
+(B[m[32m+            &[Value::from_i64(1)],
+(B[m[32m+            &CollationSeq::BINARY,
+(B[m[32m+            false,
+(B[m[32m+        )
+(B[m[32m+        .unwrap();
+(B[m         for rows in [&[Value::from_i64(2)][..], &[Value::from_i64(3)][..]] {
+             let src = payload_of(&AggFunc::Sum, rows, &CollationSeq::BINARY, false).unwrap();
+             merge_agg_payload(&AggFunc::Sum, &mut dest, &src, &CollationSeq::BINARY).unwrap();
+Diff in /home/arch/turso-work/wt/t03-groupby/core/vdbe/execute.rs:21435:
+                 &[Value::from_f64(1.0)],
+             )
+             .unwrap(),
+[31m-            sequential_final(&AggFunc::Sum, &[Value::from_f64(1e16), Value::from_f64(1.0)])
+(B[m[31m-                .unwrap()
+(B[m[32m+            sequential_final(
+(B[m[32m+                &AggFunc::Sum,
+(B[m[32m+                &[Value::from_f64(1e16), Value::from_f64(1.0)]
+(B[m[32m+            )
+(B[m[32m+            .unwrap()
+(B[m         );
+     }
+ 
+Diff in /home/arch/turso-work/wt/t03-groupby/core/vdbe/execute.rs:21466:
+         );
+         // Short dest payloads and non-integer count slots are refused.
+         let mut short_dest = crate::alloc::vec![Value::from_i64(1)];
+[31m-        let src = payload_of(&AggFunc::Sum, &[Value::from_i64(1)], &CollationSeq::BINARY, false)
+(B[m[31m-            .unwrap();
+(B[m[32m+        let src = payload_of(
+(B[m[32m+            &AggFunc::Sum,
+(B[m[32m+            &[Value::from_i64(1)],
+(B[m[32m+            &CollationSeq::BINARY,
+(B[m[32m+            false,
+(B[m[32m+        )
+(B[m[32m+        .unwrap();
+(B[m         assert!(matches!(
+             merge_agg_payload(&AggFunc::Sum, &mut short_dest, &src, &CollationSeq::BINARY),
+             Err(LimboError::InternalError(_))
+Diff in /home/arch/turso-work/wt/t03-groupby/core/vdbe/execute.rs:21474:
+         ));
+[31m-        let mut dest = payload_of(&AggFunc::Sum, &[Value::from_i64(1)], &CollationSeq::BINARY, false)
+(B[m[31m-            .unwrap();
+(B[m[31m-        let mut bad_src = payload_of(&AggFunc::Sum, &[Value::from_i64(1)], &CollationSeq::BINARY, false)
+(B[m[31m-            .unwrap();
+(B[m[32m+        let mut dest = payload_of(
+(B[m[32m+            &AggFunc::Sum,
+(B[m[32m+            &[Value::from_i64(1)],
+(B[m[32m+            &CollationSeq::BINARY,
+(B[m[32m+            false,
+(B[m[32m+        )
+(B[m[32m+        .unwrap();
+(B[m[32m+        let mut bad_src = payload_of(
+(B[m[32m+            &AggFunc::Sum,
+(B[m[32m+            &[Value::from_i64(1)],
+(B[m[32m+            &CollationSeq::BINARY,
+(B[m[32m+            false,
+(B[m[32m+        )
+(B[m[32m+        .unwrap();
+(B[m         bad_src[4] = Value::build_text("x".to_owned());
+         assert!(matches!(
+             merge_agg_payload(&AggFunc::Sum, &mut dest, &bad_src, &CollationSeq::BINARY),

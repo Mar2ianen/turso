@@ -1,0 +1,11 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.17s
+     Running unittests lib.rs (/home/arch/turso-work/.shared-target/debug/deps/turso_core-9aed88cfac10577d)
+
+running 4 tests
+test vdbe::execute::tests::test_finalize_avg_empty ... ok
+test vdbe::execute::tests::test_finalize_avg ... ok
+test vdbe::execute::tests::test_finalize_count ... ok
+test vdbe::execute::tests::test_finalize_avg_large_integers ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 1965 filtered out; finished in 0.00s
+

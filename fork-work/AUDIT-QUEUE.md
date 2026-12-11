@@ -43,3 +43,4 @@ Coordination log:
 - T02: branch t02-distinct 40be9b98a2+f356fc824f pushed; hashtests 56/56, integration distinct 9 PASS, diff PASSx3; RSS gate + planner covering-index + radix port open; evidence fork-work/reports/T02-adaptive-distinct.md.
 - T02: review APPROVE-WITH-FIXES applied in 62c65c3fd1; remains REVIEW (RSS gate, planner, radix open).
 - T03: branch t03-hash-agg slice A 1f24110674 pushed (merge_agg_payload); review pending; slices B/C open; evidence fork-work/reports/T03-groupby.md.
+- T03: slice A fixes 610db46fd1 (prev BLOCK: NaN/ovrfl) + B1 afd60e23a0 pushed; combined re-review pending; opcodes/translator/bench open.
