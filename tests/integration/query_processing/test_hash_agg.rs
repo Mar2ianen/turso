@@ -162,6 +162,25 @@ fn test_hash_agg_spill() {
     assert_eq!(results[1], (1, 87, 6, 10));
     assert_eq!(results[2], (2, 147, 6, 10));
 
+    // SELECT DISTINCT with GROUP BY must stay on the sorter path: the
+    // hash gate excludes DISTINCT queries (their dedup label only exists
+    // in the sorter output subroutine), and prepare must succeed.
+    let results: Vec<(i64, i64)> = conn.exec_rows(
+        "SELECT DISTINCT grp, count(*)
+         FROM spill_test GROUP BY grp ORDER BY count(*), grp LIMIT 3",
+    );
+    assert_eq!(results[0], (0, 10));
+
+    // A HAVING subquery must also keep the sorter path and evaluate
+    // correctly with the hash flag enabled.
+    let results: Vec<(i64, i64)> = conn.exec_rows(
+        "SELECT grp, count(*)
+         FROM spill_test GROUP BY grp
+         HAVING (SELECT count(*) FROM spill_test) > 1
+         ORDER BY count(*), grp LIMIT 3",
+    );
+    assert_eq!(results[0], (0, 10));
+
     // (DISTINCT aggregates are excluded by the hash gate and keep the sorter path.)
     // === Test 9: Verify total group count ===
     let results: Vec<(i64,)> =

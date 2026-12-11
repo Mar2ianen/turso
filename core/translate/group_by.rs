@@ -172,6 +172,22 @@ impl EmitGroupBy {
             if !group_by.columns_read_by_group_subqueries.is_empty() {
                 break 'hash_agg false;
             }
+            // SELECT DISTINCT dedup emits HashDistinct against a label
+            // only the sorter output subroutine defines; the hash emit
+            // phase must not be selected for DISTINCT queries.
+            if !matches!(plan.distinctness, Distinctness::NonDistinct) {
+                break 'hash_agg false;
+            }
+            // Grouped-output subqueries are emitted by the sorter output
+            // subroutine, which the hash phase bypasses. This also covers
+            // subqueries reading only an aggregate (no table columns).
+            if plan
+                .non_from_clause_subqueries
+                .iter()
+                .any(|q| q.eval_phase == SubqueryEvalPhase::GroupedOutput)
+            {
+                break 'hash_agg false;
+            }
             if let Some(having) = &group_by.having {
                 for expr in having.iter() {
                     let mut has_subquery = false;
@@ -181,6 +197,7 @@ impl EmitGroupBy {
                             ast::Expr::Subquery(_)
                                 | ast::Expr::InSelect { .. }
                                 | ast::Expr::Exists(_)
+                                | ast::Expr::SubqueryResult { .. }
                         ) {
                             has_subquery = true;
                         }
