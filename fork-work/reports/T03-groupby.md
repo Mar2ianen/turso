@@ -1,10 +1,12 @@
 # T03 — Hash GROUP BY: report
 
-Status: REVIEW (slices A+B1). Slice A review BLOCKED the first merge
-version (src NaN loss, overflow-flag resurrection); fixes landed as
-`610db46fd1` with regression tests verified to fail without the fix.
-Slice B1 HashTable agg APIs landed as `afd60e23a0`. A combined
-re-review is pending at time of writing.
+Status: REVIEW (slices A+B1+B2+C). Slice A review BLOCKED the first
+merge version (src NaN loss, overflow-flag resurrection); fixes
+landed as `610db46fd1` with regression tests verified to fail without
+the fix. Slice B1 HashTable agg APIs `afd60e23a0`. Slice B2 opcodes
+`9c44487da9` reviewed APPROVE-WITH-FIXES (F1 widths, F2 emit state —
+both fixed in slice C). Slice C translator `eddc5cd69d` +
+gate narrowing (see below). A C-specific re-review is pending.
 Branch: `t03-hash-agg` on pinned base `0a340583ea`, pushed to fork.
 Worktree `wt/t03-groupby`.
 
@@ -50,18 +52,48 @@ Tests: in-memory find/update/iterate and spilled iteration with a
 duplicate key (55 hashtests PASS on this base, merge 6 PASS, clippy
 `-D warnings` PASS, fmt PASS).
 
-## Remaining slices before T03 VERIFIED
+## Slice B2 (done, `9c44487da9`)
 
-- Slice B2: `HashAggStep/Init/Next` opcodes + execute ops + builder/
-  explain registration; emit merge using `merge_agg_payload`
-  (remove `#[allow(dead_code)]` when wired).
-- Slice C: translator gating (opt-in `TURSO_HASH_AGG=1` env for the
-  experiment; only Count/Sum/Total/Avg/Min/Max, non-DISTINCT,
-  no FILTER/order_cursor, not sort-elided, non-agg exprs == keys),
-  HAVING simple cases, EQP note; port `test_hash_agg_spill`
-  (hash on/off compared in-test) and differential fuzz vs sorter.
-- Benchmark: lab group workload 1M rows/1k groups hash on/off
-  (>=5 reps, wall + peak RSS) vs covering-index streaming reference.
+`HashAggStep/Init/Next` opcodes + execute ops + builder/explain/mod
+wiring; emit merges duplicate keys across spill chunks with
+`merge_agg_payload` (dead-code allow removed). Review
+APPROVE-WITH-FIXES: F1 derive/validate payload widths in execute,
+F2 per-table emit state (both fixed in slice C).
 
-SQL cannot use hash aggregation yet (translator still sorter-based);
-do not claim T03 progress beyond slice A.
+## Slice C (done, `eddc5cd69d` + gate narrowing)
+
+Translator gating behind `TURSO_HASH_AGG=1` (prepare-time env):
+not sort-elided, non-empty remaining ORDER BY (hash emit order is
+arbitrary; the ORDER BY sorter above provides determinism — this
+also excludes ORDER BY eliminated in favour of GROUP BY sorter
+order and no-ORDER-BY queries), bidirectional non-agg == keys,
+only Count/Count0/Sum/Total/Avg/Min/Max non-DISTINCT without
+FILTER/order_cursor/fraction/ordered args, no grouped-output
+subquery columns, no subqueries in HAVING. Main-loop HashAggStep
+emission, hash emit phase (Init -> Next loop -> key copies ->
+HAVING -> result/sorter insert -> HashClose), Gosub-clear skip.
+Ported `test_hash_agg_spill` (500 groups spill, INT/TEXT/composite
+keys, NULLs; DISTINCT section dropped — gate excludes it) PASS.
+
+Evidence (logs reports/raw/T03/): spill test PASS; EXPLAIN shows
+HashAggStep/Init/Next only with env=1; groupby sqltests hash-on:
+default 50 pass / 12 fail — all 12 are tie-order permutations
+(same rows, different order within ORDER BY ties: hash emit order
+vs sorter group-key order; documented deviation, default-off path
+unaffected), other 6 files all pass; hash-off all pass.
+Benchmark (debug binary, rustc 1.95 harness, lab t17 harness copy
+repointed to this branch, 1M rows / 1000 groups, 3 alternating reps
+per mode in fresh processes): sorter ~3.00s / ~125 MiB maxrss,
+hash ~1.94s / ~53 MiB maxrss (EQP confirms path switch). Debug
+profile only; release numbers not measured.
+
+## Remaining before T03 VERIFIED
+
+- Tie-order fix (extend ORDER BY sorter key with group keys) or an
+  explicit decision to accept hash-order ties under the opt-in.
+- Cross-partition Sum overflow cancellation deviation (documented
+  on merge_agg_payload) — needs exact wider total or gating.
+- Differential fuzz hash-on vs sorter (port groupby_comprehensive),
+  release-profile benchmark, skew/single-hot-partition behaviour,
+  cancellation mid-step coverage.
+- DISTINCT aggregates on hash path (currently sorter fallback).

@@ -1,0 +1,63 @@
+   Compiling turso_core v0.9.0-pre.8 (/home/arch/turso-work/wt/t03-groupby/core)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 34.33s
+     Running unittests lib.rs (/home/arch/turso-work/.shared-target/debug/deps/turso_core-9aed88cfac10577d)
+
+running 55 tests
+test vdbe::hash_table::hashtests::test_distinct_key_place_map_entry_takes_two_u64s ... ok
+test vdbe::hash_table::hashtests::test_append_to_matches_serialize ... ok
+test vdbe::hash_table::hashtests::test_hash_and_keys_equal_same_for_values_and_value_refs ... ok
+test vdbe::hash_table::hashtests::test_hash_entry_deserialization_garbage_type_tag ... ok
+test vdbe::hash_table::hashtests::test_agg_entry_find_insert_and_next_in_memory ... ok
+test vdbe::hash_table::hashtests::test_grace_no_spill_noop ... ok
+test vdbe::hash_table::hashtests::test_hash_entry_deserialization_truncated ... ok
+test vdbe::hash_table::hashtests::test_hash_entry_empty_payload ... ok
+test vdbe::hash_table::hashtests::nan_representations_match_in_hash_joins_and_distinct ... ok
+test vdbe::hash_table::hashtests::test_agg_entries_spill_and_iterate_with_duplicate_key ... ok
+test vdbe::hash_table::hashtests::test_hash_entry_payload_serialization ... ok
+test vdbe::hash_table::hashtests::test_hash_entry_serialization ... ok
+test vdbe::hash_table::hashtests::test_hash_entry_size_includes_payload ... ok
+test vdbe::hash_table::hashtests::test_hash_function_consistency ... ok
+test vdbe::hash_table::hashtests::test_hash_function_numeric_equivalence ... ok
+test vdbe::hash_table::hashtests::test_hash_function_respects_collation_nocase ... ok
+test vdbe::hash_table::hashtests::test_hash_nocase_embedded_nul_matches_equality ... ok
+test vdbe::hash_table::hashtests::test_hash_nocase_preserves_non_ascii ... ok
+test vdbe::hash_table::hashtests::test_hash_table_basic ... ok
+test vdbe::hash_table::hashtests::test_hash_table_collisions ... ok
+test vdbe::hash_table::hashtests::test_hash_table_duplicate_keys ... ok
+test vdbe::hash_table::hashtests::test_hash_table_payload_duplicate_keys ... ok
+test vdbe::hash_table::hashtests::test_hash_table_payload_with_blobs ... ok
+test vdbe::hash_table::hashtests::test_hash_table_payload_with_nulls ... ok
+test vdbe::hash_table::hashtests::test_grace_null_keys ... ok
+test vdbe::hash_table::hashtests::test_hash_table_rejects_custom_collations ... ok
+test vdbe::hash_table::hashtests::test_hash_table_with_payload ... ok
+test vdbe::hash_table::hashtests::test_grace_unmatched_scan_uses_current_partition ... ok
+test vdbe::hash_table::hashtests::test_grace_empty_partitions ... ok
+test vdbe::hash_table::hashtests::test_keys_equal ... ok
+test vdbe::hash_table::hashtests::test_keys_equal_with_collations ... ok
+test vdbe::hash_table::hashtests::test_load_partition_empty_chunk ... ok
+test vdbe::hash_table::hashtests::test_load_partition_truncated_chunk ... ok
+test vdbe::hash_table::hashtests::test_null_keys_are_skipped ... ok
+test vdbe::hash_table::hashtests::test_packed_distinct_key_place_keeps_every_place ... ok
+test vdbe::hash_table::hashtests::test_grace_duplicate_keys ... ok
+test vdbe::hash_table::hashtests::test_packed_distinct_key_place_without_room_for_offset_or_len ... ok
+test vdbe::hash_table::hashtests::test_partition_from_hash ... ok
+test vdbe::hash_table::hashtests::test_adaptive_partition_count_bounds ... ok
+test vdbe::hash_table::hashtests::test_grace_with_payload ... ok
+test vdbe::hash_table::hashtests::test_spill_chunk_tracking ... ok
+test vdbe::hash_table::hashtests::test_hash_table_spill_and_load_partition_round_trip ... ok
+test vdbe::hash_table::hashtests::test_grace_basic ... ok
+test vdbe::hash_table::hashtests::test_values_equal_with_collations ... ok
+test vdbe::hash_table::hashtests::test_insert_distinct_finds_keys_spilled_after_partition_load ... ok
+test vdbe::hash_table::hashtests::test_partition_lru_eviction ... ok
+test vdbe::hash_table::hashtests::test_probe_partition_with_duplicate_keys ... ok
+test vdbe::hash_table::hashtests::test_unmatched_scan_preserves_in_memory_partitions_before_grace ... ok
+test vdbe::hash_table::hashtests::test_partition_count_override ... ok
+test vdbe::hash_table::hashtests::test_spill_streaming_parse_multiple_chunks ... ok
+test vdbe::hash_table::hashtests::test_insert_distinct_duplicate_reads_only_its_own_key_from_disk ... ok
+test vdbe::hash_table::hashtests::test_insert_distinct_new_keys_do_not_reload_spilled_partitions ... ok
+test vdbe::hash_table::hashtests::test_loaded_partitions_mem_counts_every_reloaded_partition ... ok
+test vdbe::hash_table::hashtests::test_insert_distinct_finds_duplicates_when_different_keys_share_a_hash ... ok
+test vdbe::hash_table::hashtests::test_insert_distinct_finds_duplicates_of_keys_on_disk_without_offset ... ok
+
+test result: ok. 55 passed; 0 failed; 0 ignored; 0 measured; 1916 filtered out; finished in 0.42s
+

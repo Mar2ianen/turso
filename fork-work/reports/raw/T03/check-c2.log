@@ -1,0 +1,27 @@
+    Checking turso_core v0.9.0-pre.8 (/home/arch/turso-work/wt/t03-groupby/core)
+error[E0599]: no method named `resolve_label` found for mutable reference `&mut builder::ProgramBuilder` in the current scope
+    --> core/translate/group_by.rs:1270:13
+     |
+1270 |     program.resolve_label(label_loop_start, program.offset());
+     |             ^^^^^^^^^^^^^
+     |
+help: there is a method `resolve_labels` with a similar name, but with different arguments
+    --> core/vdbe/builder.rs:2034:5
+     |
+2034 |     pub fn resolve_labels(&mut self) -> crate::Result<()> {
+     |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error[E0599]: no method named `resolve_label` found for mutable reference `&mut builder::ProgramBuilder` in the current scope
+    --> core/translate/group_by.rs:1357:13
+     |
+1357 |     program.resolve_label(label_loop_end, program.offset());
+     |             ^^^^^^^^^^^^^
+     |
+help: there is a method `resolve_labels` with a similar name, but with different arguments
+    --> core/vdbe/builder.rs:2034:5
+     |
+2034 |     pub fn resolve_labels(&mut self) -> crate::Result<()> {
+     |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+For more information about this error, try `rustc --explain E0599`.
+error: could not compile `turso_core` (lib) due to 2 previous errors

@@ -1,0 +1,19 @@
+insert_seconds=86.956
+EQP: SCAN t
+EQP: USE HASH TABLE FOR count(DISTINCT)
+EXPLAIN: 0 Init  
+EXPLAIN: 1 Null  
+EXPLAIN: 2 HashClear  
+EXPLAIN: 3 OpenRead  
+EXPLAIN: 4 Rewind  
+EXPLAIN: 5 Column  
+EXPLAIN: 6 HashDistinct  
+EXPLAIN: 7 AggStep  
+EXPLAIN: 8 Next  
+EXPLAIN: 9 AggFinal  
+EXPLAIN: 10 Copy  
+EXPLAIN: 11 ResultRow  
+EXPLAIN: 12 Halt  
+EXPLAIN: 13 Transaction  
+EXPLAIN: 14 Goto  
+result=1000 query_seconds=1.342551

@@ -1,0 +1,29 @@
+    Updating crates.io index
+     Locking 18 packages to latest compatible versions
+      Adding anodized v0.5.1
+      Adding anodized-core v0.5.1
+      Adding anodized-logic v0.5.1
+      Adding anodized-macros v0.5.1
+    Updating bitflags v2.9.4 -> v2.13.2
+      Adding num-bigint v0.4.8
+      Adding num-integer v0.1.47
+    Updating turso v0.9.0-pre.7 (/home/arch/turso-work/wt/t03-groupby/bindings/rust) -> v0.9.0-pre.8
+    Updating turso_ast v0.9.0-pre.7 (/home/arch/turso-work/wt/t03-groupby/ast) -> v0.9.0-pre.8
+    Updating turso_core v0.9.0-pre.7 (/home/arch/turso-work/wt/t03-groupby/core) -> v0.9.0-pre.8
+    Updating turso_ext v0.9.0-pre.7 (/home/arch/turso-work/wt/t03-groupby/extensions/core) -> v0.9.0-pre.8
+    Updating turso_macros v0.9.0-pre.7 (/home/arch/turso-work/wt/t03-groupby/macros) -> v0.9.0-pre.8
+    Updating turso_parser v0.9.0-pre.7 (/home/arch/turso-work/wt/t03-groupby/sqlite/parser) -> v0.9.0-pre.8
+    Updating turso_sdk_kit v0.9.0-pre.7 (/home/arch/turso-work/wt/t03-groupby/sdk-kit) -> v0.9.0-pre.8
+    Updating turso_sdk_kit_macros v0.9.0-pre.7 (/home/arch/turso-work/wt/t03-groupby/sdk-kit-macros) -> v0.9.0-pre.8
+    Updating turso_sqlite v0.9.0-pre.7 (/home/arch/turso-work/wt/t03-groupby/sqlite/frontend) -> v0.9.0-pre.8
+    Updating turso_sync_engine v0.9.0-pre.7 (/home/arch/turso-work/wt/t03-groupby/sync/engine) -> v0.9.0-pre.8
+    Updating turso_sync_sdk_kit v0.9.0-pre.7 (/home/arch/turso-work/wt/t03-groupby/sync/sdk-kit) -> v0.9.0-pre.8
+error: rustc 1.88.0 is not supported by the following packages:
+  sqlx@0.9.0 requires rustc 1.94.0
+  sqlx-core@0.9.0 requires rustc 1.94.0
+  sqlx-postgres@0.9.0 requires rustc 1.94.0
+  sqlx-sqlite@0.9.0 requires rustc 1.94.0
+Either upgrade rustc or select compatible dependency versions with
+`cargo update <name>@<current-ver> --precise <compatible-ver>`
+where `<compatible-ver>` is the latest version supporting rustc 1.88.0
+
