@@ -18946,7 +18946,7 @@ pub fn op_hash_agg_init(
         }
         table.reset_agg_iter();
     }
-    state.hash_agg_emit_state = None;
+    state.hash_agg_emit_state.remove(hash_table_id);
     state.pc += 1;
     Ok(InsnFunctionStepResult::Step)
 }
@@ -19008,7 +19008,12 @@ fn merge_hash_agg_partition(
         if let Some(existing) = agg_table.find_entry_mut(entry.hash, &key_refs) {
             let mut payload_offset = 0;
             for (agg_idx, agg) in data.aggs.iter().enumerate() {
-                let len = data.agg_payload_values_count[agg_idx];
+                let len = hash_agg_payload_len(agg)?;
+                if len != data.agg_payload_values_count[agg_idx] {
+                    return Err(LimboError::InternalError(
+                        "HashAgg merge: payload width mismatch".to_string(),
+                    ));
+                }
                 if len > 0 {
                     merge_agg_payload(
                         agg,
@@ -19072,7 +19077,10 @@ pub fn op_hash_agg_next(
     }
 
     loop {
-        let mut emit_state = state.hash_agg_emit_state.take().unwrap_or_default();
+        let mut emit_state = state
+            .hash_agg_emit_state
+            .remove(&data.hash_table_id)
+            .unwrap_or_default();
         if emit_state.hash_table_id != data.hash_table_id {
             emit_state = HashAggEmitState {
                 hash_table_id: data.hash_table_id,
@@ -19082,34 +19090,41 @@ pub fn op_hash_agg_next(
         if emit_state.entry_idx < emit_state.entries.len() {
             let entry = emit_state.entries[emit_state.entry_idx].clone();
             emit_state.entry_idx += 1;
-            state.hash_agg_emit_state = Some(emit_state);
+            state
+                .hash_agg_emit_state
+                .insert(data.hash_table_id, emit_state);
             emit_hash_agg_entry(state, data, entry)?;
             state.pc += 1;
             return Ok(InsnFunctionStepResult::Step);
         }
         let partition_count = table.agg_partition_count();
         if emit_state.partition_idx >= partition_count {
-            state.hash_agg_emit_state = None;
             state.pc = data.target_pc.as_offset_int();
             return Ok(InsnFunctionStepResult::Step);
         }
         let partition_idx = emit_state.partition_idx;
         let entries = match table.load_partition_entries(partition_idx)? {
             IOResult::IO(io) => {
-                state.hash_agg_emit_state = Some(emit_state);
+                state
+                    .hash_agg_emit_state
+                    .insert(data.hash_table_id, emit_state);
                 return Ok(state.suspend_on_io(io));
             }
             IOResult::Done(entries) => entries,
         };
         emit_state.partition_idx += 1;
         if entries.is_empty() {
-            state.hash_agg_emit_state = Some(emit_state);
+            state
+                .hash_agg_emit_state
+                .insert(data.hash_table_id, emit_state);
             continue;
         }
         let merged = merge_hash_agg_partition(entries, data, pager)?;
         emit_state.entries = merged;
         emit_state.entry_idx = 0;
-        state.hash_agg_emit_state = Some(emit_state);
+        state
+            .hash_agg_emit_state
+            .insert(data.hash_table_id, emit_state);
     }
 }
 

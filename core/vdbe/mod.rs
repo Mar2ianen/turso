@@ -1235,7 +1235,7 @@ pub struct ProgramState {
     distinct_key_values: Vec<Value>,
     /// Emit state for [Insn::HashAggNext] in spilled mode: merged entries
     /// of the partition currently being emitted.
-    hash_agg_emit_state: Option<HashAggEmitState>,
+    hash_agg_emit_state: FxHashMap<usize, HashAggEmitState>,
     hash_tables: FxHashMap<usize, HashTable>,
     /// TempFile handles for ephemeral cursors, keyed by cursor_id.
     /// Dropping removes the temp file from disk.
@@ -1412,7 +1412,7 @@ impl ProgramState {
             spare_agg_payloads: Vec::new(),
             bloom_filters: FxHashMap::default(),
             hash_tables: FxHashMap::default(),
-            hash_agg_emit_state: None,
+            hash_agg_emit_state: FxHashMap::default(),
             ephemeral_temp_files: FxHashMap::default(),
             uses_subjournal: false,
             is_active_write: false,
@@ -1637,7 +1637,7 @@ impl ProgramState {
         if !self.hash_tables.is_empty() {
             self.hash_tables.clear();
         }
-        self.hash_agg_emit_state = None;
+        self.hash_agg_emit_state.clear();
         if !self.ephemeral_temp_files.is_empty() {
             self.ephemeral_temp_files.clear();
         }
