@@ -1,0 +1,87 @@
+Diff in /home/arch/turso-work/wt/t03-groupby/core/vdbe/execute.rs:8805:
+                     "Min/Max merge: payload too short".to_string(),
+                 ));
+             }
+[31m-            step_min_max(matches!(func, AggFunc::Max), &src[0], &mut dest[0], collation)?;
+(B[m[32m+            step_min_max(
+(B[m[32m+                matches!(func, AggFunc::Max),
+(B[m[32m+                &src[0],
+(B[m[32m+                &mut dest[0],
+(B[m[32m+                collation,
+(B[m[32m+            )?;
+(B[m             Ok(())
+         }
+         other => Err(LimboError::InternalError(format!(
+Diff in /home/arch/turso-work/wt/t03-groupby/core/vdbe/execute.rs:21067:
+         assert_eq!(payload[4], Value::from_i64(0)); // neg_inf
+     }
+ 
+[31m-    fn merged_final(
+(B[m[31m-        func: &AggFunc,
+(B[m[31m-        left: &[Value],
+(B[m[31m-        right: &[Value],
+(B[m[31m-    ) -> Result<Value> {
+(B[m[32m+    fn merged_final(func: &AggFunc, left: &[Value], right: &[Value]) -> Result<Value> {
+(B[m         let mut dest = crate::alloc::vec![];
+         init_agg_payload(func, &mut dest)?;
+         for value in left {
+Diff in /home/arch/turso-work/wt/t03-groupby/core/vdbe/execute.rs:21078:
+[31m-            update_agg_payload(
+(B[m[31m-                func,
+(B[m[31m-                value,
+(B[m[31m-                None,
+(B[m[31m-                &mut dest,
+(B[m[31m-                &CollationSeq::BINARY,
+(B[m[31m-                false,
+(B[m[31m-            )?;
+(B[m[32m+            update_agg_payload(func, value, None, &mut dest, &CollationSeq::BINARY, false)?;
+(B[m         }
+         let mut src = crate::alloc::vec![];
+         init_agg_payload(func, &mut src)?;
+Diff in /home/arch/turso-work/wt/t03-groupby/core/vdbe/execute.rs:21089:
+         for value in right {
+[31m-            update_agg_payload(
+(B[m[31m-                func,
+(B[m[31m-                value,
+(B[m[31m-                None,
+(B[m[31m-                &mut src,
+(B[m[31m-                &CollationSeq::BINARY,
+(B[m[31m-                false,
+(B[m[31m-            )?;
+(B[m[32m+            update_agg_payload(func, value, None, &mut src, &CollationSeq::BINARY, false)?;
+(B[m         }
+         merge_agg_payload(func, &mut dest, &src, &CollationSeq::BINARY)?;
+         finalize_agg_payload(func, &mut dest, false, None)
+Diff in /home/arch/turso-work/wt/t03-groupby/core/vdbe/execute.rs:21173:
+         );
+         // Integer overflow across the merge is reported at finalize,
+         // exactly as in the sequential path.
+[31m-        assert!(
+(B[m[31m-            merged_final(
+(B[m[31m-                &AggFunc::Sum,
+(B[m[31m-                &[Value::from_i64(i64::MAX)],
+(B[m[31m-                &[Value::from_i64(1)],
+(B[m[31m-            )
+(B[m[31m-            .is_err()
+(B[m[31m-        );
+(B[m[31m-        assert!(
+(B[m[31m-            sequential_final(
+(B[m[31m-                &AggFunc::Sum,
+(B[m[31m-                &[Value::from_i64(i64::MAX), Value::from_i64(1)],
+(B[m[31m-            )
+(B[m[31m-            .is_err()
+(B[m[31m-        );
+(B[m[32m+        assert!(merged_final(
+(B[m[32m+            &AggFunc::Sum,
+(B[m[32m+            &[Value::from_i64(i64::MAX)],
+(B[m[32m+            &[Value::from_i64(1)],
+(B[m[32m+        )
+(B[m[32m+        .is_err());
+(B[m[32m+        assert!(sequential_final(
+(B[m[32m+            &AggFunc::Sum,
+(B[m[32m+            &[Value::from_i64(i64::MAX), Value::from_i64(1)],
+(B[m[32m+        )
+(B[m[32m+        .is_err());
+(B[m         // Aggregates without a payload merge are refused.
+         assert!(merged_final(
+             &AggFunc::GroupConcat,
