@@ -382,3 +382,69 @@ fn concurrent_socket_requests_are_serialized() {
     let _ = child.kill();
     let _ = child.wait();
 }
+
+#[test]
+fn aggregations_terms_metric_and_filtered() {
+    let dir = tempfile::tempdir().unwrap();
+    let conn = test_conn(dir.path().join("t.db").to_str().unwrap());
+    setup(&conn);
+    // setup(): n=10/tag a, 20/b, 30/a, 40/b (docs 1..4)
+    let (s, r) = search(
+        &conn,
+        br#"{"size":0,"aggs":{"by_tag":{"terms":{"field":"tag"}},"avg_n":{"avg":{"field":"n"}},"sum_n":{"sum":{"field":"n"}},"min_n":{"min":{"field":"n"}},"max_n":{"max":{"field":"n"}},"cnt":{"value_count":{"field":"n"}}}}"#,
+    );
+    assert_eq!(s, 200, "{r}");
+    let aggs = &r["aggregations"];
+    assert_eq!(aggs["by_tag"]["buckets"][0]["key"], "a");
+    assert_eq!(aggs["by_tag"]["buckets"][0]["doc_count"], 2);
+    assert_eq!(aggs["by_tag"]["buckets"][1]["key"], "b");
+    assert_eq!(aggs["by_tag"]["sum_other_doc_count"], 0);
+    assert_eq!(aggs["avg_n"]["value"], 25.0);
+    assert_eq!(aggs["sum_n"]["value"], 100);
+    assert_eq!(aggs["min_n"]["value"], 10);
+    assert_eq!(aggs["max_n"]["value"], 40);
+    assert_eq!(aggs["cnt"]["value"], 4);
+
+    // terms size truncates buckets; sum_other_doc_count reflects the rest.
+    let (s, r) = search(
+        &conn,
+        br#"{"size":0,"aggs":{"by_tag":{"terms":{"field":"tag","size":1}}}}"#,
+    );
+    assert_eq!(s, 200, "{r}");
+    assert_eq!(
+        r["aggregations"]["by_tag"]["buckets"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+    assert_eq!(r["aggregations"]["by_tag"]["sum_other_doc_count"], 2);
+
+    // Filtered by query: match "turso" hits docs 1,2,4 (titles with turso).
+    let (s, r) = search(
+        &conn,
+        br#"{"query":{"match":{"title":"turso"}},"size":0,"aggs":{"by_tag":{"terms":{"field":"tag"}},"avg_n":{"avg":{"field":"n"}}}}"#,
+    );
+    assert_eq!(s, 200, "{r}");
+    let buckets = r["aggregations"]["by_tag"]["buckets"].as_array().unwrap();
+    let a_count = buckets
+        .iter()
+        .find(|b| b["key"] == "a")
+        .map(|b| b["doc_count"].as_i64().unwrap());
+    let b_count = buckets
+        .iter()
+        .find(|b| b["key"] == "b")
+        .map(|b| b["doc_count"].as_i64().unwrap());
+    assert_eq!(a_count, Some(1));
+    assert_eq!(b_count, Some(2));
+    // avg over matched docs 1(n=10),2(20),4(40) = 70/3
+    assert!((r["aggregations"]["avg_n"]["value"].as_f64().unwrap() - 70.0 / 3.0).abs() < 1e-9);
+
+    // metric agg over absent field -> null value, not an error.
+    let (s, r) = search(
+        &conn,
+        br#"{"size":0,"aggs":{"x":{"avg":{"field":"nosuchfield"}}}}"#,
+    );
+    assert_eq!(s, 200, "{r}");
+    assert_eq!(r["aggregations"]["x"]["value"], serde_json::Value::Null);
+}
