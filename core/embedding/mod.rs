@@ -65,8 +65,14 @@ impl EmbeddingCancelToken {
 
 #[derive(Clone, Debug)]
 pub struct EmbeddingLimits {
+    /// Max texts per provider call. `0` degenerates to singleton chunks.
     pub max_batch_items: usize,
+    /// Max total UTF-8 bytes per provider call. A single text larger
+    /// than this is still sent as its own oversized chunk (progress
+    /// over strictness); it is not rejected.
     pub max_batch_bytes: usize,
+    /// Max raw input count per `embed` call (duplicates and cache hits
+    /// included). Exceeding it is a top-level `Backpressure` error.
     pub max_in_flight: usize,
 }
 
@@ -137,7 +143,8 @@ pub trait EmbeddingProvider: Send + Sync {
 
 /// Async shape for bindings layers that own an executor. Core never
 /// drives futures; a future VDBE integration would bridge Pending to
-/// the completion machinery.
+/// the completion machinery. The future is `'static`: implementations
+/// must own (clone) their inputs rather than borrow the call slice.
 pub type EmbeddingFuture = Pin<Box<dyn Future<Output = EmbeddingBatchResult> + Send>>;
 
 pub trait EmbeddingAsyncProvider: Send + Sync {
@@ -173,6 +180,13 @@ impl<P: EmbeddingProvider> EmbeddingEngine<P> {
     /// Embed all texts with aligned per-item results. Top-level `Err`
     /// is reserved for backpressure; per-item failures (including
     /// cancellation) are reported in-band and never cached.
+    ///
+    /// Cancellation is checked at chunk boundaries: cache hits are
+    /// returned even when the token is already cancelled, and items a
+    /// provider returns `Ok` for after cancellation are validated and
+    /// cached normally (the engine cannot retract a synchronous call).
+    /// A provider top-level error or count mismatch fails only its own
+    /// chunk; later chunks still run.
     pub fn embed(
         &self,
         texts: &[&str],
@@ -327,17 +341,29 @@ mod tests {
         fail_texts: Mutex<std::collections::HashSet<String>>,
         wrong_dims_texts: Mutex<std::collections::HashSet<String>>,
         nan_texts: Mutex<std::collections::HashSet<String>>,
+        scale_texts: Mutex<std::collections::HashSet<String>>,
+        top_error: Mutex<bool>,
+        count_mismatch: Mutex<bool>,
         calls: Mutex<usize>,
         call_sizes: Mutex<Vec<usize>>,
     }
 
     impl MockProvider {
         fn new(version: &str) -> Self {
+            Self::with_normalize(version, true)
+        }
+
+        fn with_normalize(version: &str, normalize: bool) -> Self {
+            let mut info = mock_info(version);
+            info.normalize = normalize;
             Self {
-                info: mock_info(version),
+                info,
                 fail_texts: Mutex::new(Default::default()),
                 wrong_dims_texts: Mutex::new(Default::default()),
                 nan_texts: Mutex::new(Default::default()),
+                scale_texts: Mutex::new(Default::default()),
+                top_error: Mutex::new(false),
+                count_mismatch: Mutex::new(false),
                 calls: Mutex::new(0),
                 call_sizes: Mutex::new(Vec::new()),
             }
@@ -376,6 +402,12 @@ mod tests {
         ) -> EmbeddingBatchResult {
             *self.calls.lock() += 1;
             self.call_sizes.lock().push(texts.len());
+            if *self.top_error.lock() {
+                return Err(EmbeddingError::Provider("mock top-level failure".into()));
+            }
+            if *self.count_mismatch.lock() && !texts.is_empty() {
+                return Ok(Vec::new());
+            }
             let mut out = Vec::new();
             for text in texts {
                 if cancel.is_cancelled() {
@@ -387,6 +419,10 @@ mod tests {
                 } else if self.nan_texts.lock().contains(*text) {
                     let mut v = self.vector_for(text);
                     v[0] = f32::NAN;
+                    out.push(Ok(v));
+                } else if self.scale_texts.lock().contains(*text) {
+                    let mut v = self.vector_for(text);
+                    v.iter_mut().for_each(|x| *x *= 2.0);
                     out.push(Ok(v));
                 } else {
                     out.push(Ok(self.vector_for(text)));
@@ -523,6 +559,122 @@ mod tests {
             .embed(&["x"], EmbeddingInputKind::Document, &cancel)
             .unwrap();
         assert_eq!(*e2.provider.calls.lock(), 1, "v2 must miss v1 entries");
+    }
+
+    #[test]
+    fn top_level_error_and_count_mismatch_fail_chunk_only() {
+        let mut provider = MockProvider::new("v1");
+        *provider.top_error.lock() = true;
+        let engine = EmbeddingEngine::new(
+            provider,
+            EmbeddingLimits::default(),
+            Arc::new(EmbeddingCache::new(1024, 1_000_000)),
+        );
+        let cancel = EmbeddingCancelToken::new();
+        let results = engine
+            .embed(&["a", "b"], EmbeddingInputKind::Document, &cancel)
+            .unwrap();
+        assert!(results
+            .iter()
+            .all(|r| matches!(r, Err(EmbeddingError::Provider(_)))));
+        assert_eq!(engine.cache.len(), 0);
+        *engine.provider.top_error.lock() = false;
+        let retry = engine
+            .embed(&["a"], EmbeddingInputKind::Document, &cancel)
+            .unwrap();
+        assert!(retry[0].is_ok(), "top-level failures are not cached");
+
+        let mut provider = MockProvider::new("v1");
+        *provider.count_mismatch.lock() = true;
+        let engine = EmbeddingEngine::new(
+            provider,
+            EmbeddingLimits::default(),
+            Arc::new(EmbeddingCache::new(1024, 1_000_000)),
+        );
+        let results = engine
+            .embed(&["a", "b"], EmbeddingInputKind::Document, &cancel)
+            .unwrap();
+        assert!(results
+            .iter()
+            .all(|r| matches!(r, Err(EmbeddingError::CountMismatch { .. }))));
+        assert_eq!(engine.cache.len(), 0);
+    }
+
+    #[test]
+    fn byte_chunking_empty_input_and_oversized_text() {
+        let engine = EmbeddingEngine::new(
+            MockProvider::new("v1"),
+            EmbeddingLimits {
+                max_batch_bytes: 10,
+                ..Default::default()
+            },
+            Arc::new(EmbeddingCache::new(1024, 1_000_000)),
+        );
+        let cancel = EmbeddingCancelToken::new();
+        let results = engine
+            .embed(
+                &["aaaa", "bbbb", "cccc"],
+                EmbeddingInputKind::Document,
+                &cancel,
+            )
+            .unwrap();
+        assert!(results.iter().all(|r| r.is_ok()));
+        assert_eq!(*engine.provider.call_sizes.lock(), vec![2, 1]);
+        let empty = engine
+            .embed(&[], EmbeddingInputKind::Document, &cancel)
+            .unwrap();
+        assert!(empty.is_empty());
+        let big = "x".repeat(50);
+        let results = engine
+            .embed(&[&big], EmbeddingInputKind::Document, &cancel)
+            .unwrap();
+        assert!(results[0].is_ok(), "oversized singleton still processed");
+    }
+
+    #[test]
+    fn norm_validation_and_unnormalized_provider() {
+        let mut provider = MockProvider::new("v1");
+        provider.scale_texts.lock().insert("loud".into());
+        let engine = EmbeddingEngine::new(
+            provider,
+            EmbeddingLimits::default(),
+            Arc::new(EmbeddingCache::new(1024, 1_000_000)),
+        );
+        let cancel = EmbeddingCancelToken::new();
+        let results = engine
+            .embed(&["loud"], EmbeddingInputKind::Document, &cancel)
+            .unwrap();
+        assert!(matches!(
+            results[0],
+            Err(EmbeddingError::NormMismatch { .. })
+        ));
+        // Tolerance band: |norm-1| <= 1e-3 passes, beyond fails.
+        let info = mock_info("v1");
+        let near = {
+            let mut v = vec![0.0f32; 8];
+            v[0] = 0.9995;
+            v
+        };
+        assert!(validate_item(&info, Ok(near)).is_ok());
+        let far = {
+            let mut v = vec![0.0f32; 8];
+            v[0] = 0.998;
+            v
+        };
+        assert!(matches!(
+            validate_item(&info, Ok(far)),
+            Err(EmbeddingError::NormMismatch { .. })
+        ));
+        // Unnormalized providers skip the norm check entirely.
+        let engine = EmbeddingEngine::new(
+            MockProvider::with_normalize("v1", false),
+            EmbeddingLimits::default(),
+            Arc::new(EmbeddingCache::new(1024, 1_000_000)),
+        );
+        let results = engine
+            .embed(&["anything"], EmbeddingInputKind::Document, &cancel)
+            .unwrap();
+        assert!(results[0].is_ok());
     }
 
     #[test]

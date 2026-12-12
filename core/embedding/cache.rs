@@ -10,6 +10,10 @@ use std::collections::{HashMap, VecDeque};
 
 use super::{EmbeddingInputKind, EmbeddingModelInfo};
 
+/// Exact cache key. Assumption: (model_id, model_version) pin the whole
+/// [EmbeddingModelInfo] (dims is also keyed; vector_type/normalize are
+/// not, since VectorType is not Eq/Hash — a provider that changes them
+/// must bump model_version).
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub(crate) struct ContentKey {
     model_id: String,
