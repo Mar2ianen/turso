@@ -680,6 +680,11 @@ struct PartitionBuffer {
     entries: Vec<HashEntry>,
     /// Total memory used by entries in this partition
     mem_used: usize,
+    /// hash -> number of buffered entries with that hash. Used by the
+    /// DISTINCT insert path to skip the linear duplicate scan when the
+    /// hash is absent from the buffer (the common case at scale);
+    /// maintained incrementally on every insert/clear.
+    hash_counts: HashMap<u64, usize>,
 }
 
 impl PartitionBuffer {
@@ -687,13 +692,20 @@ impl PartitionBuffer {
         Self {
             entries: vec![],
             mem_used: 0,
+            hash_counts: HashMap::default(),
         }
     }
 
     fn insert(&mut self, entry: HashEntry) -> Result<()> {
         self.mem_used += entry.size_bytes();
+        *self.hash_counts.entry(entry.hash).or_default() += 1;
         self.entries.try_push(entry)?;
         Ok(())
+    }
+
+    /// Number of buffered entries with `hash` (0 if none).
+    fn count_hash(&self, hash: u64) -> usize {
+        self.hash_counts.get(&hash).copied().unwrap_or(0)
     }
 
     fn clear(&mut self) {
@@ -703,6 +715,7 @@ impl PartitionBuffer {
         // (measured in the T17 spill attribution).
         self.entries = Vec::new();
         self.mem_used = 0;
+        self.hash_counts.clear();
     }
 
     const fn is_empty(&self) -> bool {
@@ -1382,6 +1395,23 @@ impl HashTable {
 
         if self.spill_state.is_some() {
             let partition_idx = self.partition_index(hash);
+            // Check partition buffer for duplicates. Fast path: if no
+            // buffered entry carries this hash, no duplicate can exist
+            // in the buffer (count maintained incrementally) — this
+            // avoids an O(buffer) scan per insert at scale.
+            let has_buffer_dup = {
+                let spill_state = self.spill_state.as_ref().expect("spill state exists");
+                let buffer = &spill_state.partition_buffers[partition_idx];
+                buffer.count_hash(hash) > 0
+                    && buffer.entries.iter().any(|entry| {
+                        entry.hash == hash
+                            && keys_equal_distinct(&entry.key_values, key_refs, &self.collations)
+                    })
+            };
+            if has_buffer_dup {
+                return Ok(IOResult::Done(false));
+            }
+
             let place = self
                 .spill_state
                 .as_ref()
