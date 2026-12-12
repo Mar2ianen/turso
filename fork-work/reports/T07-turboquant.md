@@ -79,3 +79,5 @@ Checked against Zandieh et al., "TurboQuant: Online Vector Quantization with Nea
 - **Not implemented** (documented deviations): entropy coding / codebook pointers (we use fixed-rate packed bits), Haar-exact rotations, KV-cache-specific tuning (3.5-bit neutrality claims are for KV cache, not vector search).
 
 Verdict: algorithm structure and load-bearing constants match the paper; remaining paper items are the entropy-coding layer and distortion-bound constants (our measured recall@10 ip2 0.527 / ip3 0.700 / ip4 0.807 on RuBQ e5 is the empirical counterpart).
+
+Float8 rerank measurement: ip3@100 candidates re-scored from a min/max Float8 side representation (392 B/doc vs 1536 B fp32 at 384 dims) via the existing f8 dot kernel yield recall@10 **0.9767** — near the exact-rerank ceiling (0.9967) at a quarter of the storage. Combined layout (ip3 codes ~144 B + f8 side 392 B ≈ 536 B/doc) vs fp32 1536 B/doc. This is the viable persistent two-stage shape; storage wiring (Float8 blob column + TQ sidecar or packed blob) is the next slice.
