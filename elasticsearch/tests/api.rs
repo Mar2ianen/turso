@@ -202,3 +202,183 @@ fn socket_smoke_real_http() {
     let _ = child.kill();
     let _ = child.wait();
 }
+
+#[test]
+fn match_plus_term_residual_and_score_sort() {
+    let dir = tempfile::tempdir().unwrap();
+    let conn = test_conn(dir.path().join("t.db").to_str().unwrap());
+    setup(&conn);
+    // match + term residual: docs 1,2 match "turso"; tag=b keeps only 2.
+    let (s, r) = search(
+        &conn,
+        br#"{"query":{"bool":{"must":[{"match":{"title":"turso"}},{"term":{"tag":"b"}}]}}}"#,
+    );
+    assert_eq!(s, 200, "{r}");
+    // Docs 2 and 4 both match "turso" and carry tag=b; doc 2 ranks first.
+    assert_eq!(ids(&r), vec!["2", "4"]);
+    // _score sort with match is accepted (asc reverses BM25 order).
+    let (s, r) = search(
+        &conn,
+        br#"{"query":{"match":{"title":"turso"}},"sort":[{"_score":{"order":"asc"}}]}"#,
+    );
+    assert_eq!(s, 200, "{r}");
+    assert_eq!(r["hits"]["total"]["value"], 3);
+    // _score sort without a match query is an explicit 400.
+    let (s, r) = search(
+        &conn,
+        br#"{"query":{"match_all":{}},"sort":[{"_score":{"order":"desc"}}]}"#,
+    );
+    assert_eq!(s, 400, "{r}");
+    // highlight is rejected, not ignored.
+    let (s, r) = search(
+        &conn,
+        br#"{"query":{"match_all":{}},"highlight":{"fields":{"title":{}}}}"#,
+    );
+    assert_eq!(s, 400, "{r}");
+    assert!(r["error"]["reason"].as_str().unwrap().contains("highlight"));
+    // from overflow must be a clean 400, not a panic/wrap.
+    let (s, _) = search(
+        &conn,
+        br#"{"query":{"match_all":{}},"from":9223372036854775807,"size":10}"#,
+    );
+    assert_eq!(s, 400);
+}
+
+#[test]
+fn knn_pagination_and_field_validation() {
+    let dir = tempfile::tempdir().unwrap();
+    let conn = test_conn(dir.path().join("t.db").to_str().unwrap());
+    let mapping =
+        br#"{"mappings":{"properties":{"title":{"type":"text"},"emb":{"type":"dense_vector"}}}}"#;
+    assert_eq!(handle(&conn, "PUT", "/docs", mapping, true).0, 200);
+    let bulk = b"{\"index\":{\"_id\":\"1\"}}\n{\"title\":\"a\",\"emb\":[1,0,0,0]}\n{\"index\":{\"_id\":\"2\"}}\n{\"title\":\"b\",\"emb\":[0,1,0,0]}\n{\"index\":{\"_id\":\"3\"}}\n{\"title\":\"c\",\"emb\":[0,0,1,0]}\n";
+    assert_eq!(handle(&conn, "POST", "/docs/_bulk", bulk, true).0, 200);
+    // wrong field name -> 400
+    let (s, _) = search(
+        &conn,
+        br#"{"knn":{"field":"nope","query_vector":[1,0,0,0],"k":2}}"#,
+    );
+    assert_eq!(s, 400);
+    // combined query+knn -> 400
+    let (s, _) = search(
+        &conn,
+        br#"{"query":{"match":{"title":"a"}},"knn":{"field":"emb","query_vector":[1,0,0,0],"k":2}}"#,
+    );
+    assert_eq!(s, 400);
+    // page beyond candidates: empty hits but total = min(k, N) = 2
+    let (s, r) = search(
+        &conn,
+        br#"{"knn":{"field":"emb","query_vector":[1,0,0,0],"k":2},"from":10,"size":2}"#,
+    );
+    assert_eq!(s, 200, "{r}");
+    assert_eq!(r["hits"]["total"]["value"], 2);
+    assert_eq!(r["hits"]["hits"].as_array().unwrap().len(), 0);
+}
+
+#[test]
+fn token_env_missing_fails_startup() {
+    let bin = env!("CARGO_BIN_EXE_tursodb-search-http");
+    let mut cmd = std::process::Command::new(bin);
+    cmd.args(["--token-env", "TURSODB_ES_TEST_TOKEN_DEFINITELY_UNSET"])
+        .env_remove("TURSODB_ES_TEST_TOKEN_DEFINITELY_UNSET")
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::piped());
+    let mut child = cmd.spawn().expect("spawn");
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    loop {
+        if let Some(status) = child.try_wait().unwrap() {
+            assert!(!status.success(), "missing token env must fail startup");
+            break;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "server should have exited on missing token env"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+}
+
+#[test]
+fn concurrent_socket_requests_are_serialized() {
+    let dir = tempfile::tempdir().unwrap();
+    let db_path = dir.path().join("conc.db");
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    drop(listener);
+    let bin = env!("CARGO_BIN_EXE_tursodb-search-http");
+    let mut child = std::process::Command::new(bin)
+        .args([
+            "--bind",
+            &format!("127.0.0.1:{port}"),
+            "--db",
+            db_path.to_str().unwrap(),
+        ])
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .expect("spawn server");
+    let req = move |method: &str, path: &str, body: &str| -> (u16, String) {
+        for _ in 0..50 {
+            match TcpStream::connect(format!("127.0.0.1:{port}")) {
+                Ok(mut stream) => {
+                    let request = format!(
+                        "{method} {path} HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
+                        body.len()
+                    );
+                    stream.write_all(request.as_bytes()).unwrap();
+                    let mut resp = String::new();
+                    stream.read_to_string(&mut resp).unwrap();
+                    let status: u16 = resp
+                        .split_whitespace()
+                        .nth(1)
+                        .and_then(|s| s.parse().ok())
+                        .unwrap_or(0);
+                    return (status, resp);
+                }
+                Err(_) => std::thread::sleep(std::time::Duration::from_millis(100)),
+            }
+        }
+        panic!("server never accepted");
+    };
+    assert_eq!(
+        req(
+            "PUT",
+            "/docs",
+            r#"{"mappings":{"properties":{"title":{"type":"text"}}}}"#
+        )
+        .0,
+        200
+    );
+    // Writer thread: one atomic bulk of 50 docs. Reader thread: repeated
+    // searches must all succeed (200) and only ever observe 0 or 50 docs
+    // (never a partial bulk, never a transaction-state error).
+    let writer = std::thread::spawn(move || {
+        let mut lines = String::new();
+        for i in 0..50 {
+            lines.push_str(&format!(
+                "{{\"index\":{{\"_id\":\"{i}\"}}}}\n{{\"title\":\"doc {i} turso\"}}\n"
+            ));
+        }
+        req("POST", "/docs/_bulk", &lines)
+    });
+    let mut totals = Vec::new();
+    for _ in 0..30 {
+        let (s, resp) = req(
+            "POST",
+            "/docs/_search",
+            r#"{"query":{"match_all":{}},"size":1}"#,
+        );
+        assert_eq!(s, 200, "{resp}");
+        let v: serde_json::Value =
+            serde_json::from_str(resp.split("\r\n\r\n").nth(1).unwrap_or("")).unwrap();
+        totals.push(v["hits"]["total"]["value"].as_i64().unwrap());
+    }
+    let (s, resp) = writer.join().unwrap();
+    assert_eq!(s, 200, "{resp}");
+    assert!(
+        totals.iter().all(|t| *t == 0 || *t == 50),
+        "reader must never observe a partial bulk: {totals:?}"
+    );
+    let _ = child.kill();
+    let _ = child.wait();
+}
