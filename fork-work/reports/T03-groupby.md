@@ -101,3 +101,14 @@ profile only; release numbers not measured.
   release-profile benchmark, skew/single-hot-partition behaviour,
   cancellation mid-step coverage.
 - DISTINCT aggregates on hash path (currently sorter fallback).
+
+## Release measurement (gate closure for the release-bench item)
+
+Release `tursodb`, 1M rows / 1000 groups, `GROUP BY grp ORDER BY sum(v) DESC`, 3 reps median (wait4 rusage):
+
+| Path | Wall | Peak RSS |
+|---|---|---|
+| Sorter (env off) | 0.249 s | 92–98 MiB |
+| Hash agg (`TURSO_HASH_AGG=1`) | 0.139 s | 44 MiB |
+
+Hash aggregation is 1.8× faster and ~2.1× lower peak RSS in release (debug numbers in the original report pointed the same way). Raw: `reports/raw/T03/gates-t02-t03.json`. Tie-order deviation and fuzz gates remain open as recorded.
