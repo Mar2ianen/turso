@@ -1325,6 +1325,50 @@ never persisted.
 
 For more details, see [`toy_vector_dense`](../core/index_method/toy_vector_dense.rs) implementation.
 
+#### Hybrid search (BM25 + dense with reciprocal rank fusion)
+
+Full-text (BM25) and dense vector search can be combined in plain SQL
+with reciprocal rank fusion (RRF). Keep each inner branch in the exact
+shape its index method pattern requires — the planner falls back to
+scan+sort or errors if the shape changes:
+
+```sql
+CREATE INDEX docs_fts ON docs USING fts(body);
+CREATE INDEX docs_dense ON docs USING toy_vector_dense (emb);
+
+WITH fused AS (
+  SELECT id, SUM(1.0/(60+rank)) AS rrf FROM (
+    SELECT id, ROW_NUMBER() OVER (ORDER BY score DESC, id ASC) AS rank FROM (
+      SELECT id, fts_score(body, ?) AS score FROM docs
+      WHERE fts_match(body, ?) ORDER BY score DESC, id ASC LIMIT 100)
+    UNION ALL
+    SELECT id, ROW_NUMBER() OVER (ORDER BY d ASC, id ASC) AS rank FROM (
+      SELECT id, vector_distance_cos(emb, ?) AS d FROM docs
+      ORDER BY d ASC LIMIT 100)
+  ) GROUP BY id)
+SELECT d.*, f.rrf FROM fused f JOIN docs d ON d.id = f.id
+ORDER BY f.rrf DESC, f.id ASC LIMIT 10;
+```
+
+Contract and limitations:
+
+- Both branches read under the same statement snapshot; updates and
+  deletes are reflected in both branches.
+- With exact indexes on both sides the fused result is exact RRF over
+  the two top-`K` rankings (`K` is the inner `LIMIT` you choose). A
+  dense index created `WITH (oversample = N, prefix = K)` makes the
+  dense branch approximate (disclosed in `EXPLAIN QUERY PLAN`).
+- Branch `LIMIT`s are load-bearing: pattern matching requires them,
+  and `OFFSET` on the dense branch silently falls back to
+  scan+sort (correct results, no index). Extra `WHERE` terms on the
+  dense branch likewise fall back; on the BM25 branch they act as a
+  residual filter.
+- Rows present in only one modality contribute only that rank. A
+  `NULL` embedding errors the dense branch (and thus the query); a
+  `NULL` body simply never matches BM25.
+- There is no predicate pushdown into either branch in this shape:
+  filter in the outer query or before fusion by narrowing `K`.
+
 ## Page Codecs (Experimental)
 
 Page codecs lets you transform complete SQLite page images between

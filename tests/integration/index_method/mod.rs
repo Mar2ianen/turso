@@ -8198,3 +8198,334 @@ fn test_vector_dense_eqp_all_metrics(tmp_db: TempDatabase) {
     );
     assert_that!(plan).has_step_containing("QUERY INDEX METHOD toy_vector_dense");
 }
+
+// ---- T12: hybrid BM25 + dense RRF (SQL recipe, no engine change) ----
+
+fn hybrid_setup(conn: &Arc<turso_core::Connection>) {
+    conn.execute("CREATE TABLE docs(id INTEGER PRIMARY KEY, body TEXT, emb)")
+        .unwrap();
+    conn.execute("CREATE INDEX docs_fts ON docs USING fts(body)")
+        .unwrap();
+    conn.execute("CREATE INDEX docs_dense ON docs USING toy_vector_dense (emb)")
+        .unwrap();
+    // Deterministic crafted corpus: term frequency cycles 0..=6 copies of
+    // "turso" plus filler; embeddings from an LCG in 8 dims.
+    let mut state = 999331u64;
+    let mut next = move || {
+        state ^= state << 13;
+        state ^= state >> 7;
+        state ^= state << 17;
+        ((state >> 40) as f64 / (1u64 << 23) as f64) - 1.0
+    };
+    for id in 1..=60i64 {
+        let reps = (id % 7) as usize;
+        let mut body = String::new();
+        for _ in 0..reps {
+            body.push_str("turso ");
+        }
+        body.push_str(&format!(
+            "database engine document number {id} alpha beta gamma"
+        ));
+        let vals: Vec<String> = (0..8).map(|_| format!("{:.6}", next())).collect();
+        conn.execute(format!(
+            "INSERT INTO docs VALUES ({id}, '{}', vector32('[{}]'))",
+            body.replace('\'', "''"),
+            vals.join(",")
+        ))
+        .unwrap();
+    }
+}
+
+fn hybrid_recipe(qvec: &str, term: &str, k_branch: usize, k_final: usize) -> String {
+    format!(
+        "WITH fused AS (\
+         SELECT id, SUM(1.0/(60+rank)) AS rrf FROM (\
+           SELECT id, ROW_NUMBER() OVER (ORDER BY score DESC, id ASC) AS rank FROM (\
+             SELECT id, fts_score(body, '{term}') AS score FROM docs \
+             WHERE fts_match(body, '{term}') ORDER BY score DESC, id ASC LIMIT {k_branch})\
+           UNION ALL \
+           SELECT id, ROW_NUMBER() OVER (ORDER BY d ASC, id ASC) AS rank FROM (\
+             SELECT id, vector_distance_cos(emb, {qvec}) AS d FROM docs \
+             ORDER BY d ASC LIMIT {k_branch})\
+         ) GROUP BY id)\
+         SELECT f.id, f.rrf FROM fused f JOIN docs d ON d.id = f.id \
+         ORDER BY f.rrf DESC, f.id ASC LIMIT {k_final}"
+    )
+}
+
+fn hybrid_oracle(
+    conn: &Arc<turso_core::Connection>,
+    qvec: &str,
+    term: &str,
+    k_branch: usize,
+    k_final: usize,
+) -> Vec<(i64, f64)> {
+    let bm25 = limbo_exec_rows(
+        conn,
+        &format!(
+            "SELECT id FROM docs WHERE fts_match(body, '{term}') \
+             ORDER BY fts_score(body, '{term}') DESC, id ASC LIMIT {k_branch}"
+        ),
+    );
+    let dense = limbo_exec_rows(
+        conn,
+        &format!(
+            "SELECT id FROM docs NOT INDEXED \
+             ORDER BY vector_distance_cos(emb, {qvec}) ASC LIMIT {k_branch}"
+        ),
+    );
+    let mut fused: HashMap<i64, f64> = HashMap::new();
+    for (rank, row) in bm25.iter().enumerate() {
+        let id = match row[0] {
+            rusqlite::types::Value::Integer(i) => i,
+            _ => unreachable!(),
+        };
+        *fused.entry(id).or_default() += 1.0 / (60.0 + (rank as f64 + 1.0));
+    }
+    for (rank, row) in dense.iter().enumerate() {
+        let id = match row[0] {
+            rusqlite::types::Value::Integer(i) => i,
+            _ => unreachable!(),
+        };
+        *fused.entry(id).or_default() += 1.0 / (60.0 + (rank as f64 + 1.0));
+    }
+    let mut out: Vec<(i64, f64)> = fused.into_iter().collect();
+    out.sort_by(|a, b| b.1.total_cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+    out.truncate(k_final);
+    out
+}
+
+fn hybrid_rows_to_pairs(rows: &[Vec<rusqlite::types::Value>]) -> Vec<(i64, f64)> {
+    rows.iter()
+        .map(|r| {
+            let id = match r[0] {
+                rusqlite::types::Value::Integer(i) => i,
+                _ => unreachable!(),
+            };
+            let score = match r[1] {
+                rusqlite::types::Value::Real(f) => f,
+                _ => unreachable!(),
+            };
+            (id, score)
+        })
+        .collect()
+}
+
+#[turso_macros::test]
+fn test_hybrid_rrf_matches_oracle(tmp_db: TempDatabase) {
+    let conn = tmp_db.connect_limbo();
+    hybrid_setup(&conn);
+    let q = dense_query_vector(8, 31337);
+    let recipe = hybrid_recipe(&q, "turso", 20, 10);
+    let got = hybrid_rows_to_pairs(&limbo_exec_rows(&conn, &recipe));
+    let want = hybrid_oracle(&conn, &q, "turso", 20, 10);
+    assert_eq!(got.len(), want.len());
+    for ((gid, gs), (wid, ws)) in got.iter().zip(want.iter()) {
+        assert_eq!(gid, wid, "fused id order must match oracle");
+        assert!(
+            (gs - ws).abs() <= 1e-12 * ws.abs().max(1.0),
+            "rrf score {gs} vs oracle {ws}"
+        );
+    }
+}
+
+#[turso_macros::test]
+fn test_hybrid_eqp_inner_steps(tmp_db: TempDatabase) {
+    let conn = tmp_db.connect_limbo();
+    hybrid_setup(&conn);
+    let q = dense_query_vector(8, 31337);
+    let recipe = hybrid_recipe(&q, "turso", 20, 10);
+    let plan = limbo_exec_rows(&conn, &format!("EXPLAIN QUERY PLAN {recipe}"));
+    assert_that!(plan.clone()).has_step_containing("QUERY INDEX METHOD fts");
+    assert_that!(plan).has_step_containing("QUERY INDEX METHOD toy_vector_dense");
+}
+
+#[turso_macros::test]
+fn test_hybrid_dense_offset_falls_back_but_correct(tmp_db: TempDatabase) {
+    let conn = tmp_db.connect_limbo();
+    hybrid_setup(&conn);
+    let q = dense_query_vector(8, 31337);
+    // Dense branch with OFFSET: pattern cannot match (documented
+    // limitation); the branch falls back to scan+sort and the fused
+    // result must still equal the oracle computed with the offset
+    // applied to the dense ranking.
+    let recipe = hybrid_recipe(&q, "turso", 20, 10).replace(
+        "ORDER BY d ASC LIMIT 20",
+        "ORDER BY d ASC LIMIT 20 OFFSET 5",
+    );
+    let plan = limbo_exec_rows(&conn, &format!("EXPLAIN QUERY PLAN {recipe}"));
+    assert_that!(plan).has_no_step_containing("toy_vector_dense");
+    let got = hybrid_rows_to_pairs(&limbo_exec_rows(&conn, &recipe));
+    // Oracle with dense top-20-after-offset-5:
+    let bm25 = limbo_exec_rows(
+        &conn,
+        "SELECT id FROM docs WHERE fts_match(body, 'turso') \
+         ORDER BY fts_score(body, 'turso') DESC, id ASC LIMIT 20",
+    );
+    let dense = limbo_exec_rows(
+        &conn,
+        &format!(
+            "SELECT id FROM docs NOT INDEXED \
+             ORDER BY vector_distance_cos(emb, {q}) ASC LIMIT 20 OFFSET 5"
+        ),
+    );
+    let mut fused: HashMap<i64, f64> = HashMap::new();
+    for (rank, row) in bm25.iter().enumerate() {
+        let id = match row[0] {
+            rusqlite::types::Value::Integer(i) => i,
+            _ => unreachable!(),
+        };
+        *fused.entry(id).or_default() += 1.0 / (60.0 + (rank as f64 + 1.0));
+    }
+    for (rank, row) in dense.iter().enumerate() {
+        let id = match row[0] {
+            rusqlite::types::Value::Integer(i) => i,
+            _ => unreachable!(),
+        };
+        *fused.entry(id).or_default() += 1.0 / (60.0 + (rank as f64 + 1.0));
+    }
+    let mut want: Vec<(i64, f64)> = fused.into_iter().collect();
+    want.sort_by(|a, b| b.1.total_cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+    want.truncate(10);
+    assert_eq!(
+        got.iter().map(|(id, _)| *id).collect::<Vec<_>>(),
+        want.iter().map(|(id, _)| *id).collect::<Vec<_>>()
+    );
+}
+
+#[turso_macros::test]
+fn test_hybrid_sync_update_delete(tmp_db: TempDatabase) {
+    let conn = tmp_db.connect_limbo();
+    hybrid_setup(&conn);
+    let q = dense_query_vector(8, 31337);
+    let recipe = hybrid_recipe(&q, "turso", 20, 10);
+    let _before = limbo_exec_rows(&conn, &recipe);
+    // Rewrite row 1 into the closest vector + strongest term frequency,
+    // delete row 2 entirely; fused output must reflect both.
+    conn.execute(format!(
+        "UPDATE docs SET body = 'turso turso turso turso turso turso turso', emb = {q} WHERE id = 1"
+    ))
+    .unwrap();
+    conn.execute("DELETE FROM docs WHERE id = 2").unwrap();
+    let got = hybrid_rows_to_pairs(&limbo_exec_rows(&conn, &recipe));
+    let want = hybrid_oracle(&conn, &q, "turso", 20, 10);
+    assert_eq!(got[0].0, 1, "updated row 1 must rank first after sync");
+    assert!(
+        !got.iter().any(|(id, _)| *id == 2),
+        "deleted row must be absent from both branches"
+    );
+    assert_eq!(got, want);
+}
+
+#[turso_macros::test]
+fn test_hybrid_null_parity(tmp_db: TempDatabase) {
+    let conn = tmp_db.connect_limbo();
+    hybrid_setup(&conn);
+    let q = dense_query_vector(8, 31337);
+    // NULL body: absent from BM25 branch, still reachable via dense.
+    conn.execute(format!("INSERT INTO docs VALUES (61, NULL, {q})"))
+        .unwrap();
+    let recipe = hybrid_recipe(&q, "turso", 20, 10);
+    let got = hybrid_rows_to_pairs(&limbo_exec_rows(&conn, &recipe));
+    let want = hybrid_oracle(&conn, &q, "turso", 20, 10);
+    assert_eq!(got, want);
+    // Row 61 (NULL body) is reachable via the dense branch only: dense
+    // rank 1 (exact embedding match) contributes 1/(60+1) even with no
+    // BM25 contribution. The fused winner may still be a two-branch row.
+    let row61 = got
+        .iter()
+        .find(|(id, _)| *id == 61)
+        .expect("row 61 via dense");
+    assert!(
+        (row61.1 - 1.0 / 61.0).abs() < 1e-15,
+        "row 61 rrf {} must be dense-only 1/61",
+        row61.1
+    );
+
+    // NULL embedding: dense branch errors (scalar parity), whole query errors.
+    conn.execute("INSERT INTO docs VALUES (62, 'turso turso', NULL)")
+        .unwrap();
+    let err = limbo_exec_rows_fallible(&tmp_db, &conn, &recipe);
+    assert!(err.is_err(), "NULL embedding must error the dense branch");
+    conn.execute("DELETE FROM docs WHERE id = 62").unwrap();
+    assert!(limbo_exec_rows_fallible(&tmp_db, &conn, &recipe).is_ok());
+}
+
+#[turso_macros::test(mvcc)]
+fn test_hybrid_mvcc_snapshot_stable(tmp_db: TempDatabase) {
+    let conn1 = tmp_db.connect_limbo();
+    let conn2 = tmp_db.connect_limbo();
+    hybrid_setup(&conn1);
+    let q = dense_query_vector(8, 31337);
+    let recipe = hybrid_recipe(&q, "turso", 20, 10);
+    conn1.execute("BEGIN").unwrap();
+    let before = limbo_exec_rows(&conn1, &recipe);
+    // Concurrent writer commit touching both modalities.
+    conn2
+        .execute(format!(
+            "UPDATE docs SET body = 'turso turso turso turso turso turso turso', emb = {q} WHERE id = 3"
+        ))
+        .unwrap();
+    let during = limbo_exec_rows(&conn1, &recipe);
+    assert_eq!(
+        before, during,
+        "reader snapshot must be stable across writer commit"
+    );
+    conn1.execute("ROLLBACK").unwrap();
+    let after = limbo_exec_rows(&conn1, &recipe);
+    assert_ne!(
+        before, after,
+        "post-rollback read must see the writer commit"
+    );
+}
+
+#[turso_macros::test]
+fn test_hybrid_bm25_extra_where_behavior(tmp_db: TempDatabase) {
+    // Pinned actual behavior (verified by running): an extra WHERE
+    // term on the BM25 branch does NOT break the query. The FTS
+    // pattern still applies with the extra term as a residual filter,
+    // so the fused result equals the oracle computed from the
+    // filtered BM25 ranking. (Contrast with the dense branch, where
+    // extra WHERE terms kill pattern matching entirely and fall back
+    // to scan+sort with correct results.)
+    let conn = tmp_db.connect_limbo();
+    hybrid_setup(&conn);
+    let q = dense_query_vector(8, 31337);
+    let recipe = hybrid_recipe(&q, "turso", 20, 10).replace(
+        "WHERE fts_match(body, 'turso') ORDER BY",
+        "WHERE fts_match(body, 'turso') AND id > 5 ORDER BY",
+    );
+    let got = hybrid_rows_to_pairs(&limbo_exec_rows(&conn, &recipe));
+
+    let bm25 = limbo_exec_rows(
+        &conn,
+        "SELECT id FROM docs WHERE fts_match(body, 'turso') AND id > 5 \
+         ORDER BY fts_score(body, 'turso') DESC, id ASC LIMIT 20",
+    );
+    let dense = limbo_exec_rows(
+        &conn,
+        &format!(
+            "SELECT id FROM docs NOT INDEXED \
+             ORDER BY vector_distance_cos(emb, {q}) ASC LIMIT 20"
+        ),
+    );
+    let mut fused: HashMap<i64, f64> = HashMap::new();
+    for (rank, row) in bm25.iter().enumerate() {
+        let id = match row[0] {
+            rusqlite::types::Value::Integer(i) => i,
+            _ => unreachable!(),
+        };
+        *fused.entry(id).or_default() += 1.0 / (60.0 + (rank as f64 + 1.0));
+    }
+    for (rank, row) in dense.iter().enumerate() {
+        let id = match row[0] {
+            rusqlite::types::Value::Integer(i) => i,
+            _ => unreachable!(),
+        };
+        *fused.entry(id).or_default() += 1.0 / (60.0 + (rank as f64 + 1.0));
+    }
+    let mut want: Vec<(i64, f64)> = fused.into_iter().collect();
+    want.sort_by(|a, b| b.1.total_cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+    want.truncate(10);
+    assert_eq!(got, want);
+}
