@@ -1,0 +1,52 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.46s
+     Running integration/mod.rs (/home/arch/turso-work/.shared-target/debug/deps/integration_tests-d94f2da2e2f9beca)
+
+running 6 tests
+test index_method::test_vector_sparse_ivf_update ... FAILED
+test index_method::test_vector_sparse_ivf_mvcc_sql ... FAILED
+test index_method::test_vector_sparse_ivf_insert_query ... ok
+test index_method::test_vector_sparse_ivf_create_destroy ... ok
+test index_method::test_vector_sparse_ivf_mvcc_sql_mvcc ... FAILED
+test index_method::test_vector_sparse_ivf_fuzz ... FAILED
+
+failures:
+
+---- index_method::test_vector_sparse_ivf_update stdout ----
+
+thread 'index_method::test_vector_sparse_ivf_update' panicked at core/vector/vector_types.rs:496:9:
+assertion `left == right` failed: data pointer must be aligned to 4 bytes for f32 access
+  left: 1
+ right: 0
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- index_method::test_vector_sparse_ivf_mvcc_sql stdout ----
+
+thread 'index_method::test_vector_sparse_ivf_mvcc_sql' panicked at core/vector/vector_types.rs:496:9:
+assertion `left == right` failed: data pointer must be aligned to 4 bytes for f32 access
+  left: 1
+ right: 0
+
+---- index_method::test_vector_sparse_ivf_mvcc_sql_mvcc stdout ----
+
+thread 'index_method::test_vector_sparse_ivf_mvcc_sql_mvcc' panicked at core/vector/vector_types.rs:496:9:
+assertion `left == right` failed: data pointer must be aligned to 4 bytes for f32 access
+  left: 1
+ right: 0
+
+---- index_method::test_vector_sparse_ivf_fuzz stdout ----
+
+thread 'index_method::test_vector_sparse_ivf_fuzz' panicked at core/vector/vector_types.rs:496:9:
+assertion `left == right` failed: data pointer must be aligned to 4 bytes for f32 access
+  left: 1
+ right: 0
+
+
+failures:
+    index_method::test_vector_sparse_ivf_fuzz
+    index_method::test_vector_sparse_ivf_mvcc_sql
+    index_method::test_vector_sparse_ivf_mvcc_sql_mvcc
+    index_method::test_vector_sparse_ivf_update
+
+test result: FAILED. 2 passed; 4 failed; 0 ignored; 0 measured; 2539 filtered out; finished in 0.01s
+
+error: test failed, to rerun pass `-p core_tester --test integration_tests`

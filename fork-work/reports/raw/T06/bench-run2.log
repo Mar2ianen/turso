@@ -1,0 +1,8 @@
+error: unexpected argument '--quick' found
+
+  tip: a similar argument exists: '--quiet'
+  tip: to pass '--quick' as a value, use '-- --quick'
+
+Usage: cargo bench --package [<SPEC>] --bench [<NAME>] --locked --quiet <BENCHNAME> [-- [ARGS]...]
+
+For more information, try '--help'.

@@ -1,0 +1,48 @@
+     Locking 15 packages to latest compatible versions
+   Compiling zmij v1.0.23
+   Compiling serde_core v1.0.228
+   Compiling hashbrown v0.17.2
+   Compiling serde_json v1.0.154
+   Compiling equivalent v1.0.3
+   Compiling memchr v2.8.4
+   Compiling foldhash v0.2.0
+   Compiling indexmap v2.14.2
+   Compiling itoa v1.0.19
+   Compiling jsonb-layout-probes v0.1.0 (/home/arch/turso-work/wt/t04-jsonb/research/indexed-jsonb/prototype/T20.1-followup)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 2.07s
+     Running unittests src/lib.rs (/home/arch/turso-work/.shared-target/debug/deps/jsonb_layout_probes-966c1674a292b4e7)
+
+running 24 tests
+test compact::tests::compact_object_uses_one_offset_per_pair ... ok
+test compact::tests::missing_key_and_wrong_path_kind_are_none ... ok
+test compact::tests::nested_borrowed_lookup_preserves_number_text_and_borrows_strings ... ok
+test relative::tests::compact_object_uses_one_offset_per_pair ... ok
+test relative::tests::arbitrary_precision_numbers_keep_their_decimal_text ... ok
+test compact::tests::validation_rejects_bad_offsets_duplicate_keys_trailing_bytes_and_bad_numbers ... ok
+test relative::tests::missing_key_and_wrong_path_kind_are_none ... ok
+test relative::tests::nested_borrowed_lookup_preserves_number_text_and_borrows_strings ... ok
+test relative::tests::relative_offset_cannot_escape_its_container ... ok
+test relative::tests::offsets_and_lengths_use_utf8_bytes_and_container_origin ... ok
+test relative::tests::relative_offsets_allow_nested_subtree_relocation ... ok
+test relative::tests::validation_rejects_bad_offsets_duplicate_keys_trailing_bytes_and_bad_numbers ... ok
+test tests::deterministic_and_root_lookup_all_layouts ... ok
+test tests::hash_miss_and_side_index_repeat ... ok
+test tests::malformed_hash_directory_sizes_are_rejected_before_probe ... ok
+test tests::malformed_sorted_offset_is_rejected ... ok
+test tests::malformed_sqlite_directory_input_is_rejected ... ok
+test tests::sqlite_scalar_tag_collision_does_not_enter_native_object_index ... ok
+test tests::sqlite_side_index_preserves_first_duplicate_member ... ok
+test tests::sqlite_side_index_uses_sqlite_jsonb_bytes_for_fixture ... ok
+test tests::numeric_roundtrip_matches_serde_for_supported_value_domain ... ok
+test tests::mutated_encoded_inputs_do_not_panic_during_path_lookup ... ok
+test tests::generated_nested_lookup_matrix_matches_serde_for_all_layouts ... ok
+test tests::deterministic_generated_documents_match_serde_leaf_paths ... ok
+
+test result: ok. 24 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+   Doc-tests jsonb_layout_probes
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+

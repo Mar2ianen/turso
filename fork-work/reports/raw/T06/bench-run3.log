@@ -1,0 +1,29 @@
+    Finished `bench` profile [optimized + debuginfo] target(s) in 0.21s
+     Running vector_benchmark.rs (/home/arch/turso-work/.shared-target/release/deps/vector_benchmark-8f3c4235ba463578)
+Gnuplot not found, using plotters backend
+Benchmarking vector_distance/f8_cos/8
+Benchmarking vector_distance/f8_cos/8: Analyzing
+vector_distance/f8_cos/8
+                        time:   [27.245 ns 27.415 ns 27.457 ns]
+                        thrpt:  [291.36 Melem/s 291.81 Melem/s 293.64 Melem/s]
+Benchmarking vector_distance/f8_cos/32
+Benchmarking vector_distance/f8_cos/32: Analyzing
+vector_distance/f8_cos/32
+                        time:   [28.453 ns 28.480 ns 28.590 ns]
+                        thrpt:  [1.1193 Gelem/s 1.1236 Gelem/s 1.1247 Gelem/s]
+Benchmarking vector_distance/f8_cos/384
+Benchmarking vector_distance/f8_cos/384: Analyzing
+vector_distance/f8_cos/384
+                        time:   [84.217 ns 84.243 ns 84.250 ns]
+                        thrpt:  [4.5579 Gelem/s 4.5582 Gelem/s 4.5597 Gelem/s]
+Benchmarking vector_distance/f8_cos/512
+Benchmarking vector_distance/f8_cos/512: Analyzing
+vector_distance/f8_cos/512
+                        time:   [103.44 ns 103.44 ns 103.45 ns]
+                        thrpt:  [4.9491 Gelem/s 4.9496 Gelem/s 4.9498 Gelem/s]
+Benchmarking vector_distance/f8_cos/1536
+Benchmarking vector_distance/f8_cos/1536: Analyzing
+vector_distance/f8_cos/1536
+                        time:   [255.98 ns 256.01 ns 256.02 ns]
+                        thrpt:  [5.9995 Gelem/s 5.9997 Gelem/s 6.0004 Gelem/s]
+

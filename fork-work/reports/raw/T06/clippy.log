@@ -1,0 +1,5 @@
+   Compiling turso_macros v0.9.0-pre.8 (/home/arch/turso-work/wt/t06-vector/macros)
+   Compiling turso_ext v0.9.0-pre.8 (/home/arch/turso-work/wt/t06-vector/extensions/core)
+   Compiling turso_core v0.9.0-pre.8 (/home/arch/turso-work/wt/t06-vector/core)
+    Checking turso_ast v0.9.0-pre.8 (/home/arch/turso-work/wt/t06-vector/ast)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 32.01s
