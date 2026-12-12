@@ -222,17 +222,35 @@ fn fusion_boundary_ivm_reflects_commit_not_rollback() {
     conn.execute("BEGIN").unwrap();
     conn.execute("INSERT INTO base VALUES (1, 1000)").unwrap();
     conn.execute("ROLLBACK").unwrap();
-    let rows = view(&conn);
-    assert!(
-        rows.iter().any(|r| format!("{r:?}").contains("30")),
-        "rolled-back write must not leak into the materialized view: {rows:?}"
+    assert_eq!(
+        view(&conn),
+        vec![
+            vec![
+                rusqlite::types::Value::Integer(1),
+                rusqlite::types::Value::Integer(30)
+            ],
+            vec![
+                rusqlite::types::Value::Integer(2),
+                rusqlite::types::Value::Integer(5)
+            ],
+        ],
+        "rolled-back write must not leak into the materialized view"
     );
 
     conn.execute("INSERT INTO base VALUES (1, 1000)").unwrap();
-    let rows = view(&conn);
-    assert!(
-        rows.iter().any(|r| format!("{r:?}").contains("1030")),
-        "committed write must reach the materialized view: {rows:?}"
+    assert_eq!(
+        view(&conn),
+        vec![
+            vec![
+                rusqlite::types::Value::Integer(1),
+                rusqlite::types::Value::Integer(1030)
+            ],
+            vec![
+                rusqlite::types::Value::Integer(2),
+                rusqlite::types::Value::Integer(5)
+            ],
+        ],
+        "committed write must reach the materialized view"
     );
 }
 
@@ -283,4 +301,32 @@ fn linter_is_advice_only_no_execution_effect() {
     assert_eq!(conn.plan_cache_stats().entries, stats_before.entries);
     let after = run_collect(&conn, "SELECT count(*) FROM events");
     assert_eq!(before, after);
+}
+
+#[test]
+fn linter_repeated_scan_render_and_multi_statement_tail() {
+    use turso_core::workload_linter::render_advice;
+    let report = lint_workload(
+        &SqliteDialect,
+        &[
+            "SELECT * FROM events WHERE ts > 10",
+            "SELECT * FROM events WHERE service = 'svc'",
+            "SELECT date('now') FROM events",
+            "SELECT * FROM events; SELECT * FROM events",
+        ],
+    );
+    assert_eq!(report.findings.len(), 1, "{report:?}");
+    assert_eq!(
+        report.findings[0].kind,
+        WorkloadFindingKind::RepeatedScanCandidate
+    );
+    assert_eq!(report.findings[0].statements, vec![0, 1]);
+    assert_eq!(report.skipped_volatile, vec![2]);
+    assert_eq!(
+        report.parse_errors,
+        vec![3],
+        "multi-statement tail must be reported"
+    );
+    let advice = render_advice(&report);
+    assert!(advice.contains("repeatedly scan"), "{advice}");
 }
