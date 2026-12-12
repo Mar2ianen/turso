@@ -513,6 +513,10 @@ pub struct HashAggNextData {
     pub key_dest_reg: usize,
     pub num_keys: usize,
     pub key_collations: Vec<CollationSeq>,
+    /// Per-key sort order (direction + nulls) matching the sorter
+    /// path's GROUP BY sorter keys, used to emit groups in the same
+    /// deterministic order the sorter path would (tie-break parity).
+    pub key_sort_orders: Vec<(SortOrder, Option<crate::ast::NullsOrder>)>,
     pub agg_dest_reg: usize,
     pub agg_payload_values_count: Vec<usize>,
     pub aggs: Vec<AggFunc>,

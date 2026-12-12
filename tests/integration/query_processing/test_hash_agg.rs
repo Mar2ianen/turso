@@ -19,6 +19,11 @@ impl HashAggEnvGuard {
         std::env::set_var("TURSO_HASH_AGG", "1");
         Self(previous)
     }
+    fn disable() -> Self {
+        let previous = std::env::var_os("TURSO_HASH_AGG");
+        std::env::remove_var("TURSO_HASH_AGG");
+        Self(previous)
+    }
 }
 
 impl Drop for HashAggEnvGuard {
@@ -186,4 +191,60 @@ fn test_hash_agg_spill() {
     let results: Vec<(i64,)> =
         conn.exec_rows("SELECT count(*) FROM (SELECT grp FROM spill_test GROUP BY grp)");
     assert_eq!(results[0].0, 500);
+}
+
+/// Tie-break parity: with `ORDER BY <agg>` the sorter path emits
+/// groups in GROUP BY sorter order (direction inherited from the
+/// ORDER BY per compute_group_by_sort_order), and the final sorter
+/// is stable. Hash emit must produce the identical order.
+#[test]
+fn test_hash_agg_tie_order_matches_sorter() {
+    let db = TempDatabase::new_empty();
+    let conn = db.connect_limbo();
+    conn.execute("CREATE TABLE ties(grp INT, v INT)").unwrap();
+    conn.execute(
+        "INSERT INTO ties VALUES (1,10),(2,10),(3,10),(4,10),(5,10),(6,10),(7,10),(8,10),(9,10),(10,10)",
+    )
+    .unwrap();
+
+    for (order, expected_first, expected_last) in [("DESC", 10i64, 1i64), ("ASC", 1, 10)] {
+        let sql = format!("SELECT grp, sum(v) FROM ties GROUP BY grp ORDER BY sum(v) {order}");
+        // Sorter path (hash off).
+        let sorter_rows = {
+            let _off = HashAggEnvGuard::disable();
+            let mut stmt = conn.prepare(&sql).unwrap();
+            let mut out = Vec::new();
+            stmt.run_with_row_callback(|row| {
+                out.push((row.get::<i64>(0).unwrap(), row.get::<i64>(1).unwrap()));
+                Ok(())
+            })
+            .unwrap();
+            out
+        };
+        assert_eq!(
+            sorter_rows[0].0, expected_first,
+            "sorter tie order ({order})"
+        );
+        assert_eq!(
+            sorter_rows[9].0, expected_last,
+            "sorter tie order ({order})"
+        );
+
+        // Hash path (hash on) must match exactly.
+        let hash_rows = {
+            let _on = HashAggEnvGuard::enable();
+            let mut stmt = conn.prepare(&sql).unwrap();
+            let mut out = Vec::new();
+            stmt.run_with_row_callback(|row| {
+                out.push((row.get::<i64>(0).unwrap(), row.get::<i64>(1).unwrap()));
+                Ok(())
+            })
+            .unwrap();
+            out
+        };
+        assert_eq!(
+            hash_rows, sorter_rows,
+            "hash tie order must match sorter ({order})"
+        );
+    }
 }
