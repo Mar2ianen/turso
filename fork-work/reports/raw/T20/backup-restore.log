@@ -1,5 +1,14 @@
-$ VACUUM INTO backup/restore smoke (WAL + MVCC) with pin tursodb=/home/arch/turso-work/.shared-target/debug/tursodb
---- reopen backup ---
+$ VACUUM INTO backup/restore smoke with full logging, pin tursodb=/home/arch/turso-work/.shared-target/debug/tursodb
+$ sha256sum /home/arch/turso-work/.shared-target/debug/tursodb
+77334d63d6b8da4a81150b5e1747b82403cf0db2b6da1aad43fc009eeb2b4f88  /home/arch/turso-work/.shared-target/debug/tursodb
+$ tursodb t20-src.db CREATE+INSERT+VACUUM INTO
+┌──────────┬────────┐
+│ count(*) │ sum(x) │
+├──────────┼────────┤
+│        3 │      6 │
+└──────────┴────────┘
+vacuum-exit:0 elapsed_ms:16
+$ tursodb t20-backup.db SELECT count,sum; PRAGMA integrity_check; PRAGMA journal_mode;
 ┌──────────┬────────┐
 │ count(*) │ sum(x) │
 ├──────────┼────────┤
@@ -13,9 +22,21 @@ $ VACUUM INTO backup/restore smoke (WAL + MVCC) with pin tursodb=/home/arch/turs
 ┌──────────────┐
 │ journal_mode │
 ├──────────────┤
+│ wal          │
+└──────────────┘
+$ tursodb t20-mvcc.db (mvcc) CREATE+INSERT+VACUUM INTO
+┌──────────────┐
+│ journal_mode │
+├──────────────┤
 │ mvcc         │
 └──────────────┘
---- reopen mvcc backup ---
+┌──────────┬────────┐
+│ count(*) │ sum(x) │
+├──────────┼────────┤
+│        2 │      9 │
+└──────────┴────────┘
+vacuum-exit:0 elapsed_ms:21
+$ tursodb t20-mvcc-backup.db reopen
 ┌──────────┬────────┐
 │ count(*) │ sum(x) │
 ├──────────┼────────┤
@@ -26,3 +47,10 @@ $ VACUUM INTO backup/restore smoke (WAL + MVCC) with pin tursodb=/home/arch/turs
 ├─────────────────┤
 │ ok              │
 └─────────────────┘
+┌──────────────┐
+│ journal_mode │
+├──────────────┤
+│ mvcc         │
+└──────────────┘
+-rw-r--r-- 1 arch arch  8192 дек 12 13:05 /tmp/opencode/t20-backup.db
+-rw-r--r-- 1 arch arch 12288 дек 12 13:05 /tmp/opencode/t20-mvcc-backup.db
