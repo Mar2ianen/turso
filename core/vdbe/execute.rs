@@ -19065,6 +19065,58 @@ fn merge_hash_agg_partition(
     Ok(agg_table.drain_entries())
 }
 
+/// Sort emitted hash-agg entries by group keys using the same
+/// directions/collations the sorter path's GROUP BY sorter uses, so
+/// tie order after the final ORDER BY sorter matches the sorter
+/// path (stable sort preserves this emit order for equal keys).
+fn hash_entry_bytes_estimate(entry: &HashEntry) -> usize {
+    fn value_bytes(v: &Value) -> usize {
+        match v {
+            Value::Null => 1,
+            Value::Numeric(_) => 8,
+            Value::Text(t) => t.as_str().len(),
+            Value::Blob(b) => b.len(),
+        }
+    }
+    64 + entry
+        .key_values
+        .iter()
+        .chain(entry.payload_values.iter())
+        .map(value_bytes)
+        .sum::<usize>()
+}
+
+/// Cap for global emit collection in the spilled path: entries are
+/// collected and globally sorted for sorter tie-parity only while
+/// their total estimated size stays under this bound; beyond it the
+/// emit falls back to per-partition order (deterministic, but not
+/// globally sorter-matching — documented limitation).
+const HASH_AGG_GLOBAL_COLLECT_CAP: usize = 64 * 1024 * 1024;
+
+fn sort_hash_entries(entries: &mut Vec<HashEntry>, data: &crate::vdbe::insn::HashAggNextData) {
+    use crate::types::KeyInfo;
+    if entries.len() < 2 || data.key_sort_orders.len() != data.num_keys {
+        return;
+    }
+    let key_infos: Vec<KeyInfo> = data
+        .key_collations
+        .iter()
+        .zip(data.key_sort_orders.iter())
+        .map(|(collation, (sort_order, nulls_order))| KeyInfo {
+            sort_order: *sort_order,
+            collation: collation.clone(),
+            nulls_order: *nulls_order,
+        })
+        .collect();
+    entries.sort_by(|a, b| {
+        compare_immutable(
+            a.key_values.iter().map(|v| v.as_ref()),
+            b.key_values.iter().map(|v| v.as_ref()),
+            &key_infos,
+        )
+    });
+}
+
 pub fn op_hash_agg_next(
     _program: &Program,
     state: &mut ProgramState,
@@ -19079,24 +19131,53 @@ pub fn op_hash_agg_next(
     };
 
     if !table.has_spilled() {
-        let entry = match table.next_agg_entry()? {
-            IOResult::IO(io) => {
-                return Ok(state.suspend_on_io(io));
+        // Collect + sort all entries first so emit order matches the
+        // sorter path's GROUP BY sorter order (tie-break parity).
+        // The table is in-memory here (bounded by its mem budget), so
+        // the cloned entry list is likewise bounded.
+        loop {
+            let mut emit_state = state
+                .hash_agg_emit_state
+                .remove(&data.hash_table_id)
+                .unwrap_or_default();
+            if emit_state.hash_table_id != data.hash_table_id {
+                emit_state = HashAggEmitState {
+                    hash_table_id: data.hash_table_id,
+                    ..Default::default()
+                };
             }
-            IOResult::Done(entry) => entry,
-        };
-        let _ = table;
-        return match entry {
-            None => {
-                state.pc = data.target_pc.as_offset_int();
-                Ok(InsnFunctionStepResult::Step)
+            if !emit_state.collected {
+                match table.next_agg_entry()? {
+                    IOResult::IO(io) => {
+                        state
+                            .hash_agg_emit_state
+                            .insert(data.hash_table_id, emit_state);
+                        return Ok(state.suspend_on_io(io));
+                    }
+                    IOResult::Done(Some(entry)) => emit_state.entries.push(entry),
+                    IOResult::Done(None) => {
+                        sort_hash_entries(&mut emit_state.entries, data);
+                        emit_state.collected = true;
+                    }
+                }
+                state
+                    .hash_agg_emit_state
+                    .insert(data.hash_table_id, emit_state);
+                continue;
             }
-            Some(entry) => {
+            if emit_state.entry_idx < emit_state.entries.len() {
+                let entry = emit_state.entries[emit_state.entry_idx].clone();
+                emit_state.entry_idx += 1;
+                state
+                    .hash_agg_emit_state
+                    .insert(data.hash_table_id, emit_state);
                 emit_hash_agg_entry(state, data, entry)?;
                 state.pc += 1;
-                Ok(InsnFunctionStepResult::Step)
+                return Ok(InsnFunctionStepResult::Step);
             }
-        };
+            state.pc = data.target_pc.as_offset_int();
+            return Ok(InsnFunctionStepResult::Step);
+        }
     }
 
     loop {
@@ -19121,6 +19202,60 @@ pub fn op_hash_agg_next(
             return Ok(InsnFunctionStepResult::Step);
         }
         let partition_count = table.agg_partition_count();
+        if emit_state.global_mode == 0 {
+            // Collecting: load + merge every partition into one
+            // globally-sortable entry list while under the cap.
+            if emit_state.partition_idx < partition_count {
+                let partition_idx = emit_state.partition_idx;
+                let entries = match table.load_partition_entries(partition_idx)? {
+                    IOResult::IO(io) => {
+                        state
+                            .hash_agg_emit_state
+                            .insert(data.hash_table_id, emit_state);
+                        return Ok(state.suspend_on_io(io));
+                    }
+                    IOResult::Done(entries) => entries,
+                };
+                emit_state.partition_idx += 1;
+                if entries.is_empty() {
+                    state
+                        .hash_agg_emit_state
+                        .insert(data.hash_table_id, emit_state);
+                    continue;
+                }
+                let mut merged = merge_hash_agg_partition(entries, data, pager)?;
+                let bytes: usize = merged.iter().map(hash_entry_bytes_estimate).sum();
+                if emit_state.global_bytes + bytes <= HASH_AGG_GLOBAL_COLLECT_CAP {
+                    emit_state.global_bytes += bytes;
+                    emit_state.global_entries.extend(merged);
+                    state
+                        .hash_agg_emit_state
+                        .insert(data.hash_table_id, emit_state);
+                    continue;
+                }
+                // Cap exceeded: abandon global collection, emit this
+                // partition (sorted) now and the rest per-partition.
+                emit_state.global_mode = 1;
+                emit_state.global_entries.clear();
+                emit_state.global_bytes = 0;
+                sort_hash_entries(&mut merged, data);
+                emit_state.entries = merged;
+                emit_state.entry_idx = 0;
+                state
+                    .hash_agg_emit_state
+                    .insert(data.hash_table_id, emit_state);
+                continue;
+            }
+            // All partitions collected: sort globally and emit.
+            sort_hash_entries(&mut emit_state.global_entries, data);
+            emit_state.entries = std::mem::take(&mut emit_state.global_entries);
+            emit_state.entry_idx = 0;
+            emit_state.global_mode = 2;
+            state
+                .hash_agg_emit_state
+                .insert(data.hash_table_id, emit_state);
+            continue;
+        }
         if emit_state.partition_idx >= partition_count {
             state.pc = data.target_pc.as_offset_int();
             return Ok(InsnFunctionStepResult::Step);
@@ -19142,7 +19277,8 @@ pub fn op_hash_agg_next(
                 .insert(data.hash_table_id, emit_state);
             continue;
         }
-        let merged = merge_hash_agg_partition(entries, data, pager)?;
+        let mut merged = merge_hash_agg_partition(entries, data, pager)?;
+        sort_hash_entries(&mut merged, data);
         emit_state.entries = merged;
         emit_state.entry_idx = 0;
         state

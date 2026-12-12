@@ -1110,6 +1110,12 @@ struct HashAggEmitState {
     partition_idx: usize,
     entries: Vec<HashEntry>,
     entry_idx: usize,
+    /// Non-spilled path: entries have been fully drained + sorted.
+    collected: bool,
+    /// Spilled path global-collect mode: 0 = collecting, 1 = per-partition, 2 = done.
+    global_mode: u8,
+    global_entries: Vec<HashEntry>,
+    global_bytes: usize,
 }
 
 pub struct ProgramState {

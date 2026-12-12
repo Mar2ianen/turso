@@ -1295,12 +1295,22 @@ pub fn group_by_emit_hash_agg_phase<'a>(
     let label_loop_end = program.allocate_label();
     program.preassign_label_to_next_insn(label_loop_start);
 
+    // Directions were computed by the planner from the original
+    // ORDER BY (plan.order_by is rewritten by emit time and would
+    // misclassify agg-only orders); reuse them verbatim.
+    let key_sort_orders: Vec<(SortOrder, Option<crate::ast::NullsOrder>)> = group_by
+        .sort_order
+        .iter()
+        .copied()
+        .zip(group_by.nulls_order.iter().copied())
+        .collect();
     program.emit_insn(Insn::HashAggNext {
         data: Box::new(HashAggNextData {
             hash_table_id: *hash_table_id,
             key_dest_reg: *key_start_reg,
             num_keys: *key_count,
             key_collations: key_collations.clone(),
+            key_sort_orders,
             agg_dest_reg: *agg_start_reg,
             agg_payload_values_count: agg_payload_values_count.clone(),
             aggs: agg_funcs.clone(),
