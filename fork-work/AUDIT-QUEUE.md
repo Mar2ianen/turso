@@ -11,7 +11,7 @@ Statuses: TODO / CLAIMED / BLOCKED / REVIEW / VERIFIED. Claim in a coordinated u
 | T04 | JSONB | T00 | REVIEW |
 | T05 | Memory | T00 | REVIEW |
 | T06 | Vector primitives | T00 | REVIEW |
-| T07 | TurboQuant | T06 | TODO |
+| T07 | TurboQuant | T06 | CLAIMED |
 | T08 | Matryoshka | T06,T07 | TODO |
 | T09 | Dense cache | T06,T20 (snapshot contract) | TODO |
 | T10 | ANN planner | T06,T08,T09 | TODO |
@@ -22,7 +22,7 @@ Statuses: TODO / CLAIMED / BLOCKED / REVIEW / VERIFIED. Claim in a coordinated u
 | T15 | Semantic cache | T14 | TODO |
 | T16 | PGO | T14,T15 | TODO |
 | T17 | Query fusion | T03,T14,T15,T16 | TODO |
-| T18 | Compute API | T06 | TODO |
+| T18 | Compute API | T06 | CLAIMED |
 | T19 | Elasticsearch frontend | T04,T11,T12 | TODO |
 | T20 | MVCC/recovery | T00,T01 for final verification | TODO |
 | T21 | Observability | T00 | REVIEW |
@@ -56,3 +56,4 @@ Coordination log:
 - T21: suite slice 1 pushed on t21-observability (smoke 10k all variants + main 100k A/C; debug-vs-release caveat; sqlite Q2 anomaly flagged); REVIEW pending review.
 - T14: slice 1 const-fold pushed on t14-query-ir (unit 5 + sqltest 5/5 PASS); REVIEW pending review.
 - T05/T13/T14/T21: reviews APPROVE-WITH-FIXES; fixes pushed (t05 bb581009e, t13 b091029d7, t14 d21599448, t21 55cb83595 rerun verified); all remain REVIEW pending gates in reports.
+- T07/T18: owner=main session (+research subagents), base=0a340583ea, CLAIMED 2026-12-12, worktrees pending audits. T02 planner slice in progress on t02-distinct.
