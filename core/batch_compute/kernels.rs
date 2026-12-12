@@ -5,7 +5,12 @@
 //! Count/mask results are exact; the f32 sum reassociates lanes and is
 //! therefore tolerance-compared against the sequential oracle in tests.
 
-#[cfg(all(target_arch = "x86_64", feature = "simd"))]
+#[cfg(any(
+    all(target_arch = "x86_64", feature = "simd"),
+    all(target_arch = "x86_64", feature = "avx512"),
+    target_arch = "aarch64",
+    all(target_arch = "wasm32", target_feature = "simd128")
+))]
 use std::sync::OnceLock;
 
 pub fn sum_scalar(data: &[f32]) -> f32 {
@@ -33,25 +38,79 @@ fn avx2_available() -> bool {
     *AVAILABLE.get_or_init(|| std::is_x86_feature_detected!("avx2"))
 }
 
+#[cfg(all(target_arch = "x86_64", feature = "avx512"))]
+fn avx512_available() -> bool {
+    static AVAILABLE: OnceLock<bool> = OnceLock::new();
+    *AVAILABLE.get_or_init(|| {
+        std::is_x86_feature_detected!("avx512f") && std::is_x86_feature_detected!("avx512bw")
+    })
+}
+
+#[cfg(all(target_arch = "aarch64", feature = "simd"))]
+fn neon_available() -> bool {
+    static AVAILABLE: OnceLock<bool> = OnceLock::new();
+    *AVAILABLE.get_or_init(|| std::arch::is_aarch64_feature_detected!("neon"))
+}
+
+#[cfg(all(target_arch = "wasm32", target_feature = "simd128"))]
+fn simd128_available() -> bool {
+    true
+}
+
 pub(crate) fn sum(data: &[f32]) -> f32 {
+    #[cfg(all(target_arch = "x86_64", feature = "avx512"))]
+    {
+        // SAFETY: availability checked above; kernel reads within
+        // `data` using unaligned loads and a scalar tail.
+        if avx512_available() {
+            return unsafe { sum_avx512(data) };
+        }
+    }
     #[cfg(all(target_arch = "x86_64", feature = "simd"))]
     {
         if avx2_available() {
-            // SAFETY: availability checked above; kernel reads within
-            // `data` using unaligned loads and a scalar tail.
             return unsafe { sum_avx2(data) };
+        }
+    }
+    #[cfg(all(target_arch = "aarch64", feature = "simd"))]
+    {
+        if neon_available() {
+            return unsafe { sum_neon(data) };
+        }
+    }
+    #[cfg(all(target_arch = "wasm32", target_feature = "simd128"))]
+    {
+        if simd128_available() {
+            return unsafe { sum_wasm(data) };
         }
     }
     sum_scalar(data)
 }
 
 pub(crate) fn count_gt(data: &[f32], threshold: f32) -> usize {
+    #[cfg(all(target_arch = "x86_64", feature = "avx512"))]
+    {
+        if avx512_available() {
+            // SAFETY: availability checked above.
+            return unsafe { count_gt_avx512(data, threshold) };
+        }
+    }
     #[cfg(all(target_arch = "x86_64", feature = "simd"))]
     {
         if avx2_available() {
-            // SAFETY: availability checked above; kernel reads within
-            // `data` using unaligned loads and a scalar tail.
             return unsafe { count_gt_avx2(data, threshold) };
+        }
+    }
+    #[cfg(all(target_arch = "aarch64", feature = "simd"))]
+    {
+        if neon_available() {
+            return unsafe { count_gt_neon(data, threshold) };
+        }
+    }
+    #[cfg(all(target_arch = "wasm32", target_feature = "simd128"))]
+    {
+        if simd128_available() {
+            return unsafe { count_gt_wasm(data, threshold) };
         }
     }
     count_gt_scalar(data, threshold)
@@ -106,6 +165,164 @@ unsafe fn count_gt_avx2(data: &[f32], threshold: f32) -> usize {
         let cmp = _mm256_cmp_ps(v, thresh, _CMP_GT_OQ);
         count += _mm256_movemask_ps(cmp).count_ones() as usize;
         i += 8;
+    }
+    while i < n {
+        if data[i] > threshold {
+            count += 1;
+        }
+        i += 1;
+    }
+    count
+}
+
+#[cfg(all(target_arch = "x86_64", feature = "avx512"))]
+#[target_feature(enable = "avx512f,avx512bw")]
+unsafe fn sum_avx512(data: &[f32]) -> f32 {
+    use std::arch::x86_64::*;
+
+    unsafe fn hsum_ps512(v: __m512) -> f32 {
+        let lo = _mm512_castps512_ps256(v);
+        let hi = _mm512_extractf32x8_ps::<1>(v);
+        let s = _mm256_add_ps(lo, hi);
+        let s128 = _mm_add_ps(_mm256_castps256_ps128(s), _mm256_extractf128_ps(s, 1));
+        let s = _mm_hadd_ps(s128, s128);
+        let s = _mm_hadd_ps(s, s);
+        _mm_cvtss_f32(s)
+    }
+
+    let n = data.len();
+    let mut acc = _mm512_setzero_ps();
+    let mut i = 0usize;
+    while i + 16 <= n {
+        acc = _mm512_add_ps(acc, _mm512_loadu_ps(data.as_ptr().add(i)));
+        i += 16;
+    }
+    let mut total = hsum_ps512(acc);
+    while i < n {
+        total += data[i];
+        i += 1;
+    }
+    total
+}
+
+#[cfg(all(target_arch = "x86_64", feature = "avx512"))]
+#[target_feature(enable = "avx512f,avx512bw")]
+unsafe fn count_gt_avx512(data: &[f32], threshold: f32) -> usize {
+    use std::arch::x86_64::*;
+
+    let n = data.len();
+    let thresh = _mm512_set1_ps(threshold);
+    let mut count = 0usize;
+    let mut i = 0usize;
+    while i + 16 <= n {
+        let v = _mm512_loadu_ps(data.as_ptr().add(i));
+        let mask = _mm512_cmp_ps_mask(v, thresh, _CMP_GT_OQ);
+        count += (mask as u32).count_ones() as usize;
+        i += 16;
+    }
+    while i < n {
+        if data[i] > threshold {
+            count += 1;
+        }
+        i += 1;
+    }
+    count
+}
+
+#[cfg(all(target_arch = "aarch64", feature = "simd"))]
+#[target_feature(enable = "neon")]
+unsafe fn sum_neon(data: &[f32]) -> f32 {
+    use std::arch::aarch64::*;
+
+    let n = data.len();
+    let mut acc0 = vdupq_n_f32(0.0);
+    let mut acc1 = vdupq_n_f32(0.0);
+    let mut i = 0usize;
+    while i + 8 <= n {
+        acc0 = vaddq_f32(acc0, vld1q_f32(data.as_ptr().add(i)));
+        acc1 = vaddq_f32(acc1, vld1q_f32(data.as_ptr().add(i + 4)));
+        i += 8;
+    }
+    if i + 4 <= n {
+        acc0 = vaddq_f32(acc0, vld1q_f32(data.as_ptr().add(i)));
+        i += 4;
+    }
+    let mut total = vaddvq_f32(vaddq_f32(acc0, acc1));
+    while i < n {
+        total += data[i];
+        i += 1;
+    }
+    total
+}
+
+#[cfg(all(target_arch = "aarch64", feature = "simd"))]
+#[target_feature(enable = "neon")]
+unsafe fn count_gt_neon(data: &[f32], threshold: f32) -> usize {
+    use std::arch::aarch64::*;
+
+    let n = data.len();
+    let thresh = vdupq_n_f32(threshold);
+    let mut count = 0usize;
+    let mut i = 0usize;
+    while i + 4 <= n {
+        let v = vld1q_f32(data.as_ptr().add(i));
+        let mask = vcgtq_f32(v, thresh);
+        // True lanes are 0xFFFFFFFF bytes; widen byte counts pairwise.
+        let bytes = vreinterpretq_u8_u32(mask);
+        // Pairwise-widening sums of the 0xFF mask bytes (not popcount).
+        let u16s = vpaddlq_u8(bytes);
+        let u32s = vpaddlq_u16(u16s);
+        // Each true f32 lane contributes four 0xFF bytes (1020 total).
+        count += vaddvq_u32(u32s) as usize / 1020;
+        i += 4;
+    }
+    while i < n {
+        if data[i] > threshold {
+            count += 1;
+        }
+        i += 1;
+    }
+    count
+}
+
+#[cfg(all(target_arch = "wasm32", target_feature = "simd128"))]
+#[target_feature(enable = "simd128")]
+unsafe fn sum_wasm(data: &[f32]) -> f32 {
+    use std::arch::wasm32::*;
+
+    let n = data.len();
+    let mut acc = f32x4_splat(0.0);
+    let mut i = 0usize;
+    while i + 4 <= n {
+        acc = f32x4_add(acc, v128_load(data.as_ptr().add(i) as *const v128));
+        i += 4;
+    }
+    let mut total = f32x4_extract_lane::<0>(acc)
+        + f32x4_extract_lane::<1>(acc)
+        + f32x4_extract_lane::<2>(acc)
+        + f32x4_extract_lane::<3>(acc);
+    while i < n {
+        total += data[i];
+        i += 1;
+    }
+    total
+}
+
+#[cfg(all(target_arch = "wasm32", target_feature = "simd128"))]
+#[target_feature(enable = "simd128")]
+unsafe fn count_gt_wasm(data: &[f32], threshold: f32) -> usize {
+    use std::arch::wasm32::*;
+
+    let n = data.len();
+    let thresh = f32x4_splat(threshold);
+    let mut count = 0usize;
+    let mut i = 0usize;
+    while i + 4 <= n {
+        let v = v128_load(data.as_ptr().add(i) as *const v128);
+        let mask = f32x4_gt(v, thresh);
+        // Each true f32 lane contributes 4 set sign bits.
+        count += (i8x16_bitmask(mask) as u32).count_ones() as usize / 4;
+        i += 4;
     }
     while i < n {
         if data[i] > threshold {
