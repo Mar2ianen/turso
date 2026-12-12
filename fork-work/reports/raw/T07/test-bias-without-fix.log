@@ -1,0 +1,20 @@
+   Compiling turso_core v0.9.0-pre.8 (/home/arch/turso-work/wt/t07-turboquant/core)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 9.15s
+     Running unittests lib.rs (/home/arch/turso-work/.shared-target/debug/deps/turso_core-9aed88cfac10577d)
+
+running 1 test
+IP bias=-0.00180 rmse=0.01405 slope=0.9205 aligned=0.8873 | MSE3 rmse=0.00788 | S1-2bit rmse=0.01471
+
+thread 'vector::turboquant::tests::inner_product_estimator_bias' panicked at core/vector/turboquant.rs:745:9:
+IP estimator slope 0.9205263374731089 outside [0.95, 1.05]
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test vector::turboquant::tests::inner_product_estimator_bias ... FAILED
+
+failures:
+
+failures:
+    vector::turboquant::tests::inner_product_estimator_bias
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 1967 filtered out; finished in 0.38s
+
+error: test failed, to rerun pass `-p turso_core --lib`
