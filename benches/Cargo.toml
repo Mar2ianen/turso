@@ -201,6 +201,11 @@ path = "vector_benchmark.rs"
 harness = false
 
 [[bench]]
+name = "turboquant_benchmark"
+path = "turboquant_benchmark.rs"
+harness = false
+
+[[bench]]
 name = "text_validate_benchmark"
 path = "text_validate_benchmark.rs"
 harness = false

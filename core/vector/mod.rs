@@ -12,6 +12,11 @@ pub mod matryoshka;
 #[allow(dead_code)] // staged slice: exercised by tests/benches, SQL wiring is a later slice
 pub(crate) mod matryoshka;
 pub mod operations;
+#[cfg(any(feature = "fuzz", feature = "bench"))]
+pub mod turboquant;
+#[cfg(not(any(feature = "fuzz", feature = "bench")))]
+#[allow(dead_code)] // staged slice: exercised by tests/benches, SQL wiring is a later slice
+pub(crate) mod turboquant;
 pub mod vector_types;
 use vector_types::*;
 
