@@ -5,7 +5,7 @@ use serde::Serialize;
 use std::path::PathBuf;
 use turso::{Builder, Connection, Database};
 
-#[cfg(not(clippy))]
+#[cfg(all(not(clippy), feature = "dhat-alloc"))]
 #[global_allocator]
 static ALLOC: dhat::Alloc = dhat::Alloc;
 
@@ -89,16 +89,35 @@ async fn measure(db_path: &str, args: &Args) -> Result<Report> {
         Statement::Delete => "DELETE FROM t".to_string(),
     };
 
-    #[cfg(not(clippy))]
+    #[cfg(not(feature = "dhat-alloc"))]
+    {
+        eprintln!(
+            "this binary requires the `dhat-alloc` feature (DHAT must be the global allocator; it conflicts with turso's mimalloc allocator in workspace builds)"
+        );
+        std::process::exit(2);
+    }
+    #[cfg(all(not(clippy), feature = "dhat-alloc"))]
     let _profiler = dhat::Profiler::builder().file_name(&args.dhat_file).build();
     conn.execute("BEGIN", ()).await?;
+    #[cfg(feature = "dhat-alloc")]
     let start = dhat::HeapStats::get();
+    #[cfg(not(feature = "dhat-alloc"))]
+    let start = memory_benchmark::measure::zero_heap_stats();
     conn.execute(&sql, ()).await?;
+    #[cfg(feature = "dhat-alloc")]
     let after_statement = dhat::HeapStats::get();
+    #[cfg(not(feature = "dhat-alloc"))]
+    let after_statement = memory_benchmark::measure::zero_heap_stats();
     conn.execute("COMMIT", ()).await?;
+    #[cfg(feature = "dhat-alloc")]
     let after_commit = dhat::HeapStats::get();
+    #[cfg(not(feature = "dhat-alloc"))]
+    let after_commit = memory_benchmark::measure::zero_heap_stats();
     release_deferred_frees(&conn).await?;
+    #[cfg(feature = "dhat-alloc")]
     let committed = dhat::HeapStats::get();
+    #[cfg(not(feature = "dhat-alloc"))]
+    let committed = memory_benchmark::measure::zero_heap_stats();
 
     let per_row = |bytes: usize| bytes as f64 / args.rows as f64;
     Ok(Report {

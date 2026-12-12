@@ -162,3 +162,22 @@ fn format_bytes(bytes: usize) -> String {
         format!("{bytes} B")
     }
 }
+
+/// Zero-valued stand-in with the DHAT heap-stats field shape, for builds
+/// without the `dhat-alloc` feature (those binaries exit before measuring).
+pub fn zero_heap_stats() -> HeapStatsShape {
+    HeapStatsShape {
+        curr_bytes: 0,
+        max_bytes: 0,
+        total_blocks: 0,
+        total_bytes: 0,
+    }
+}
+
+/// Field shape shared by `dhat::HeapStats` and [zero_heap_stats].
+pub struct HeapStatsShape {
+    pub curr_bytes: usize,
+    pub max_bytes: usize,
+    pub total_blocks: u64,
+    pub total_bytes: u64,
+}

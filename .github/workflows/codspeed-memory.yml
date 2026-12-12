@@ -90,7 +90,7 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - name: Test FTS memory workload
-        run: cargo test -p memory-benchmark --features fts --locked
+        run: cargo test -p memory-benchmark --features fts,dhat-alloc --locked
 
   run:
     name: "memory benchmarks (${{ matrix.name }})"

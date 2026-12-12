@@ -8,7 +8,7 @@ also supported. Existing SQL memory profiles are unchanged.
 ## Investigate with dhat
 
 ```bash
-cargo run -p memory-benchmark --features fts --bin fts-memory -- \
+cargo run -p memory-benchmark --features fts,dhat-alloc --bin fts-memory -- \
   --query common --state warm --documents 10000 --queries 100 \
   --dhat-file /tmp/fts-common-warm.json > /tmp/fts-common-warm-report.json
 
@@ -78,7 +78,7 @@ generation overhead, which can be large. Use the heap metrics for query analysis
 ## Measure concurrent transaction lifecycles
 
 ```bash
-cargo run -p memory-benchmark --features fts --bin fts-memory -- \
+cargo run -p memory-benchmark --features fts,dhat-alloc --bin fts-memory -- \
   --mode mvcc --connections 2 --query common --documents 1000 \
   --transactions-per-connection 10 --queries-per-transaction 2 \
   --dhat-file /tmp/fts-transactions.json \
@@ -116,7 +116,7 @@ corpus. `--cache-pages` sets the page cache on every measured connection (minimu
 Defaults are zero extra tokens, the engine's page-cache default, and no size minimum.
 
 ```bash
-cargo run --profile bench-profile -p memory-benchmark --features fts --bin fts-memory -- \
+cargo run --profile bench-profile -p memory-benchmark --features fts,dhat-alloc --bin fts-memory -- \
   --documents 20000 --extra-tokens 1024 --cache-pages 200 \
   --min-index-bytes 268435456 --mode mvcc --connections 2 \
   --query common --transactions-per-connection 3 --queries-per-transaction 2 \
@@ -199,7 +199,7 @@ and input destruction remain outside its measured closure.
 ## Track regressions with Divan and CodSpeed
 
 ```bash
-cargo test -p memory-benchmark --features fts
+cargo test -p memory-benchmark --features fts,dhat-alloc
 cargo test -p memory-benchmark-codspeed --features fts --bench fts_queries -- --test
 
 cargo codspeed build -m memory -p memory-benchmark-codspeed --features codspeed,fts
@@ -277,9 +277,9 @@ row that it writes. The transaction runs one statement over every row of table
 checkpoint already wrote to the B-tree.
 
 ```bash
-cargo run -p memory-benchmark --bin mvcc-row-memory -- --statement insert --rows 100000
-cargo run -p memory-benchmark --bin mvcc-row-memory -- --statement update --rows 100000
-cargo run -p memory-benchmark --bin mvcc-row-memory -- --statement delete --rows 100000
+cargo run -p memory-benchmark --features dhat-alloc --bin mvcc-row-memory -- --statement insert --rows 100000
+cargo run -p memory-benchmark --features dhat-alloc --bin mvcc-row-memory -- --statement update --rows 100000
+cargo run -p memory-benchmark --features dhat-alloc --bin mvcc-row-memory -- --statement delete --rows 100000
 python3 perf/memory/analyze-dhat.py dhat-heap.json --sort-by eb --top 10
 ```
 
