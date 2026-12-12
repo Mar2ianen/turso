@@ -67,3 +67,5 @@ Ignored env-gated test `turboquant_corpus_eval` (added in `f0402e9acc`, merged t
 Raw: `reports/raw/T07/T07-corpus-eval.log`. Paper-formula verification remains open.
 
 Two-stage measurement (same eval, ip3): candidate recall@100 against exact top-10 is 0.9967, and exact rerank of the top-100 TQ candidates yields recall@10 0.9967 (vs 0.7000 direct ip3 top-10). TurboQuant is near-lossless as a candidate generator at depth 100; the open question is rerank representation cost (fp32 exact vs compressed rerank), not candidate quality.
+
+Compressed-rerank measurement: reranking ip3@100 candidates by stage-1 MSE decode (same codes, no fp32 side storage) gives recall@10 0.6033 — *worse* than direct ip3 estimate ranking (0.7000) and far below exact fp32 rerank (0.9967). Decode-based compressed rerank does not recover ranking quality; a persistent design needs fp32 side vectors or a separately quantized (e.g. Float8) rerank representation, measured separately.

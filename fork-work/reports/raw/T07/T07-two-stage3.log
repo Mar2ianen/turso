@@ -1,0 +1,16 @@
+   Compiling turso_core v0.9.0-pre.8 (/home/arch/turso-work/wt/t07-turboquant/core)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 13.82s
+     Running unittests lib.rs (/home/arch/turso-work/.shared-target/debug/deps/turso_core-9aed88cfac10577d)
+
+running 1 test
+test vector::turboquant::tests::turboquant_corpus_eval has been running for over 60 seconds
+turboquant ip3: mean recall@10 = 0.7000 over 30 queries
+turboquant ip3 two-stage: candidate recall@100 (vs exact top10) = 0.9967, after exact rerank recall@10 = 0.9967 over 30 queries
+turboquant ip3 two-stage mse-decode rerank recall@10 = 0.6033 over 30 queries
+turboquant ip2: mean recall@10 = 0.5267 over 30 queries
+turboquant ip4: mean recall@10 = 0.8067 over 30 queries
+turboquant mse3-decode: mean recall@10 = 0.6733 over 30 queries
+test vector::turboquant::tests::turboquant_corpus_eval ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1968 filtered out; finished in 1254.35s
+
