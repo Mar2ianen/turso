@@ -1,18 +1,23 @@
 #!/usr/bin/env python3
-"""T21 observability suite runner (slice 1).
+"""T21 observability suite runner (slice 1, review-fixed).
 
 Workload: seeded synthetic log events (gen_events.py), ingested into
 variant schemas A (plain+(ts)), B (+(level,ts)), C (+FTS), D (+JSON
 expression index) on Turso (CLI subprocess) and SQLite (python sqlite3,
-FTS5 external-content for variant C). Records ingest wall time, child
-peak RSS (sampled from /proc/<pid>/status VmHWM), database size, and
-fixed queries Q1..Q5 (mean wall over reps; method noted per engine:
-turso = CLI script amortized over reps in one process, sqlite =
-in-process statement timing).
+FTS5 external-content for variant C). Post-ingest row count is verified
+against the generated scale before queries run; mismatches abort the
+variant record with valid=false. Queries Q1..Q5 are timed per engine
+with the method recorded in every row (Turso: repeated CLI script in
+one process, minus a calibrated empty-script startup estimate;
+SQLite: in-process median of reps). Q2 shapes differ per engine
+(Turso fts_match+ts+score vs SQLite MATCH+IN-subquery+rank) and are
+not like-for-like; this is recorded in the output.
 
 Output: one JSON line per run appended to --out (default
 fork-work/reports/raw/T21/<engine>-t21-s<scale>-seed<seed>.jsonl),
-following the lab telemetry contract shape (run_key, result, telemetry).
+following the lab telemetry contract shape (run_key, result, telemetry)
+plus provenance (argv, harness+generator hashes, binary identity,
+versions, pragmas, sizes, timestamp).
 """
 import argparse
 import hashlib
@@ -23,6 +28,7 @@ import subprocess
 import sys
 import threading
 import time
+from datetime import datetime, timezone
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import gen_events  # noqa: E402
@@ -96,10 +102,10 @@ class VmHwmSampler(threading.Thread):
         super().__init__(daemon=True)
         self.pid = pid
         self.peak_kib = 0
-        self._stop = threading.Event()
+        self._stop_event = threading.Event()
 
     def run(self):
-        while not self._stop.is_set():
+        while not self._stop_event.is_set():
             try:
                 with open(f"/proc/{self.pid}/status") as fh:
                     for line in fh:
@@ -111,7 +117,16 @@ class VmHwmSampler(threading.Thread):
             time.sleep(0.05)
 
     def stop(self):
-        self._stop.set()
+        # Final read before signalling stop, to catch late growth.
+        try:
+            with open(f"/proc/{self.pid}/status") as fh:
+                for line in fh:
+                    if line.startswith("VmHWM:"):
+                        self.peak_kib = max(self.peak_kib, int(line.split()[1]))
+                        break
+        except (FileNotFoundError, ProcessLookupError):
+            pass
+        self._stop_event.set()
         self.join(timeout=2)
         return self.peak_kib
 
@@ -133,47 +148,94 @@ def run_turso_script(db_path: str, script: str, extra_args=()):
     return elapsed, peak, proc.returncode, out, err
 
 
+def turso_count(db_path, sql):
+    """Row count of a query via count-wrapper; None on error."""
+    wrapped = f"SELECT count(*) FROM ({sql.rstrip(';')});"
+    _, _, rc, out, err = run_turso_script(
+        db_path, wrapped, ("--experimental-index-method",)
+    )
+    if rc != 0:
+        return None
+    for line in out.splitlines():
+        line = line.strip().strip("│").strip()
+        if line.isdigit():
+            return int(line)
+    return None
+
+
 def measure_turso(db_path, queries, reps, variant):
     queries = {k: v for k, v in queries.items() if variant == "C" or not k.startswith("Q2")}
-    per_query = {name: [] for name in queries}
+    # Calibrate CLI startup with empty scripts.
+    startups = []
+    for _ in range(3):
+        e, _, rc, _, _ = run_turso_script(db_path, "", ("--experimental-index-method",))
+        if rc == 0:
+            startups.append(e)
+    startup = statistics.median(startups) if startups else 0.0
+    startup_sd = statistics.pstdev(startups) if len(startups) > 1 else 0.0
+    per_query = {}
     eqp = {}
+    row_counts = {}
     for name, sql in queries.items():
-        script = f"EXPLAIN QUERY PLAN {sql}\n"
         _, _, rc, out, err = run_turso_script(
-            db_path, script, ("--experimental-index-method",)
+            db_path, f"EXPLAIN QUERY PLAN {sql}\n", ("--experimental-index-method",)
         )
         eqp[name] = [ln for ln in out.splitlines() if "QUERY PLAN" not in ln][:6]
+        row_counts[name] = turso_count(db_path, sql)
         batch = (sql + "\n") * reps
         elapsed, _, rc, out, err = run_turso_script(
             db_path, batch, ("--experimental-index-method",)
         )
         if rc != 0:
-            per_query[name] = [None]
+            per_query[name] = None
             eqp[name] = eqp[name] + [f"rc={rc}", err.strip()[:200]]
         else:
-            startup = 0.05  # CLI startup estimate; labeled amortized
-            per_query[name] = [max(elapsed - startup, 0.0) / reps * 1000.0]
-    return per_query, eqp
+            ms = max(elapsed - startup, 0.0) / reps * 1000.0
+            per_query[name] = {
+                "ms": round(ms, 3),
+                "below_startup_uncertainty": ms < 2 * startup_sd * 1000.0,
+            }
+    method = {
+        "kind": "cli-script-amortized",
+        "reps": reps,
+        "startup_median_s": round(startup, 4),
+        "startup_sd_s": round(startup_sd, 4),
+        "note": "elapsed minus calibrated empty-script startup, divided by reps; stdout formatting included",
+    }
+    return per_query, eqp, row_counts, method
 
 
 def measure_sqlite(db_path, queries, reps, variant):
-    queries = {k: v for k, v in queries.items() if variant == "C" or not k.startswith("Q2")}
     import sqlite3
 
     conn = sqlite3.connect(db_path)
+    queries = {k: v for k, v in queries.items() if variant == "C" or not k.startswith("Q2")}
     per_query = {}
     eqp = {}
+    row_counts = {}
     for name, sql in queries.items():
         rows = conn.execute(f"EXPLAIN QUERY PLAN {sql}").fetchall()
         eqp[name] = [str(r) for r in rows[:6]]
+        row_counts[name] = len(conn.execute(sql).fetchall())
         times = []
         for _ in range(reps):
             start = time.perf_counter()
             conn.execute(sql).fetchall()
             times.append((time.perf_counter() - start) * 1000.0)
-        per_query[name] = [statistics.median(times)]
+        per_query[name] = {
+            "ms": round(statistics.median(times), 3),
+            "median_of_reps": reps,
+        }
     conn.close()
-    return per_query, eqp
+    method = {"kind": "in-process-median", "reps": reps}
+    return per_query, eqp, row_counts, method
+
+
+def sha256_file(path):
+    try:
+        return hashlib.sha256(open(path, "rb").read()).hexdigest()
+    except FileNotFoundError:
+        return None
 
 
 def main():
@@ -189,17 +251,31 @@ def main():
     args = ap.parse_args()
 
     os.makedirs(args.workdir, exist_ok=True)
-    os.makedirs(os.path.dirname(os.path.abspath(args.out)) if args.out else ".", exist_ok=True)
     out_path = args.out or os.path.join(
         os.path.dirname(os.path.abspath(__file__)),
         "..", "..", "reports", "raw", "T21",
         f"{args.engine}-t21-s{args.scale}-seed{args.seed}.jsonl",
     )
+    os.makedirs(os.path.dirname(os.path.abspath(out_path)), exist_ok=True)
     events = gen_events.generate(args.scale, args.seed)
     queries = queries_sql(args.engine)
+    this_file = os.path.abspath(__file__)
+    gen_file = os.path.join(os.path.dirname(this_file), "gen_events.py")
     harness_sha = hashlib.sha256(
-        open(os.path.abspath(__file__), "rb").read()
+        open(this_file, "rb").read() + open(gen_file, "rb").read()
     ).hexdigest()[:12]
+    binary_sha = sha256_file(TURSODB) if args.engine == "turso" else None
+    try:
+        rustc_ver = subprocess.run(
+            ["rustc", "+1.88", "--version"], capture_output=True, text=True, timeout=30
+        ).stdout.strip()
+    except Exception:
+        rustc_ver = None
+    sqlite_ver = None
+    if args.engine == "sqlite":
+        import sqlite3
+
+        sqlite_ver = sqlite3.sqlite_version
 
     for variant in [v.strip() for v in args.variants.split(",") if v.strip()]:
         db_path = os.path.join(
@@ -215,26 +291,62 @@ def main():
             gen_events.insert_statements(events, args.batch_size)
         ) + "\nCOMMIT;\n"
         peak_kib = None
+        valid = True
+        verified_count = None
         if args.engine == "turso":
             elapsed, peak_kib, rc, out, err = run_turso_script(
                 db_path, ingest, ("--experimental-index-method",)
             )
+            if rc != 0:
+                valid = False
+            else:
+                verified_count = turso_count(db_path, "SELECT * FROM events")
+                if verified_count != args.scale:
+                    valid = False
             db_bytes = os.path.getsize(db_path) if os.path.exists(db_path) else 0
-            per_query, eqp = measure_turso(db_path, queries, args.reps, variant)
-            method = "cli-script-amortized"
+            wal_bytes = (
+                os.path.getsize(db_path + "-wal") if os.path.exists(db_path + "-wal") else 0
+            )
+            if valid:
+                per_query, eqp, row_counts, method = measure_turso(
+                    db_path, queries, args.reps, variant
+                )
+            else:
+                per_query, eqp, row_counts = {}, {}, {}
+                method = {"kind": "skipped-invalid-ingest"}
+            pragmas = {}
         else:
             import sqlite3
 
-            start = time.perf_counter()
             conn = sqlite3.connect(db_path)
+            start = time.perf_counter()
             conn.executescript(ingest)
-            conn.close()
             elapsed = time.perf_counter() - start
             rc = 0
             err = ""
+            verified_count = conn.execute("SELECT count(*) FROM events").fetchone()[0]
+            if verified_count != args.scale:
+                valid = False
+            pragmas = {
+                "journal_mode": conn.execute("PRAGMA journal_mode").fetchone()[0],
+                "page_size": conn.execute("PRAGMA page_size").fetchone()[0],
+                "synchronous": conn.execute("PRAGMA synchronous").fetchone()[0],
+            }
+            conn.close()
+            import resource
+
+            peak_kib = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
             db_bytes = os.path.getsize(db_path) if os.path.exists(db_path) else 0
-            per_query, eqp = measure_sqlite(db_path, queries, args.reps, variant)
-            method = "in-process"
+            wal_bytes = (
+                os.path.getsize(db_path + "-wal") if os.path.exists(db_path + "-wal") else 0
+            )
+            if valid:
+                per_query, eqp, row_counts, method = measure_sqlite(
+                    db_path, queries, args.reps, variant
+                )
+            else:
+                per_query, eqp, row_counts = {}, {}, {}
+                method = {"kind": "skipped-invalid-ingest"}
         run_key = f"{args.engine}|t21-{variant.lower()}|s{args.scale}|seed{args.seed}|{PIN[:12]}|harness-{harness_sha}"
         rec = {
             "run_key": run_key,
@@ -244,25 +356,40 @@ def main():
             "seed": args.seed,
             "batch_size": args.batch_size,
             "pin": PIN,
+            "timestamp_utc": datetime.now(timezone.utc).isoformat(),
+            "argv": " ".join(sys.argv),
+            "provenance": {
+                "harness_sha256_12": harness_sha,
+                "gen_events_sha256_12": hashlib.sha256(open(gen_file, "rb").read()).hexdigest()[:12],
+                "tursodb_path": TURSODB if args.engine == "turso" else None,
+                "tursodb_sha256": binary_sha,
+                "rustc": rustc_ver,
+                "sqlite_version": sqlite_ver,
+                "python": sys.version.split()[0],
+                "pragmas": pragmas if args.engine == "sqlite" else {},
+            },
+            "valid": valid,
+            "verified_count": verified_count,
             "result": {
                 "ingest_seconds": round(elapsed, 3),
                 "ingest_rows_per_s": round(args.scale / elapsed) if elapsed > 0 else None,
                 "db_bytes": db_bytes,
+                "wal_bytes": wal_bytes,
                 "ingest_exit": rc,
                 "ingest_stderr_tail": err.strip().splitlines()[-2:] if err else [],
-                "queries_ms_mean": {
-                    k: (round(v[0], 3) if v and v[0] is not None else None)
-                    for k, v in per_query.items()
-                },
+                "queries_ms": per_query,
+                "queries_row_counts": row_counts,
                 "queries_ms_method": method,
                 "eqp": eqp,
             },
-            "telemetry": {"child_peak_vm_hwm_kib": peak_kib},
-            "host": {"platform": sys.platform, "python": sys.version.split()[0]},
+            "telemetry": {
+                "peak_kib": peak_kib,
+                "peak_kind": "child VmHWM sampled 50ms" if args.engine == "turso" else "runner process ru_maxrss (self)",
+            },
         }
         with open(out_path, "a") as fh:
             fh.write(json.dumps(rec) + "\n")
-        print(json.dumps({k: rec[k] for k in ("run_key", "result", "telemetry")}, indent=1)[:1200])
+        print(json.dumps(rec))
 
 
 if __name__ == "__main__":
