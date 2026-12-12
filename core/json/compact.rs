@@ -6,7 +6,10 @@
 //! lookup instead of linear scans. Encoding refuses anything it cannot
 //! represent exactly (escaped strings, depth over 128, duplicate
 //! handling beyond pin first-wins dedup, malformed numbers), and the
-//! caller falls back to the existing linear search on `Err`.
+//! caller falls back to the existing linear search on `Err`. Numbers
+//! are limited to plain decimal JSON syntax: INT5 hex payloads, FLOAT5
+//! shorthand (`.5`, `5.`), and leading-zero integers fall back, as do
+//! escaped strings/keys, non-UTF-8 text, and nesting deeper than 128.
 //! Results are materialized from the original pin bytes by callers, so
 //! SQLite serialization order and semantics are unchanged.
 //!
@@ -224,7 +227,6 @@ fn element_end(data: &[u8], pos: usize, limit: usize) -> Result<usize, Error> {
     if end > limit {
         return Err(Error::Malformed);
     }
-    let _ = header.element_type();
     Ok(end)
 }
 
@@ -244,9 +246,19 @@ fn encode_node(
     let payload = &data[start + header_size..end];
     let out_start = out.len();
     match header.element_type() {
-        ElementType::NULL => write_leaf(NULL, &[], out)?,
-        ElementType::FALSE => write_leaf(FALSE, &[], out)?,
-        ElementType::TRUE => write_leaf(TRUE, &[], out)?,
+        ElementType::NULL | ElementType::FALSE | ElementType::TRUE => {
+            // Pin-produced payloads are empty; anything else is a
+            // malformed element the linear path would reject.
+            if !payload.is_empty() {
+                return Err(Error::Malformed);
+            }
+            let tag = match header.element_type() {
+                ElementType::NULL => NULL,
+                ElementType::FALSE => FALSE,
+                _ => TRUE,
+            };
+            write_leaf(tag, &[], out)?;
+        }
         ElementType::INT | ElementType::INT5 | ElementType::FLOAT | ElementType::FLOAT5 => {
             let text = std::str::from_utf8(payload).map_err(|_| Error::Malformed)?;
             if !valid_json_number(text) {
@@ -611,6 +623,98 @@ mod tests {
         let table = origin + HEADER_LEN + 4;
         bytes[table..table + 4].copy_from_slice(&9999u32.to_le_bytes());
         assert_eq!(Document::from_bytes(bytes).unwrap_err(), Error::Malformed);
+    }
+
+    #[test]
+    fn fallback_classes_and_boundaries() {
+        // Escaped keys encode as TEXT5 on the pin and fall back.
+        let data = pin_bytes(r#"{"a\nb":1}"#);
+        assert_eq!(
+            Document::encode_pin_jsonb(&data).unwrap_err(),
+            Error::Malformed
+        );
+        // Hand-built pin elements: INT5 hex payload, FLOAT5 shorthand,
+        // and a NULL with a non-empty payload all fall back.
+        let int5 = [0x44u8, b'0', b'x', b'1', b'0'];
+        assert_eq!(
+            Document::encode_pin_jsonb(&int5).unwrap_err(),
+            Error::Malformed
+        );
+        let float5 = [0x26u8, b'.', b'5'];
+        assert_eq!(
+            Document::encode_pin_jsonb(&float5).unwrap_err(),
+            Error::Malformed
+        );
+        let null_payload = [0x10u8, 0x00];
+        assert_eq!(
+            Document::encode_pin_jsonb(&null_payload).unwrap_err(),
+            Error::Malformed
+        );
+        // Empty and prefix keys binary-search correctly.
+        let data = pin_bytes(r#"{"":1,"a":2,"ab":3,"abc":4,"b":5}"#);
+        let document = Document::encode_pin_jsonb(&data).unwrap();
+        for (key, expected) in [
+            (b"".as_slice(), "1"),
+            (b"a".as_slice(), "2"),
+            (b"ab".as_slice(), "3"),
+            (b"abc".as_slice(), "4"),
+            (b"b".as_slice(), "5"),
+        ] {
+            assert_eq!(
+                document
+                    .lookup(&[CompactPathItem::Key(key)])
+                    .unwrap()
+                    .number_text(),
+                Some(expected),
+                "key={key:?}"
+            );
+        }
+        assert!(document.lookup(&[CompactPathItem::Key(b"ac")]).is_none());
+        // Depth boundary: 128 nested arrays encode, 129 fall back.
+        for (depth, ok) in [(128usize, true), (129usize, false)] {
+            let mut text = String::new();
+            for _ in 0..depth {
+                text.push('[');
+            }
+            text.push('1');
+            for _ in 0..depth {
+                text.push(']');
+            }
+            let data = pin_bytes(&text);
+            let encoded = Document::encode_pin_jsonb(&data);
+            assert_eq!(encoded.is_ok(), ok, "depth={depth}");
+            if ok {
+                let path: Vec<CompactPathItem<'_>> =
+                    (0..depth).map(|_| CompactPathItem::Index(0)).collect();
+                assert_eq!(
+                    encoded.unwrap().lookup(&path).unwrap().number_text(),
+                    Some("1")
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn mutated_pin_bytes_never_panic() {
+        let docs = [
+            r#"{"a":[1,2.5,"x"],"b":{"c":null}}"#,
+            r#"[true,false,123,"текст"]"#,
+            r#"{"":{}, "k":[]}"#,
+        ];
+        for text in docs {
+            let original = pin_bytes(text);
+            for pos in 0..original.len() {
+                for replacement in [0x00u8, 0xFF, 0x44] {
+                    let mut mutated = original.clone();
+                    mutated[pos] = replacement;
+                    if let Ok(document) = Document::encode_pin_jsonb(&mutated) {
+                        let _ = document.lookup(&[CompactPathItem::Key(b"a")]);
+                        let _ = document.lookup(&[CompactPathItem::Index(0)]);
+                        let _ = document.root().kind();
+                    }
+                }
+            }
+        }
     }
 
     #[test]
