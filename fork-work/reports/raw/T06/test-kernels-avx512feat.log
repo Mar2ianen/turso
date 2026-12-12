@@ -1,0 +1,161 @@
+   Compiling proc-macro2 v1.0.94
+   Compiling thiserror v2.0.16
+   Compiling turso_core v0.9.0-pre.8 (/home/arch/turso-work/wt/t06-vector/core)
+   Compiling quote v1.0.45
+   Compiling syn v2.0.100
+   Compiling syn v1.0.109
+   Compiling synstructure v0.13.1
+   Compiling anodized-core v0.5.1
+   Compiling quickcheck_macros v1.0.0
+   Compiling zerofrom-derive v0.1.6
+   Compiling yoke-derive v0.8.2
+   Compiling zerovec-derive v0.11.3
+   Compiling displaydoc v0.2.5
+   Compiling tracing-attributes v0.1.28
+   Compiling futures-macro v0.3.31
+   Compiling bytemuck_derive v1.9.3
+   Compiling zerofrom v0.1.6
+   Compiling yoke v0.8.2
+   Compiling zerovec v0.11.6
+   Compiling zerotrie v0.2.4
+   Compiling tracing v0.1.41
+   Compiling futures-util v0.3.31
+   Compiling bytemuck v1.23.1
+   Compiling tinystr v0.8.3
+   Compiling potential_utf v0.1.5
+   Compiling icu_collections v2.2.0
+   Compiling miette-derive v7.6.0
+   Compiling icu_locale_core v2.2.0
+   Compiling thiserror-impl v2.0.16
+   Compiling icu_provider v2.2.0
+   Compiling strum_macros v0.26.4
+   Compiling turso_macros v0.9.0-pre.8 (/home/arch/turso-work/wt/t06-vector/macros)
+   Compiling icu_locale v2.2.0
+   Compiling futures-executor v0.3.31
+   Compiling futures v0.3.31
+   Compiling icu_normalizer v2.2.0
+   Compiling icu_properties v2.2.0
+   Compiling miette v7.6.0
+   Compiling strum v0.26.3
+   Compiling tracing-subscriber v0.3.20
+   Compiling aristo-macros v0.4.1
+   Compiling test-log-macros v0.2.17
+   Compiling anodized-macros v0.5.1
+   Compiling rstest_macros v0.18.2
+   Compiling anodized v0.5.1
+   Compiling aristo v0.4.1
+   Compiling icu_collator v2.2.0
+   Compiling test-log v0.2.17
+   Compiling pack1 v1.0.0
+   Compiling roaring v0.11.2
+   Compiling polling v3.7.4
+   Compiling rstest v0.18.2
+   Compiling turso_ast v0.9.0-pre.8 (/home/arch/turso-work/wt/t06-vector/ast)
+   Compiling turso_ext v0.9.0-pre.8 (/home/arch/turso-work/wt/t06-vector/extensions/core)
+error[E0658]: the target feature `avx512f` is currently unstable
+   --> core/vector/operations/kernels.rs:161:18
+    |
+161 | #[target_feature(enable = "avx512f,avx512bw")]
+    |                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+    = note: see issue #44839 <https://github.com/rust-lang/rust/issues/44839> for more information
+    = help: add `#![feature(avx512_target_feature)]` to the crate attributes to enable
+    = note: this compiler was built on 2025-06-23; consider upgrading it if it is out of date
+
+error[E0658]: the target feature `avx512bw` is currently unstable
+   --> core/vector/operations/kernels.rs:161:18
+    |
+161 | #[target_feature(enable = "avx512f,avx512bw")]
+    |                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+    = note: see issue #44839 <https://github.com/rust-lang/rust/issues/44839> for more information
+    = help: add `#![feature(avx512_target_feature)]` to the crate attributes to enable
+    = note: this compiler was built on 2025-06-23; consider upgrading it if it is out of date
+
+error[E0308]: mismatched types
+   --> core/vector/operations/kernels.rs:188:43
+    |
+188 |               let a1 = _mm512_cvtepu8_epi16(_mm_loadu_si128(
+    |  ______________________--------------------_^
+    | |                      |
+    | |                      arguments to this function are incorrect
+189 | |                 q1.as_ptr().add(i + 32 * half) as *const __m128i
+190 | |             ));
+    | |_____________^ expected `__m256i`, found `__m128i`
+    |
+note: function defined here
+   --> /rustc/6b00bc3880198600130e1cf62b8f8a93494488cc/library/core/src/../../stdarch/crates/core_arch/src/x86/avx512bw.rs:11014:8
+
+error[E0308]: mismatched types
+   --> core/vector/operations/kernels.rs:193:38
+    |
+193 |                   _mm512_cvtepu8_epi16(_mm_loadu_si128(
+    |  _________________--------------------_^
+    | |                 |
+    | |                 arguments to this function are incorrect
+194 | |                     q1.as_ptr().add(i + 16 + 32 * half) as *const __m128i
+195 | |                 )),
+    | |_________________^ expected `__m256i`, found `__m128i`
+    |
+note: function defined here
+   --> /rustc/6b00bc3880198600130e1cf62b8f8a93494488cc/library/core/src/../../stdarch/crates/core_arch/src/x86/avx512bw.rs:11014:8
+
+error[E0308]: mismatched types
+   --> core/vector/operations/kernels.rs:193:17
+    |
+191 |               let a1 = _mm512_inserti64x4(
+    |                        ------------------ arguments to this function are incorrect
+192 |                   a1,
+193 | /                 _mm512_cvtepu8_epi16(_mm_loadu_si128(
+194 | |                     q1.as_ptr().add(i + 16 + 32 * half) as *const __m128i
+195 | |                 )),
+    | |__________________^ expected `__m256i`, found `__m512i`
+    |
+note: function defined here
+   --> /rustc/6b00bc3880198600130e1cf62b8f8a93494488cc/library/core/src/../../stdarch/crates/core_arch/src/x86/avx512f.rs:25595:8
+
+error[E0308]: mismatched types
+   --> core/vector/operations/kernels.rs:198:43
+    |
+198 |               let a2 = _mm512_cvtepu8_epi16(_mm_loadu_si128(
+    |  ______________________--------------------_^
+    | |                      |
+    | |                      arguments to this function are incorrect
+199 | |                 q2.as_ptr().add(i + 32 * half) as *const __m128i
+200 | |             ));
+    | |_____________^ expected `__m256i`, found `__m128i`
+    |
+note: function defined here
+   --> /rustc/6b00bc3880198600130e1cf62b8f8a93494488cc/library/core/src/../../stdarch/crates/core_arch/src/x86/avx512bw.rs:11014:8
+
+error[E0308]: mismatched types
+   --> core/vector/operations/kernels.rs:203:38
+    |
+203 |                   _mm512_cvtepu8_epi16(_mm_loadu_si128(
+    |  _________________--------------------_^
+    | |                 |
+    | |                 arguments to this function are incorrect
+204 | |                     q2.as_ptr().add(i + 16 + 32 * half) as *const __m128i
+205 | |                 )),
+    | |_________________^ expected `__m256i`, found `__m128i`
+    |
+note: function defined here
+   --> /rustc/6b00bc3880198600130e1cf62b8f8a93494488cc/library/core/src/../../stdarch/crates/core_arch/src/x86/avx512bw.rs:11014:8
+
+error[E0308]: mismatched types
+   --> core/vector/operations/kernels.rs:203:17
+    |
+201 |               let a2 = _mm512_inserti64x4(
+    |                        ------------------ arguments to this function are incorrect
+202 |                   a2,
+203 | /                 _mm512_cvtepu8_epi16(_mm_loadu_si128(
+204 | |                     q2.as_ptr().add(i + 16 + 32 * half) as *const __m128i
+205 | |                 )),
+    | |__________________^ expected `__m256i`, found `__m512i`
+    |
+note: function defined here
+   --> /rustc/6b00bc3880198600130e1cf62b8f8a93494488cc/library/core/src/../../stdarch/crates/core_arch/src/x86/avx512f.rs:25595:8
+
+Some errors have detailed explanations: E0308, E0658.
+For more information about an error, try `rustc --explain E0308`.
+error: could not compile `turso_core` (lib test) due to 8 previous errors

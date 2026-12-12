@@ -1,0 +1,191 @@
+$ RUSTC_BOOTSTRAP=1 RUSTFLAGS="--cfg avx512_unstable" cargo +1.88 build --target x86_64-unknown-linux-musl --release --features avx512,simd
+   Compiling probe-t18 v0.1.0 (/tmp/opencode/probe-t18)
+warning: dropping unsupported crate type `cdylib` for target `x86_64-unknown-linux-musl`
+
+warning: unexpected `cfg` condition name: `nightly`
+ --> src/lib.rs:1:41
+  |
+1 | #![cfg_attr(all(feature = "avx512", any(nightly, avx512_unstable)), feature(stdarch_x86_avx512, avx512_target_feature))]
+  |                                         ^^^^^^^
+  |
+  = help: expected names are: `docsrs`, `feature`, and `test` and 31 more
+  = help: consider using a Cargo feature instead
+  = help: or consider adding in `Cargo.toml` the `check-cfg` lint config for the lint:
+           [lints.rust]
+           unexpected_cfgs = { level = "warn", check-cfg = ['cfg(nightly)'] }
+  = help: or consider adding `println!("cargo::rustc-check-cfg=cfg(nightly)");` to the top of the `build.rs`
+  = note: see <https://doc.rust-lang.org/nightly/rustc/check-cfg/cargo-specifics.html> for more information about checking conditional configuration
+  = note: `#[warn(unexpected_cfgs)]` on by default
+
+warning: unexpected `cfg` condition name: `avx512_unstable`
+ --> src/lib.rs:1:50
+  |
+1 | #![cfg_attr(all(feature = "avx512", any(nightly, avx512_unstable)), feature(stdarch_x86_avx512, avx512_target_feature))]
+  |                                                  ^^^^^^^^^^^^^^^
+  |
+  = help: consider using a Cargo feature instead
+  = help: or consider adding in `Cargo.toml` the `check-cfg` lint config for the lint:
+           [lints.rust]
+           unexpected_cfgs = { level = "warn", check-cfg = ['cfg(avx512_unstable)'] }
+  = help: or consider adding `println!("cargo::rustc-check-cfg=cfg(avx512_unstable)");` to the top of the `build.rs`
+  = note: see <https://doc.rust-lang.org/nightly/rustc/check-cfg/cargo-specifics.html> for more information about checking conditional configuration
+
+warning: unexpected `cfg` condition name: `nightly`
+  --> /home/arch/turso-work/wt/t18-batch/core/batch_compute/kernels.rs:13:13
+   |
+13 |         any(nightly, avx512_unstable)
+   |             ^^^^^^^
+   |
+   = help: consider using a Cargo feature instead
+   = help: or consider adding in `Cargo.toml` the `check-cfg` lint config for the lint:
+            [lints.rust]
+            unexpected_cfgs = { level = "warn", check-cfg = ['cfg(nightly)'] }
+   = help: or consider adding `println!("cargo::rustc-check-cfg=cfg(nightly)");` to the top of the `build.rs`
+   = note: see <https://doc.rust-lang.org/nightly/rustc/check-cfg/cargo-specifics.html> for more information about checking conditional configuration
+
+warning: unexpected `cfg` condition name: `avx512_unstable`
+  --> /home/arch/turso-work/wt/t18-batch/core/batch_compute/kernels.rs:13:22
+   |
+13 |         any(nightly, avx512_unstable)
+   |                      ^^^^^^^^^^^^^^^
+   |
+   = help: consider using a Cargo feature instead
+   = help: or consider adding in `Cargo.toml` the `check-cfg` lint config for the lint:
+            [lints.rust]
+            unexpected_cfgs = { level = "warn", check-cfg = ['cfg(avx512_unstable)'] }
+   = help: or consider adding `println!("cargo::rustc-check-cfg=cfg(avx512_unstable)");` to the top of the `build.rs`
+   = note: see <https://doc.rust-lang.org/nightly/rustc/check-cfg/cargo-specifics.html> for more information about checking conditional configuration
+
+warning: unexpected `cfg` condition name: `nightly`
+  --> /home/arch/turso-work/wt/t18-batch/core/batch_compute/kernels.rs:47:9
+   |
+47 |     any(nightly, avx512_unstable)
+   |         ^^^^^^^
+   |
+   = help: consider using a Cargo feature instead
+   = help: or consider adding in `Cargo.toml` the `check-cfg` lint config for the lint:
+            [lints.rust]
+            unexpected_cfgs = { level = "warn", check-cfg = ['cfg(nightly)'] }
+   = help: or consider adding `println!("cargo::rustc-check-cfg=cfg(nightly)");` to the top of the `build.rs`
+   = note: see <https://doc.rust-lang.org/nightly/rustc/check-cfg/cargo-specifics.html> for more information about checking conditional configuration
+
+warning: unexpected `cfg` condition name: `avx512_unstable`
+  --> /home/arch/turso-work/wt/t18-batch/core/batch_compute/kernels.rs:47:18
+   |
+47 |     any(nightly, avx512_unstable)
+   |                  ^^^^^^^^^^^^^^^
+   |
+   = help: consider using a Cargo feature instead
+   = help: or consider adding in `Cargo.toml` the `check-cfg` lint config for the lint:
+            [lints.rust]
+            unexpected_cfgs = { level = "warn", check-cfg = ['cfg(avx512_unstable)'] }
+   = help: or consider adding `println!("cargo::rustc-check-cfg=cfg(avx512_unstable)");` to the top of the `build.rs`
+   = note: see <https://doc.rust-lang.org/nightly/rustc/check-cfg/cargo-specifics.html> for more information about checking conditional configuration
+
+warning: unexpected `cfg` condition name: `nightly`
+   --> /home/arch/turso-work/wt/t18-batch/core/batch_compute/kernels.rs:204:9
+    |
+204 |     any(nightly, avx512_unstable)
+    |         ^^^^^^^
+    |
+    = help: consider using a Cargo feature instead
+    = help: or consider adding in `Cargo.toml` the `check-cfg` lint config for the lint:
+             [lints.rust]
+             unexpected_cfgs = { level = "warn", check-cfg = ['cfg(nightly)'] }
+    = help: or consider adding `println!("cargo::rustc-check-cfg=cfg(nightly)");` to the top of the `build.rs`
+    = note: see <https://doc.rust-lang.org/nightly/rustc/check-cfg/cargo-specifics.html> for more information about checking conditional configuration
+
+warning: unexpected `cfg` condition name: `avx512_unstable`
+   --> /home/arch/turso-work/wt/t18-batch/core/batch_compute/kernels.rs:204:18
+    |
+204 |     any(nightly, avx512_unstable)
+    |                  ^^^^^^^^^^^^^^^
+    |
+    = help: consider using a Cargo feature instead
+    = help: or consider adding in `Cargo.toml` the `check-cfg` lint config for the lint:
+             [lints.rust]
+             unexpected_cfgs = { level = "warn", check-cfg = ['cfg(avx512_unstable)'] }
+    = help: or consider adding `println!("cargo::rustc-check-cfg=cfg(avx512_unstable)");` to the top of the `build.rs`
+    = note: see <https://doc.rust-lang.org/nightly/rustc/check-cfg/cargo-specifics.html> for more information about checking conditional configuration
+
+warning: unexpected `cfg` condition name: `nightly`
+   --> /home/arch/turso-work/wt/t18-batch/core/batch_compute/kernels.rs:238:9
+    |
+238 |     any(nightly, avx512_unstable)
+    |         ^^^^^^^
+    |
+    = help: consider using a Cargo feature instead
+    = help: or consider adding in `Cargo.toml` the `check-cfg` lint config for the lint:
+             [lints.rust]
+             unexpected_cfgs = { level = "warn", check-cfg = ['cfg(nightly)'] }
+    = help: or consider adding `println!("cargo::rustc-check-cfg=cfg(nightly)");` to the top of the `build.rs`
+    = note: see <https://doc.rust-lang.org/nightly/rustc/check-cfg/cargo-specifics.html> for more information about checking conditional configuration
+
+warning: unexpected `cfg` condition name: `avx512_unstable`
+   --> /home/arch/turso-work/wt/t18-batch/core/batch_compute/kernels.rs:238:18
+    |
+238 |     any(nightly, avx512_unstable)
+    |                  ^^^^^^^^^^^^^^^
+    |
+    = help: consider using a Cargo feature instead
+    = help: or consider adding in `Cargo.toml` the `check-cfg` lint config for the lint:
+             [lints.rust]
+             unexpected_cfgs = { level = "warn", check-cfg = ['cfg(avx512_unstable)'] }
+    = help: or consider adding `println!("cargo::rustc-check-cfg=cfg(avx512_unstable)");` to the top of the `build.rs`
+    = note: see <https://doc.rust-lang.org/nightly/rustc/check-cfg/cargo-specifics.html> for more information about checking conditional configuration
+
+warning: unexpected `cfg` condition name: `nightly`
+  --> /home/arch/turso-work/wt/t18-batch/core/batch_compute/kernels.rs:73:13
+   |
+73 |         any(nightly, avx512_unstable)
+   |             ^^^^^^^
+   |
+   = help: consider using a Cargo feature instead
+   = help: or consider adding in `Cargo.toml` the `check-cfg` lint config for the lint:
+            [lints.rust]
+            unexpected_cfgs = { level = "warn", check-cfg = ['cfg(nightly)'] }
+   = help: or consider adding `println!("cargo::rustc-check-cfg=cfg(nightly)");` to the top of the `build.rs`
+   = note: see <https://doc.rust-lang.org/nightly/rustc/check-cfg/cargo-specifics.html> for more information about checking conditional configuration
+
+warning: unexpected `cfg` condition name: `avx512_unstable`
+  --> /home/arch/turso-work/wt/t18-batch/core/batch_compute/kernels.rs:73:22
+   |
+73 |         any(nightly, avx512_unstable)
+   |                      ^^^^^^^^^^^^^^^
+   |
+   = help: consider using a Cargo feature instead
+   = help: or consider adding in `Cargo.toml` the `check-cfg` lint config for the lint:
+            [lints.rust]
+            unexpected_cfgs = { level = "warn", check-cfg = ['cfg(avx512_unstable)'] }
+   = help: or consider adding `println!("cargo::rustc-check-cfg=cfg(avx512_unstable)");` to the top of the `build.rs`
+   = note: see <https://doc.rust-lang.org/nightly/rustc/check-cfg/cargo-specifics.html> for more information about checking conditional configuration
+
+warning: unexpected `cfg` condition name: `nightly`
+   --> /home/arch/turso-work/wt/t18-batch/core/batch_compute/kernels.rs:110:13
+    |
+110 |         any(nightly, avx512_unstable)
+    |             ^^^^^^^
+    |
+    = help: consider using a Cargo feature instead
+    = help: or consider adding in `Cargo.toml` the `check-cfg` lint config for the lint:
+             [lints.rust]
+             unexpected_cfgs = { level = "warn", check-cfg = ['cfg(nightly)'] }
+    = help: or consider adding `println!("cargo::rustc-check-cfg=cfg(nightly)");` to the top of the `build.rs`
+    = note: see <https://doc.rust-lang.org/nightly/rustc/check-cfg/cargo-specifics.html> for more information about checking conditional configuration
+
+warning: unexpected `cfg` condition name: `avx512_unstable`
+   --> /home/arch/turso-work/wt/t18-batch/core/batch_compute/kernels.rs:110:22
+    |
+110 |         any(nightly, avx512_unstable)
+    |                      ^^^^^^^^^^^^^^^
+    |
+    = help: consider using a Cargo feature instead
+    = help: or consider adding in `Cargo.toml` the `check-cfg` lint config for the lint:
+             [lints.rust]
+             unexpected_cfgs = { level = "warn", check-cfg = ['cfg(avx512_unstable)'] }
+    = help: or consider adding `println!("cargo::rustc-check-cfg=cfg(avx512_unstable)");` to the top of the `build.rs`
+    = note: see <https://doc.rust-lang.org/nightly/rustc/check-cfg/cargo-specifics.html> for more information about checking conditional configuration
+
+warning: `probe-t18` (lib) generated 15 warnings
+    Finished `release` profile [optimized] target(s) in 0.36s
+build-exit:0

@@ -1,8 +1,8 @@
 # T09 — Dense RAM prefix cache
 
-Status: REVIEW (slice 1 standalone cache struct, unwired; independent review pending).
+Status: REVIEW (slice 1 standalone cache struct, unwired; review APPROVE-WITH-FIXES applied in `debe69bb93`).
 
-Branch: `t09-dense-cache` = `a8c386255a` + `0e90c8aa68`, stacked on `t08-matryoshka` tip `25d5133518` (which stacks on `t06-vector`). Worktree `wt/t09-densecache`. Base pin `0a340583ea`. Contract: `~/turso-work/AGENTS.md`, goal `goals/T09-dense-vector-cache.md`.
+Branch: `t09-dense-cache` = `a8c386255a` + `0e90c8aa68` + `debe69bb93`, stacked on `t08-matryoshka` tip `25d5133518` (which stacks on `t06-vector`). Worktree `wt/t09-densecache`. Base pin `0a340583ea`. Contract: `~/turso-work/AGENTS.md`, goal `goals/T09-dense-vector-cache.md`.
 
 ## Design (from audit)
 
@@ -36,9 +36,13 @@ New `core/vector/dense_prefix_cache.rs` (wired like T08: `pub mod` under `bench`
 `benches/dense_prefix_cache_benchmark.rs`, 4096 rows × prefix 128 of 512-d (`reports/raw/T09/bench-run2.log`):
 
 - cache prefix scan (ordered `iter_prefixes` + `prefix_cosine_f32`): **~367 µs** (1.43 Gelem/s);
-- record-decode proxy (per-row owned-copy `Vector::from_slice_owned` + prefix cosine, no B-tree seek — an honest proxy, not the full toy-IVF path): **~636 µs**.
+- record-decode proxy (per-row owned-copy `Vector::from_slice_owned` + prefix cosine, no B-tree seek — an honest proxy, not the full toy-IVF path): **~580–643 µs across runs (582 µs run 2, 643 µs run 3 after review fixes; cache scan ~366–367 µs both runs).**
 
 The first bench run used per-row `get(rowid)` (linear search) inside the scan and measured 2.22 ms — a quadratic artifact of the bench, fixed by `iter_prefixes()` in `0e90c8aa68` (first-run log `bench-run.log` retained).
+
+## Review fixes (`debe69bb93`)
+
+Independent review: APPROVE-WITH-FIXES (slice 1 unwired; wiring blocked until these landed). Applied: oversize publish no longer bumps generation (prior tokens keep serving) and `publish` returns `(token, admitted)`; module docs state epoch-replacement/FIFO semantics (no multi-segment LRU claim), publisher contract (committed rows only, unique rowids enforced at stage), and the Arc-holder revalidation contract; generation rechecked under the read lock (TOCTOU closed); stage rejects non-finite prefix coordinates, `prefix_norm_sq > total_norm^2` (1e-6 slack), and total norms overflowing f32; `prefix_norm_sq` now rounds DOWN (suffix-bound soundness) while totals round up. Tests: 5 PASS (`test-dense-cache4.log`) incl. identity mismatch, true FIFO eviction, oversize-preserves-prior, stage rejections, concurrent publish/readers asserting exact row data. Remaining slice-2 gates: epoch redesign decision for incremental publishes, real tx-hook rollback tests, `prefix_len` consumer check (documented).
 
 ## Limitations / deferred
 

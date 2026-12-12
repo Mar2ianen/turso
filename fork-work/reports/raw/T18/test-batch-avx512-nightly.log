@@ -1,0 +1,346 @@
+   Compiling proc-macro2 v1.0.94
+   Compiling quote v1.0.45
+   Compiling unicode-ident v1.0.18
+   Compiling cfg-if v1.0.0
+   Compiling libc v0.2.186
+   Compiling autocfg v1.4.0
+   Compiling version_check v0.9.5
+   Compiling typenum v1.18.0
+   Compiling semver v1.0.26
+   Compiling generic-array v0.14.7
+   Compiling stable_deref_trait v1.2.0
+   Compiling memchr v2.7.6
+   Compiling syn v2.0.100
+   Compiling getrandom v0.2.15
+   Compiling rand_core v0.6.4
+   Compiling find-msvc-tools v0.1.9
+   Compiling shlex v1.3.0
+   Compiling cc v1.2.59
+   Compiling rustc_version v0.4.1
+   Compiling num-traits v0.2.19
+   Compiling regex-syntax v0.8.5
+   Compiling getrandom v0.3.2
+   Compiling crypto-common v0.1.6
+   Compiling once_cell v1.21.3
+   Compiling pin-project-lite v0.2.16
+   Compiling writeable v0.6.3
+   Compiling rustversion v1.0.20
+   Compiling smallvec v1.15.1
+   Compiling aho-corasick v1.1.3
+   Compiling slab v0.4.9
+   Compiling litemap v0.8.2
+   Compiling zerocopy v0.8.26
+   Compiling bitflags v2.13.2
+   Compiling serde_core v1.0.228
+   Compiling regex-automata v0.4.13
+   Compiling synstructure v0.13.1
+   Compiling tracing-core v0.1.33
+   Compiling futures-sink v0.3.31
+   Compiling foldhash v0.1.5
+   Compiling log v0.4.27
+   Compiling futures-core v0.3.31
+   Compiling libm v0.2.11
+   Compiling utf8_iter v1.0.4
+   Compiling serde v1.0.228
+   Compiling futures-channel v0.3.31
+   Compiling hashbrown v0.15.2
+   Compiling inout v0.1.4
+   Compiling futures-io v0.3.31
+   Compiling vcpkg v0.2.15
+   Compiling pkg-config v0.3.32
+   Compiling utf8parse v0.2.2
+   Compiling icu_locale_data v2.2.0
+   Compiling cpufeatures v0.2.17
+   Compiling pin-utils v0.1.0
+   Compiling icu_normalizer_data v2.2.0
+   Compiling subtle v2.6.1
+   Compiling futures-task v0.3.31
+   Compiling universal-hash v0.5.1
+   Compiling libsqlite3-sys v0.35.0
+   Compiling anstyle-parse v0.2.6
+   Compiling cipher v0.4.4
+   Compiling ppv-lite86 v0.2.21
+   Compiling rand_core v0.9.3
+   Compiling num-integer v0.1.46
+   Compiling rstest_macros v0.18.2
+   Compiling lock_api v0.4.13
+   Compiling memoffset v0.9.1
+   Compiling lazy_static v1.5.0
+   Compiling getrandom v0.4.2
+   Compiling icu_collator_data v2.2.0
+   Compiling anstyle-query v1.1.2
+   Compiling thiserror v2.0.16
+   Compiling colorchoice v1.0.3
+   Compiling crossbeam-utils v0.8.21
+   Compiling syn v1.0.109
+   Compiling anstyle v1.0.10
+   Compiling opaque-debug v0.3.1
+   Compiling parking_lot_core v0.9.11
+   Compiling rustix v1.0.7
+   Compiling is_terminal_polyfill v1.70.1
+   Compiling equivalent v1.0.2
+   Compiling rustix v0.38.44
+   Compiling heck v0.5.0
+   Compiling anstream v0.6.18
+   Compiling regex v1.12.2
+   Compiling polyval v0.6.2
+   Compiling anodized-core v0.5.1
+   Compiling sharded-slab v0.1.7
+   Compiling num-bigint v0.4.6
+   Compiling rand_chacha v0.9.0
+   Compiling matchers v0.2.0
+   Compiling tracing-log v0.2.0
+   Compiling env_filter v0.1.3
+   Compiling thread_local v1.1.8
+   Compiling simsimd v6.5.3
+   Compiling aegis v0.9.8
+   Compiling crc32c v0.6.8
+   Compiling branches v0.4.3
+   Compiling uncased v0.9.10
+   Compiling serde_json v1.0.140
+   Compiling relative-path v1.9.3
+   Compiling nu-ansi-term v0.50.1
+   Compiling allocator-api2 v0.2.21
+   Compiling unicode-width v0.1.14
+   Compiling linux-raw-sys v0.4.15
+   Compiling cfg_aliases v0.2.2
+   Compiling linux-raw-sys v0.9.3
+   Compiling glob v0.3.2
+   Compiling turso_ext v0.9.0-pre.8 (/home/arch/turso-work/wt/t18-batch/extensions/core)
+   Compiling foldhash v0.2.0
+   Compiling write16 v1.0.0
+   Compiling iana-time-zone v0.1.62
+   Compiling utf16_iter v1.0.5
+   Compiling scopeguard v1.2.0
+   Compiling hashbrown v0.17.1
+   Compiling chrono v0.4.42
+   Compiling turso_core v0.9.0-pre.8 (/home/arch/turso-work/wt/t18-batch/core)
+   Compiling anodized-logic v0.5.1
+   Compiling env_logger v0.11.7
+   Compiling rand v0.9.4
+   Compiling ghash v0.5.1
+   Compiling indexmap v2.11.1
+   Compiling sdiff v0.1.1
+   Compiling ctr v0.9.2
+   Compiling aes v0.8.4
+   Compiling hashlink v0.10.0
+   Compiling rapidhash v4.1.1
+   Compiling float-cmp v0.10.0
+   Compiling aead v0.5.2
+   Compiling rand v0.8.6
+   Compiling siphasher v1.0.1
+   Compiling fallible-streaming-iterator v0.1.9
+   Compiling futures-timer v3.0.3
+   Compiling fastrand v2.3.0
+   Compiling itoa v1.0.15
+   Compiling softaes v0.1.3
+   Compiling fallible-iterator v0.3.0
+   Compiling sha1_smol v1.0.1
+   Compiling ryu v1.0.20
+   Compiling byteorder v1.5.0
+   Compiling rusqlite v0.37.0
+   Compiling uuid v1.17.0
+   Compiling tempfile v3.20.0
+   Compiling quickcheck v1.0.3
+   Compiling fastbloom v0.14.1
+   Compiling aes-gcm v0.10.3
+   Compiling asserting v0.16.0
+   Compiling parking_lot v0.12.4
+   Compiling crossbeam-epoch v0.9.18
+   Compiling intrusive-collections v0.9.7
+   Compiling twox-hash v2.1.1
+   Compiling memory-stats v1.2.0
+   Compiling libloading v0.8.6
+   Compiling either v1.15.0
+   Compiling sorted-vec v0.8.6
+   Compiling arc-swap v1.7.1
+   Compiling allocator-api2 v0.4.0
+   Compiling cfg_block v0.1.1
+   Compiling hex v0.4.3
+   Compiling simdutf8 v0.1.5
+   Compiling rustc-hash v2.1.1
+   Compiling pastey v0.2.1
+   Compiling bumpalo v3.17.0
+   Compiling zerofrom-derive v0.1.6
+   Compiling yoke-derive v0.8.2
+   Compiling zerovec-derive v0.11.3
+   Compiling zerofrom v0.1.6
+   Compiling displaydoc v0.2.5
+   Compiling yoke v0.8.2
+   Compiling futures-macro v0.3.31
+   Compiling zerovec v0.11.6
+   Compiling zerotrie v0.2.4
+   Compiling tracing-attributes v0.1.28
+   Compiling tinystr v0.8.3
+   Compiling icu_locale_core v2.2.0
+   Compiling potential_utf v0.1.5
+   Compiling icu_collections v2.2.0
+   Compiling futures-util v0.3.31
+   Compiling tracing v0.1.41
+   Compiling bytemuck_derive v1.9.3
+   Compiling icu_provider v2.2.0
+   Compiling bytemuck v1.23.1
+   Compiling strum_macros v0.26.4
+   Compiling turso_macros v0.9.0-pre.8 (/home/arch/turso-work/wt/t18-batch/macros)
+   Compiling futures-executor v0.3.31
+   Compiling thiserror-impl v2.0.16
+   Compiling miette-derive v7.6.0
+   Compiling strum v0.26.3
+   Compiling futures v0.3.31
+   Compiling icu_locale v2.2.0
+   Compiling miette v7.6.0
+   Compiling icu_properties v2.2.0
+   Compiling icu_normalizer v2.2.0
+   Compiling tracing-subscriber v0.3.20
+   Compiling aristo-macros v0.4.1
+   Compiling anodized-macros v0.5.1
+   Compiling test-log-macros v0.2.17
+   Compiling test-log v0.2.17
+   Compiling anodized v0.5.1
+   Compiling aristo v0.4.1
+   Compiling icu_collator v2.2.0
+   Compiling rstest v0.18.2
+   Compiling roaring v0.11.2
+   Compiling pack1 v1.0.0
+   Compiling polling v3.7.4
+   Compiling quickcheck_macros v1.0.0
+   Compiling turso_ast v0.9.0-pre.8 (/home/arch/turso-work/wt/t18-batch/ast)
+error[E0635]: unknown feature `clone_from_ref`
+ --> core/lib.rs:6:9
+  |
+6 |         clone_from_ref,
+  |         ^^^^^^^^^^^^^^
+
+error[E0599]: no function or associated item named `try_clone_from_ref_in` found for struct `std::sync::Arc<[T], alloc::DynAllocator>` in the current scope
+  --> core/alloc/arc/nightly.rs:13:42
+   |
+13 |     std::sync::Arc::<[T], DynAllocator>::try_clone_from_ref_in(slice, DynAllocator::new(alloc))
+   |                                          ^^^^^^^^^^^^^^^^^^^^^ function or associated item not found in `Arc<[T], DynAllocator>`
+   |
+note: if you're trying to build a new `std::sync::Arc<[T], alloc::DynAllocator>`, consider using `std::sync::Arc::<T, A>::from_raw_in` which returns `std::sync::Arc<_, _>`
+  --> /rustc/6b00bc3880198600130e1cf62b8f8a93494488cc/library/alloc/src/sync.rs:1711:5
+help: there is an associated function `from_raw_in` with a similar name
+   |
+13 -     std::sync::Arc::<[T], DynAllocator>::try_clone_from_ref_in(slice, DynAllocator::new(alloc))
+13 +     std::sync::Arc::<[T], DynAllocator>::from_raw_in(slice, DynAllocator::new(alloc))
+   |
+
+error[E0614]: type `()` cannot be dereferenced
+   --> core/alloc/tests.rs:207:5
+    |
+207 |     *values.push_within_capacity(1).unwrap() = 2;
+    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ can't be dereferenced
+
+error[E0308]: mismatched types
+  --> core/batch_compute/kernels.rs:31:5
+   |
+24 | pub fn filter_gt_scalar(data: &[f32], threshold: f32) -> crate::alloc::Vec<u32> {
+   |                                                          ---------------------- expected `std::vec::Vec<u32, alloc::TursoAllocator>` because of return type
+...
+31 |     out
+   |     ^^^ expected `Vec<u32, TursoAllocator>`, found `Vec<u32>`
+   |
+   = note: expected struct `std::vec::Vec<_, alloc::TursoAllocator>`
+              found struct `std::vec::Vec<_, std::alloc::Global>`
+
+error[E0308]: mismatched types
+  --> core/batch_compute/mod.rs:97:5
+   |
+90 | pub fn filter_rows_gt(batch: F32Batch<'_>, col: usize, threshold: f32) -> Vec<u32> {
+   |                                                                           -------- expected `std::vec::Vec<u32, alloc::TursoAllocator>` because of return type
+...
+97 |     out
+   |     ^^^ expected `Vec<u32, TursoAllocator>`, found `Vec<u32>`
+   |
+   = note: expected struct `std::vec::Vec<_, alloc::TursoAllocator>`
+              found struct `std::vec::Vec<_, std::alloc::Global>`
+
+error[E0308]: mismatched types
+   --> core/batch_compute/mod.rs:108:5
+    |
+103 | pub fn project_rows(batch: F32Batch<'_>, indices: &[u32]) -> Vec<f32> {
+    |                                                              -------- expected `std::vec::Vec<f32, alloc::TursoAllocator>` because of return type
+...
+108 |     out
+    |     ^^^ expected `Vec<f32, TursoAllocator>`, found `Vec<f32>`
+    |
+    = note: expected struct `std::vec::Vec<_, alloc::TursoAllocator>`
+               found struct `std::vec::Vec<_, std::alloc::Global>`
+
+error[E0308]: mismatched types
+   --> core/batch_compute/mod.rs:197:16
+    |
+195 | pub fn top_k_smallest(scores: &[f32], k: usize) -> Vec<(usize, f32)> {
+    |                                                    ----------------- expected `std::vec::Vec<(usize, f32), alloc::TursoAllocator>` because of return type
+196 |     if k == 0 {
+197 |         return Vec::new();
+    |                ^^^^^^^^^^ expected `Vec<(usize, f32), TursoAllocator>`, found `Vec<_>`
+    |
+    = note: expected struct `std::vec::Vec<(usize, f32), alloc::TursoAllocator>`
+               found struct `std::vec::Vec<_, std::alloc::Global>`
+
+error[E0277]: a value of type `std::vec::Vec<(usize, f32), alloc::TursoAllocator>` cannot be built from an iterator over elements of type `(usize, f32)`
+   --> core/batch_compute/mod.rs:214:10
+    |
+214 |         .collect();
+    |          ^^^^^^^ value of type `std::vec::Vec<(usize, f32), alloc::TursoAllocator>` cannot be built from `std::iter::Iterator<Item=(usize, f32)>`
+    |
+    = help: the trait `FromIterator<(usize, f32)>` is not implemented for `std::vec::Vec<_, alloc::TursoAllocator>`
+            but it is implemented for `std::vec::Vec<_, std::alloc::Global>`
+    = help: for that trait implementation, expected `std::alloc::Global`, found `alloc::TursoAllocator`
+note: the method call chain might not have had the expected associated types
+   --> core/batch_compute/mod.rs:213:10
+    |
+199 |     let mut heap: BinaryHeap<TopKItem> = BinaryHeap::with_capacity(k.min(scores.len()));
+    |                                          ---------------------------------------------- this expression has type `BinaryHeap<TopKItem>`
+...
+212 |         .into_iter()
+    |          ----------- `Iterator::Item` is `TopKItem` here
+213 |         .map(|item| (item.index, item.score))
+    |          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `Iterator::Item` changed to `(usize, f32)` here
+note: required by a bound in `std::iter::Iterator::collect`
+   --> /rustc/6b00bc3880198600130e1cf62b8f8a93494488cc/library/core/src/iter/traits/iterator.rs:1988:5
+
+error[E0277]: a value of type `std::vec::Vec<f32, alloc::TursoAllocator>` cannot be built from an iterator over elements of type `f32`
+   --> core/batch_compute/mod.rs:236:14
+    |
+236 |             .collect()
+    |              ^^^^^^^ value of type `std::vec::Vec<f32, alloc::TursoAllocator>` cannot be built from `std::iter::Iterator<Item=f32>`
+    |
+    = help: the trait `FromIterator<f32>` is not implemented for `std::vec::Vec<_, alloc::TursoAllocator>`
+            but it is implemented for `std::vec::Vec<_, std::alloc::Global>`
+    = help: for that trait implementation, expected `std::alloc::Global`, found `alloc::TursoAllocator`
+note: the method call chain might not have had the expected associated types
+   --> core/batch_compute/mod.rs:230:14
+    |
+229 |           (0..n)
+    |           ------ this expression has type `Range<usize>`
+230 |               .map(|_| {
+    |  ______________^
+231 | |                 state ^= state << 13;
+232 | |                 state ^= state >> 7;
+233 | |                 state ^= state << 17;
+234 | |                 ((state >> 40) as f32 / (1u64 << 23) as f32) - 1.0
+235 | |             })
+    | |______________^ `Iterator::Item` is `f32` here
+note: required by a bound in `std::iter::Iterator::collect`
+   --> /rustc/6b00bc3880198600130e1cf62b8f8a93494488cc/library/core/src/iter/traits/iterator.rs:1988:5
+
+warning: unused import: `TursoVecExt`
+ --> core/translate/index.rs:1:48
+  |
+1 | use crate::alloc::{TryClone, TursoIteratorExt, TursoVecExt};
+  |                                                ^^^^^^^^^^^
+  |
+  = note: `#[warn(unused_imports)]` on by default
+
+warning: unused import: `TursoVecExt`
+  --> core/translate/optimizer/access_method.rs:10:73
+   |
+10 | use crate::alloc::{TryClone, TursoIteratorExt, TursoTryWithCapacityExt, TursoVecExt};
+   |                                                                         ^^^^^^^^^^^
+
+Some errors have detailed explanations: E0277, E0308, E0599, E0614, E0635.
+For more information about an error, try `rustc --explain E0277`.
+warning: `turso_core` (lib test) generated 2 warnings
+error: could not compile `turso_core` (lib test) due to 9 previous errors; 2 warnings emitted

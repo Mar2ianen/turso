@@ -1,6 +1,6 @@
 # T07 — TurboQuant: report
 
-Status: REVIEW (slice 1; review BLOCKED the QJL normalization, fixed in `09e94ecc3f` with conditional-bias test).
+Status: REVIEW (re-review APPROVE-WITH-FIXES; fixes in `34d4636e80`: stage-1-bits labeling, packed_len div_ceil test, determinism doc tail) (slice 1; review BLOCKED the QJL normalization, fixed in `09e94ecc3f` with conditional-bias test).
 Branch: `t07-turboquant` = `c39f207633` on pinned base `0a340583ea`,
 pushed to fork. Worktree `wt/t07-turboquant`.
 

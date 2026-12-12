@@ -1,0 +1,12 @@
+   Compiling turso_core v0.9.0-pre.8 (/home/arch/turso-work/wt/t06-vector/core)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 36.99s
+     Running unittests lib.rs (/home/arch/turso-work/.shared-target/debug/deps/turso_core-9aed88cfac10577d)
+
+running 4 tests
+test vector::operations::kernels::tests::f8_stats_edge_values ... ok
+test vector::operations::kernels::tests::f8_stats_unaligned_offsets ... ok
+test vector::operations::kernels::tests::f8_stats_matches_scalar_exactly ... ok
+test vector::operations::kernels::tests::f8_stats_huge_dims_exact ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 1964 filtered out; finished in 0.00s
+

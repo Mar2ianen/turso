@@ -1,8 +1,8 @@
 # T15 — Semantic cache (plan cache slice 1)
 
-Status: REVIEW (slice 1 opt-in plan cache; independent review pending).
+Status: REVIEW (slice 1 opt-in plan cache; review APPROVE-WITH-FIXES applied in `d6a13f2f86`).
 
-Branch: `t15-semantic-cache` = `866ebce3cf` + `0ac03a356f` (stray-file removal), on pin `0a340583ea` — note: implemented directly on pin per audit design ("design on pin must not depend on T14 branch"); canonicalization seam becomes fold-normalized once T14 integrates. Worktree `wt/t15-semantic`. Goal `goals/T15-semantic-cache.md`, contract `~/turso-work/AGENTS.md`.
+Branch: `t15-semantic-cache` = `866ebce3cf` + `0ac03a356f` (stray-file removal) + `d6a13f2f86` (review fixes), on pin `0a340583ea` — note: implemented directly on pin per audit design ("design on pin must not depend on T14 branch"); canonicalization seam becomes fold-normalized once T14 integrates. Worktree `wt/t15-semantic`. Goal `goals/T15-semantic-cache.md`, contract `~/turso-work/AGENTS.md`.
 
 ## Audit findings (load-bearing)
 
@@ -40,6 +40,10 @@ Branch: `t15-semantic-cache` = `866ebce3cf` + `0ac03a356f` (stray-file removal),
 - stats after on-run: 16637 hits / 1 miss / 1 insert.
 
 Lookup is post-parse, so parsing still dominates prepare latency; a pre-parse L0 fast path is deferred pending a parse-vs-translate cost split.
+
+## Review fixes (`d6a13f2f86`)
+
+Independent review: APPROVE-WITH-FIXES (no silent-wrong-results hole; execution-time cookie backstop verified). Applied: **F1** cookies now include attached-catalog ids via a fallible lookup (previously only lazily staged schemas — plain `SELECT FROM aux.t` was keyed without aux's cookie); **F2** fallible cookie lookup (detach race no longer panics) and temp cookie `0` without constructing an empty temp schema per prepare; **F3** generation+cookies rechecked immediately before insert; **F4** tests added: attached same-connection DDL misses (hits unchanged — discriminating), attached other-connection DDL correct results, EXPLAIN QUERY PLAN bypass, INSERT..SELECT / UPDATE..FROM hits, temp-table reuse. 12/12 PASS (`test-plan-cache4.log`).
 
 ## Limitations / deferred
 

@@ -1,0 +1,8 @@
+== Zen5 new-laptop (AI 9 H 365)
+avx2=true avx512bw=true
+PROBE-OK
+exit:0
+== Zen4 old-laptop (8745H)
+avx2=true avx512bw=true
+PROBE-OK
+exit:0

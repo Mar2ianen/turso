@@ -1,0 +1,122 @@
+   Compiling stable_deref_trait v1.2.0
+   Compiling cc v1.2.59
+   Compiling crypto-common v0.1.6
+   Compiling smallvec v1.15.1
+   Compiling yoke v0.8.2
+   Compiling aho-corasick v1.1.3
+   Compiling bitflags v2.13.2
+   Compiling zerovec v0.11.6
+   Compiling serde_core v1.0.228
+   Compiling zerotrie v0.2.4
+   Compiling tinystr v0.8.3
+   Compiling icu_locale_core v2.2.0
+   Compiling potential_utf v0.1.5
+   Compiling regex-automata v0.4.13
+   Compiling serde v1.0.228
+   Compiling futures-sink v0.3.31
+   Compiling icu_provider v2.2.0
+   Compiling futures-channel v0.3.31
+   Compiling icu_collections v2.2.0
+   Compiling futures-io v0.3.31
+   Compiling universal-hash v0.5.1
+   Compiling futures-util v0.3.31
+   Compiling libsqlite3-sys v0.35.0
+   Compiling cipher v0.4.4
+   Compiling rstest_macros v0.18.2
+   Compiling syn v1.0.109
+   Compiling rustix v1.0.7
+   Compiling anstream v0.6.18
+   Compiling regex v1.12.2
+   Compiling futures-executor v0.3.31
+   Compiling polyval v0.6.2
+   Compiling matchers v0.2.0
+   Compiling simsimd v6.5.3
+   Compiling aegis v0.9.8
+   Compiling linux-raw-sys v0.9.3
+   Compiling relative-path v1.9.3
+   Compiling turso_core v0.9.0-pre.8 (/home/arch/turso-work/wt/integration/core)
+   Compiling icu_normalizer v2.2.0
+   Compiling rustix v0.38.44
+   Compiling tracing-subscriber v0.3.20
+   Compiling env_logger v0.11.7
+   Compiling icu_locale v2.2.0
+   Compiling ghash v0.5.1
+   Compiling parking_lot_core v0.9.11
+   Compiling futures v0.3.31
+   Compiling indexmap v2.11.1
+   Compiling ctr v0.9.2
+   Compiling aes v0.8.4
+   Compiling icu_properties v2.2.0
+   Compiling aead v0.5.2
+   Compiling rand v0.8.6
+   Compiling futures-timer v3.0.3
+   Compiling tempfile v3.20.0
+   Compiling quickcheck v1.0.3
+   Compiling icu_collator v2.2.0
+   Compiling rstest v0.18.2
+   Compiling serde_json v1.0.140
+   Compiling rusqlite v0.37.0
+   Compiling uuid v1.17.0
+   Compiling test-log v0.2.17
+   Compiling aes-gcm v0.10.3
+   Compiling asserting v0.16.0
+   Compiling anodized v0.5.1
+   Compiling parking_lot v0.12.4
+   Compiling turso_ast v0.9.0-pre.8 (/home/arch/turso-work/wt/integration/ast)
+   Compiling polling v3.7.4
+   Compiling memory-stats v1.2.0
+   Compiling either v1.15.0
+   Compiling quickcheck_macros v1.0.0
+warning: variable does not need to be mutable
+   --> core/embedding/mod.rs:566:13
+    |
+566 |         let mut provider = MockProvider::new("v1");
+    |             ----^^^^^^^^
+    |             |
+    |             help: remove this `mut`
+    |
+    = note: `#[warn(unused_mut)]` on by default
+
+warning: variable does not need to be mutable
+   --> core/embedding/mod.rs:587:13
+    |
+587 |         let mut provider = MockProvider::new("v1");
+    |             ----^^^^^^^^
+    |             |
+    |             help: remove this `mut`
+
+warning: variable does not need to be mutable
+   --> core/embedding/mod.rs:636:13
+    |
+636 |         let mut provider = MockProvider::new("v1");
+    |             ----^^^^^^^^
+    |             |
+    |             help: remove this `mut`
+
+warning: `turso_core` (lib test) generated 3 warnings (run `cargo fix --lib -p turso_core --tests` to apply 3 suggestions)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 48.84s
+     Running unittests lib.rs (/home/arch/turso-work/.shared-target/debug/deps/turso_core-9aed88cfac10577d)
+
+running 19 tests
+test batch_compute::tests::batch_shape_validation ... ok
+test batch_compute::kernels::tests::kernels_handle_nonfinite_and_empty ... ok
+test batch_compute::tests::zero_vector_cosine_conventions ... ok
+test batch_compute::tests::project_and_filter_roundtrip ... ok
+test batch_compute::tests::top_k_matches_sorted_oracle ... ok
+test batch_compute::tests::distance_batch_matches_per_row_kernels ... ok
+test vector::dense_prefix_cache::tests::stage_rejects_invalid_rows_and_rounds_norms_conservatively ... ok
+test vector::dense_prefix_cache::tests::stale_generation_and_snapshot_rejected ... ok
+test vector::matryoshka::tests::matryoshka_corpus_eval ... ignored, env-gated lab corpus dump (T08_CORPUS_DIR), see fork-work/bench/t08/preprocess_dump.py
+test vector::dense_prefix_cache::tests::byte_budget_fifo_eviction_and_oversize_preserves_prior ... ok
+test batch_compute::kernels::tests::kernels_match_scalar_on_length_sweep ... ok
+test vector::matryoshka::tests::cascade_approx_and_errors ... ok
+test vector::matryoshka::tests::cascade_validation_edges ... ok
+test vector::matryoshka::tests::prefix_cosine_renormalizes ... ok
+test vector::dense_prefix_cache::tests::discard_staged_leaves_published_state_untouched ... ok
+test vector::matryoshka::tests::f8_prefix_matches_dequantized_oracle ... ok
+test vector::dense_prefix_cache::tests::concurrent_publish_and_readers_never_serve_wrong_row ... ok
+test vector::matryoshka::tests::cascade_pruning_fires_near_full_prefix ... ok
+test vector::matryoshka::tests::cascade_exact_bounded_matches_brute_force ... ok
+
+test result: ok. 18 passed; 0 failed; 1 ignored; 0 measured; 2012 filtered out; finished in 0.04s
+

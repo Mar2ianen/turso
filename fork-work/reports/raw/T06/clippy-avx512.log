@@ -1,0 +1,44 @@
+   Compiling proc-macro2 v1.0.94
+   Compiling thiserror v2.0.16
+   Compiling turso_core v0.9.0-pre.8 (/home/arch/turso-work/wt/t06-vector/core)
+   Compiling quote v1.0.45
+   Compiling syn v2.0.100
+   Compiling synstructure v0.13.1
+   Compiling anodized-core v0.5.1
+   Compiling zerofrom-derive v0.1.6
+   Compiling yoke-derive v0.8.2
+   Compiling zerovec-derive v0.11.3
+   Compiling displaydoc v0.2.5
+   Compiling bytemuck_derive v1.9.3
+   Compiling strum_macros v0.26.4
+   Compiling tracing-attributes v0.1.28
+    Checking zerofrom v0.1.6
+    Checking yoke v0.8.2
+    Checking zerovec v0.11.6
+    Checking zerotrie v0.2.4
+    Checking bytemuck v1.23.1
+    Checking tinystr v0.8.3
+    Checking potential_utf v0.1.5
+   Compiling miette-derive v7.6.0
+    Checking icu_locale_core v2.2.0
+    Checking icu_collections v2.2.0
+   Compiling thiserror-impl v2.0.16
+   Compiling turso_macros v0.9.0-pre.8 (/home/arch/turso-work/wt/t06-vector/macros)
+    Checking icu_provider v2.2.0
+    Checking icu_normalizer v2.2.0
+    Checking miette v7.6.0
+    Checking icu_properties v2.2.0
+    Checking icu_locale v2.2.0
+    Checking strum v0.26.3
+    Checking tracing v0.1.41
+   Compiling aristo-macros v0.4.1
+   Compiling anodized-macros v0.5.1
+    Checking icu_collator v2.2.0
+    Checking aristo v0.4.1
+    Checking polling v3.7.4
+    Checking anodized v0.5.1
+    Checking pack1 v1.0.0
+    Checking roaring v0.11.2
+    Checking turso_ext v0.9.0-pre.8 (/home/arch/turso-work/wt/t06-vector/extensions/core)
+    Checking turso_ast v0.9.0-pre.8 (/home/arch/turso-work/wt/t06-vector/ast)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 38.35s

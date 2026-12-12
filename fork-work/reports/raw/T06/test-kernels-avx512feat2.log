@@ -1,0 +1,121 @@
+   Compiling turso_core v0.9.0-pre.8 (/home/arch/turso-work/wt/t06-vector/core)
+error[E0428]: the name `f8_stats` is defined multiple times
+   --> core/vector/operations/kernels.rs:219:1
+    |
+68  | pub fn f8_stats(q1: &[u8], q2: &[u8]) -> F8Stats {
+    | ------------------------------------------------ previous definition of the value `f8_stats` here
+...
+219 | pub fn f8_stats(q1: &[u8], q2: &[u8]) -> F8Stats {
+    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `f8_stats` redefined here
+    |
+    = note: `f8_stats` must be defined only once in the value namespace of this module
+
+error[E0428]: the name `f8_stats_avx2` is defined multiple times
+   --> core/vector/operations/kernels.rs:255:1
+    |
+104 | unsafe fn f8_stats_avx2(q1: &[u8], q2: &[u8]) -> F8Stats {
+    | -------------------------------------------------------- previous definition of the value `f8_stats_avx2` here
+...
+255 | unsafe fn f8_stats_avx2(q1: &[u8], q2: &[u8]) -> F8Stats {
+    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `f8_stats_avx2` redefined here
+    |
+    = note: `f8_stats_avx2` must be defined only once in the value namespace of this module
+
+error[E0428]: the name `f8_stats_avx512` is defined multiple times
+   --> core/vector/operations/kernels.rs:313:1
+    |
+162 | unsafe fn f8_stats_avx512(q1: &[u8], q2: &[u8]) -> F8Stats {
+    | ---------------------------------------------------------- previous definition of the value `f8_stats_avx512` here
+...
+313 | unsafe fn f8_stats_avx512(q1: &[u8], q2: &[u8]) -> F8Stats {
+    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `f8_stats_avx512` redefined here
+    |
+    = note: `f8_stats_avx512` must be defined only once in the value namespace of this module
+
+error[E0308]: mismatched types
+   --> core/vector/operations/kernels.rs:339:43
+    |
+339 |               let a1 = _mm512_cvtepu8_epi16(_mm_loadu_si128(
+    |  ______________________--------------------_^
+    | |                      |
+    | |                      arguments to this function are incorrect
+340 | |                 q1.as_ptr().add(i + 32 * half) as *const __m128i
+341 | |             ));
+    | |_____________^ expected `__m256i`, found `__m128i`
+    |
+note: function defined here
+   --> /rustc/6b00bc3880198600130e1cf62b8f8a93494488cc/library/core/src/../../stdarch/crates/core_arch/src/x86/avx512bw.rs:11014:8
+
+error[E0308]: mismatched types
+   --> core/vector/operations/kernels.rs:344:38
+    |
+344 |                   _mm512_cvtepu8_epi16(_mm_loadu_si128(
+    |  _________________--------------------_^
+    | |                 |
+    | |                 arguments to this function are incorrect
+345 | |                     q1.as_ptr().add(i + 16 + 32 * half) as *const __m128i
+346 | |                 )),
+    | |_________________^ expected `__m256i`, found `__m128i`
+    |
+note: function defined here
+   --> /rustc/6b00bc3880198600130e1cf62b8f8a93494488cc/library/core/src/../../stdarch/crates/core_arch/src/x86/avx512bw.rs:11014:8
+
+error[E0308]: mismatched types
+   --> core/vector/operations/kernels.rs:344:17
+    |
+342 |               let a1 = _mm512_inserti64x4(
+    |                        ------------------ arguments to this function are incorrect
+343 |                   a1,
+344 | /                 _mm512_cvtepu8_epi16(_mm_loadu_si128(
+345 | |                     q1.as_ptr().add(i + 16 + 32 * half) as *const __m128i
+346 | |                 )),
+    | |__________________^ expected `__m256i`, found `__m512i`
+    |
+note: function defined here
+   --> /rustc/6b00bc3880198600130e1cf62b8f8a93494488cc/library/core/src/../../stdarch/crates/core_arch/src/x86/avx512f.rs:25595:8
+
+error[E0308]: mismatched types
+   --> core/vector/operations/kernels.rs:349:43
+    |
+349 |               let a2 = _mm512_cvtepu8_epi16(_mm_loadu_si128(
+    |  ______________________--------------------_^
+    | |                      |
+    | |                      arguments to this function are incorrect
+350 | |                 q2.as_ptr().add(i + 32 * half) as *const __m128i
+351 | |             ));
+    | |_____________^ expected `__m256i`, found `__m128i`
+    |
+note: function defined here
+   --> /rustc/6b00bc3880198600130e1cf62b8f8a93494488cc/library/core/src/../../stdarch/crates/core_arch/src/x86/avx512bw.rs:11014:8
+
+error[E0308]: mismatched types
+   --> core/vector/operations/kernels.rs:354:38
+    |
+354 |                   _mm512_cvtepu8_epi16(_mm_loadu_si128(
+    |  _________________--------------------_^
+    | |                 |
+    | |                 arguments to this function are incorrect
+355 | |                     q2.as_ptr().add(i + 16 + 32 * half) as *const __m128i
+356 | |                 )),
+    | |_________________^ expected `__m256i`, found `__m128i`
+    |
+note: function defined here
+   --> /rustc/6b00bc3880198600130e1cf62b8f8a93494488cc/library/core/src/../../stdarch/crates/core_arch/src/x86/avx512bw.rs:11014:8
+
+error[E0308]: mismatched types
+   --> core/vector/operations/kernels.rs:354:17
+    |
+352 |               let a2 = _mm512_inserti64x4(
+    |                        ------------------ arguments to this function are incorrect
+353 |                   a2,
+354 | /                 _mm512_cvtepu8_epi16(_mm_loadu_si128(
+355 | |                     q2.as_ptr().add(i + 16 + 32 * half) as *const __m128i
+356 | |                 )),
+    | |__________________^ expected `__m256i`, found `__m512i`
+    |
+note: function defined here
+   --> /rustc/6b00bc3880198600130e1cf62b8f8a93494488cc/library/core/src/../../stdarch/crates/core_arch/src/x86/avx512f.rs:25595:8
+
+Some errors have detailed explanations: E0308, E0428.
+For more information about an error, try `rustc --explain E0308`.
+error: could not compile `turso_core` (lib test) due to 9 previous errors

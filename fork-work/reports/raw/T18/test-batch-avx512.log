@@ -1,0 +1,68 @@
+   Compiling proc-macro2 v1.0.94
+   Compiling thiserror v2.0.16
+   Compiling turso_core v0.9.0-pre.8 (/home/arch/turso-work/wt/t18-batch/core)
+   Compiling quote v1.0.45
+   Compiling syn v2.0.100
+   Compiling syn v1.0.109
+   Compiling synstructure v0.13.1
+   Compiling anodized-core v0.5.1
+   Compiling quickcheck_macros v1.0.0
+   Compiling zerofrom-derive v0.1.6
+   Compiling yoke-derive v0.8.2
+   Compiling zerovec-derive v0.11.3
+   Compiling displaydoc v0.2.5
+   Compiling tracing-attributes v0.1.28
+   Compiling futures-macro v0.3.31
+   Compiling bytemuck_derive v1.9.3
+   Compiling zerofrom v0.1.6
+   Compiling yoke v0.8.2
+   Compiling zerovec v0.11.6
+   Compiling zerotrie v0.2.4
+   Compiling tracing v0.1.41
+   Compiling futures-util v0.3.31
+   Compiling bytemuck v1.23.1
+   Compiling tinystr v0.8.3
+   Compiling potential_utf v0.1.5
+   Compiling icu_locale_core v2.2.0
+   Compiling icu_collections v2.2.0
+   Compiling thiserror-impl v2.0.16
+   Compiling miette-derive v7.6.0
+   Compiling icu_provider v2.2.0
+   Compiling strum_macros v0.26.4
+   Compiling turso_macros v0.9.0-pre.8 (/home/arch/turso-work/wt/t18-batch/macros)
+   Compiling miette v7.6.0
+   Compiling futures-executor v0.3.31
+   Compiling futures v0.3.31
+   Compiling icu_properties v2.2.0
+   Compiling icu_locale v2.2.0
+   Compiling icu_normalizer v2.2.0
+   Compiling strum v0.26.3
+   Compiling tracing-subscriber v0.3.20
+   Compiling test-log-macros v0.2.17
+   Compiling aristo-macros v0.4.1
+   Compiling rstest_macros v0.18.2
+   Compiling anodized-macros v0.5.1
+   Compiling anodized v0.5.1
+   Compiling aristo v0.4.1
+   Compiling icu_collator v2.2.0
+   Compiling test-log v0.2.17
+   Compiling roaring v0.11.2
+   Compiling pack1 v1.0.0
+   Compiling rstest v0.18.2
+   Compiling polling v3.7.4
+   Compiling turso_ext v0.9.0-pre.8 (/home/arch/turso-work/wt/t18-batch/extensions/core)
+   Compiling turso_ast v0.9.0-pre.8 (/home/arch/turso-work/wt/t18-batch/ast)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 51.69s
+     Running unittests lib.rs (/home/arch/turso-work/.shared-target/debug/deps/turso_core-55ac4b63e2dd860b)
+
+running 7 tests
+test batch_compute::tests::batch_shape_validation ... ok
+test batch_compute::kernels::tests::kernels_handle_nonfinite_and_empty ... ok
+test batch_compute::tests::project_and_filter_roundtrip ... ok
+test batch_compute::tests::zero_vector_cosine_conventions ... ok
+test batch_compute::tests::distance_batch_matches_per_row_kernels ... ok
+test batch_compute::tests::top_k_matches_sorted_oracle ... ok
+test batch_compute::kernels::tests::kernels_match_scalar_on_length_sweep ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 1963 filtered out; finished in 0.00s
+

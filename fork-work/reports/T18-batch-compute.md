@@ -51,3 +51,7 @@ Branch: `t18-batch-compute` = `07af2ff466` on pinned base
   acceptance criteria (end-to-end latency, CPU/GPU crossover) need it.
 - NEON/WASM-SIMD128 kernels (scalar fallback correct today);
   GPU backends as optional features only.
+
+## Multi-arch re-review fixes (`b3c574ad47`)
+
+Re-review of `4dea699de6`: APPROVE-WITH-FIXES. Kernel math verified on all four paths (NEON `/1020` divisor fix correct by inspection; count bit-exact incl. NaN semantics; sum tolerance-equivalent only, correctly claimed). Fixes applied: `avx512` feature attr + kernels gated on `any(nightly, avx512_unstable)` so stable `--all-features` compiles again (same gating fix applied to T06 `5ddd4f2b43`); OnceLock import cfg narrowed; SAFETY/docs restored. Evidence now retained in `reports/raw/T18/`: `probe-wasm.log` (node PROBE-OK), `probe-neon2.log` (fresh qemu-aarch64 PROBE-OK), `probe-avx512-laptops.log` (x86_64-musl probe with zmm instructions executed PROBE-OK on Zen5 + Zen4 via SSH — AVX-512 execution now proven, not just compiled). Note: `prop_vector_distance_cos_dense_vs_sparse` (pin quickcheck) flaked once on t06-vector and passes on rerun in both feature modes.

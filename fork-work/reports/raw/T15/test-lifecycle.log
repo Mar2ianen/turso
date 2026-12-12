@@ -1,0 +1,64 @@
+   Compiling turso_core v0.9.0-pre.8 (/home/arch/turso-work/wt/t15-semantic/core)
+   Compiling turso_sqlite v0.9.0-pre.8 (/home/arch/turso-work/wt/t15-semantic/sqlite/frontend)
+   Compiling sql_generation v0.9.0-pre.8 (/home/arch/turso-work/wt/t15-semantic/sql_generation)
+   Compiling turso-dbhash v0.9.0-pre.8 (/home/arch/turso-work/wt/t15-semantic/tools/dbhash)
+   Compiling turso_sdk_kit v0.9.0-pre.8 (/home/arch/turso-work/wt/t15-semantic/sdk-kit)
+   Compiling turso v0.9.0-pre.8 (/home/arch/turso-work/wt/t15-semantic/bindings/rust)
+   Compiling core_tester v0.9.0-pre.8 (/home/arch/turso-work/wt/t15-semantic/tests)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 16.00s
+     Running integration/mod.rs (/home/arch/turso-work/.shared-target/debug/deps/integration_tests-d94f2da2e2f9beca)
+
+running 50 tests
+test statement_lifecycle::external_aggregate_context_lives_while_a_prepared_statement_uses_it ... ok
+test statement_lifecycle::review_transactionless_last_sibling_closes_attached_txn ... ok
+test statement_lifecycle::test_busy_second_returning_writer_does_not_block_first_reset_commit ... ok
+test statement_lifecycle::fail_rolls_back_base_rows_when_index_method_preparation_fails ... ok
+test statement_lifecycle::review_attached_writer_success_is_not_lost_when_sibling_dropped ... ok
+test statement_lifecycle::test_duplicate_insert_is_busy_while_returning_writer_is_active ... ok
+test statement_lifecycle::test_delete_is_busy_while_returning_writer_is_active ... ok
+test statement_lifecycle::test_completed_writer_waits_for_sibling_mvcc_reader_to_commit ... ok
+test statement_lifecycle::test_attached_only_returning_writer_defers_shared_auto_txn_commit ... ok
+test statement_lifecycle::interrupt_during_fail_staging_keeps_fail_outcome ... ok
+test statement_lifecycle::test_explicit_tx_rollback_clears_unfinished_writer_poison ... ok
+test statement_lifecycle::test_drop_table_while_returning_active_is_table_locked ... ok
+test statement_lifecycle::test_interrupt_between_steps_rolls_back_returning_insert ... ok
+test statement_lifecycle::fts_backing_store_ddl_yields_its_io_instead_of_pumping_it ... ok
+test statement_lifecycle::test_first_writer_without_statement_savepoint_abandon_rolls_back_joined_writer ... ok
+test statement_lifecycle::dropping_connection_mid_transaction_releases_its_fts_writes ... ok
+test statement_lifecycle::abandoning_after_index_method_prepare_rolls_back_without_drop_io ... ok
+test statement_lifecycle::test_insert_is_busy_while_delete_returning_writer_is_active ... ok
+test statement_lifecycle::test_first_writer_without_statement_savepoint_error_rolls_back_joined_writer ... ok
+test statement_lifecycle::test_first_writer_without_statement_savepoint_resume_last_commits_joined_writer ... ok
+test statement_lifecycle::test_insert_is_busy_while_update_returning_writer_is_active ... ok
+test statement_lifecycle::test_insert_select_is_busy_while_returning_writer_is_active ... ok
+test statement_lifecycle::test_plain_insert_done_does_not_commit_while_returning_writer_active ... ok
+test statement_lifecycle::fts_writes_survive_deferred_shared_autocommit ... ok
+test statement_lifecycle::test_mvcc_completed_writer_changes_lost_when_last_reader_abandoned ... ok
+test statement_lifecycle::test_interrupt_while_mvcc_commit_waits_on_fsync_lets_commit_finish ... ok
+test statement_lifecycle::test_mvcc_savepoint_is_busy_while_writer_suspended ... ok
+test statement_lifecycle::test_same_connection_select_does_not_commit_active_returning_writer ... ok
+test statement_lifecycle::test_mvcc_completed_writer_changes_lost_when_joining_writer_errors ... ok
+test statement_lifecycle::test_rejected_insert_select_does_not_roll_back_active_returning_writer ... ok
+test statement_lifecycle::test_mvcc_explicit_tx_unfinished_writer_poisons_transaction ... ok
+test statement_lifecycle::test_rejected_second_returning_and_drop_do_not_rollback_first_returning ... ok
+test statement_lifecycle::test_second_writer_busy_does_not_invoke_busy_handler ... ok
+test statement_lifecycle::test_second_returning_writer_is_busy_and_first_can_commit_after_first_drop ... ok
+test statement_lifecycle::test_second_returning_writer_is_busy_and_first_can_commit_after_second_drop ... ok
+test statement_lifecycle::test_wal_begin_immediate_does_not_count_as_active_writer ... ok
+test statement_lifecycle::test_wal_dropping_one_reader_does_not_close_sibling_reader_transaction ... ok
+test statement_lifecycle::test_suspended_read_does_not_finish_sibling_read_transaction ... ok
+test statement_lifecycle::test_suspended_read_does_not_finish_joined_returning_writer ... ok
+test statement_lifecycle::test_returning_owner_drop_does_not_commit_interrupted_drop_table ... ok
+test statement_lifecycle::test_wal_dropping_one_attached_reader_keeps_sibling_reader_locked ... ok
+test statement_lifecycle::test_unfinished_drop_abandon_first_rolls_back_only_drop ... ok
+test statement_lifecycle::test_wal_dropping_reader_does_not_rollback_active_returning_writer ... ok
+test statement_lifecycle::test_wal_returning_writer_can_commit_while_sibling_reader_is_active ... ok
+test statement_lifecycle::test_update_is_busy_while_returning_writer_is_active ... ok
+test statement_lifecycle::test_wal_explicit_tx_unfinished_writer_poisons_transaction ... ok
+test statement_lifecycle::test_wal_savepoint_is_busy_while_autocommit_writer_suspended ... ok
+test statement_lifecycle::test_wal_savepoint_ops_are_busy_while_writer_suspended ... ok
+test statement_lifecycle::fts_backing_store_ddl_survives_a_yield_at_every_cursor_boundary ... ok
+test statement_lifecycle::trigger_program_reads_new_after_a_yield_inside_it ... ok
+
+test result: ok. 50 passed; 0 failed; 0 ignored; 0 measured; 2502 filtered out; finished in 0.05s
+

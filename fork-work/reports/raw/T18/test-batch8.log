@@ -1,0 +1,49 @@
+   Compiling proc-macro2 v1.0.94
+   Compiling quote v1.0.45
+   Compiling unicode-ident v1.0.18
+   Compiling cfg-if v1.0.0
+   Compiling libc v0.2.186
+   Compiling autocfg v1.4.0
+error: linking with `rust-lld` failed: exit status: 1
+  |
+  = note:  "rust-lld" "-flavor" "gnu" "/tmp/rustcEXh3XL/symbols.o" "<5 object files omitted>" "--as-needed" "-Bstatic" "<sysroot>/lib/rustlib/x86_64-unknown-linux-gnu/lib/{libstd-*,libpanic_unwind-*,libobject-*,libmemchr-*,libaddr2line-*,libgimli-*,librustc_demangle-*,libstd_detect-*,libhashbrown-*,librustc_std_workspace_alloc-*,libminiz_oxide-*,libadler2-*,libunwind-*,libcfg_if-*,liblibc-*,liballoc-*,librustc_std_workspace_core-*,libcore-*,libcompiler_builtins-*}.rlib" "-Bdynamic" "-lgcc_s" "-lutil" "-lrt" "-lpthread" "-lm" "-ldl" "-lc" "-L" "/tmp/rustcEXh3XL/raw-dylibs" "--eh-frame-hdr" "-z" "noexecstack" "-L" "<sysroot>/lib/rustlib/x86_64-unknown-linux-gnu/lib" "-o" "/tmp/opencode/probe-target-t18/debug/build/libc-e4a1fa4203944518/build_script_build-e4a1fa4203944518" "--gc-sections" "-pie" "-z" "relro" "-z" "now"
+  = note: some arguments are omitted. use `--verbose` to show all linker arguments
+  = note: rust-lld: error: unable to find library -lgcc_s
+          rust-lld: error: unable to find library -lutil
+          rust-lld: error: unable to find library -lrt
+          rust-lld: error: unable to find library -lpthread
+          rust-lld: error: unable to find library -lm
+          rust-lld: error: unable to find library -ldl
+          rust-lld: error: unable to find library -lc
+          
+
+error: could not compile `libc` (build script) due to 1 previous error
+warning: build failed, waiting for other jobs to finish...
+error: linking with `rust-lld` failed: exit status: 1
+  |
+  = note:  "rust-lld" "-flavor" "gnu" "/tmp/rustcsQmz84/symbols.o" "<3 object files omitted>" "--as-needed" "-Bstatic" "<sysroot>/lib/rustlib/x86_64-unknown-linux-gnu/lib/{libstd-*,libpanic_unwind-*,libobject-*,libmemchr-*,libaddr2line-*,libgimli-*,librustc_demangle-*,libstd_detect-*,libhashbrown-*,librustc_std_workspace_alloc-*,libminiz_oxide-*,libadler2-*,libunwind-*,libcfg_if-*,liblibc-*,liballoc-*,librustc_std_workspace_core-*,libcore-*,libcompiler_builtins-*}.rlib" "-Bdynamic" "-lgcc_s" "-lutil" "-lrt" "-lpthread" "-lm" "-ldl" "-lc" "-L" "/tmp/rustcsQmz84/raw-dylibs" "--eh-frame-hdr" "-z" "noexecstack" "-L" "<sysroot>/lib/rustlib/x86_64-unknown-linux-gnu/lib" "-o" "/tmp/opencode/probe-target-t18/debug/build/quote-603244a3cfefaf73/build_script_build-603244a3cfefaf73" "--gc-sections" "-pie" "-z" "relro" "-z" "now" "-O1"
+  = note: some arguments are omitted. use `--verbose` to show all linker arguments
+  = note: rust-lld: error: unable to find library -lgcc_s
+          rust-lld: error: unable to find library -lutil
+          rust-lld: error: unable to find library -lrt
+          rust-lld: error: unable to find library -lpthread
+          rust-lld: error: unable to find library -lm
+          rust-lld: error: unable to find library -ldl
+          rust-lld: error: unable to find library -lc
+          
+
+error: could not compile `quote` (build script) due to 1 previous error
+error: linking with `rust-lld` failed: exit status: 1
+  |
+  = note:  "rust-lld" "-flavor" "gnu" "/tmp/rustckvURbd/symbols.o" "<3 object files omitted>" "--as-needed" "-Bstatic" "<sysroot>/lib/rustlib/x86_64-unknown-linux-gnu/lib/{libstd-*,libpanic_unwind-*,libobject-*,libmemchr-*,libaddr2line-*,libgimli-*,librustc_demangle-*,libstd_detect-*,libhashbrown-*,librustc_std_workspace_alloc-*,libminiz_oxide-*,libadler2-*,libunwind-*,libcfg_if-*,liblibc-*,liballoc-*,librustc_std_workspace_core-*,libcore-*,libcompiler_builtins-*}.rlib" "-Bdynamic" "-lgcc_s" "-lutil" "-lrt" "-lpthread" "-lm" "-ldl" "-lc" "-L" "/tmp/rustckvURbd/raw-dylibs" "--eh-frame-hdr" "-z" "noexecstack" "-L" "<sysroot>/lib/rustlib/x86_64-unknown-linux-gnu/lib" "-o" "/tmp/opencode/probe-target-t18/debug/build/proc-macro2-0901c9fea8649508/build_script_build-0901c9fea8649508" "--gc-sections" "-pie" "-z" "relro" "-z" "now" "-O1"
+  = note: some arguments are omitted. use `--verbose` to show all linker arguments
+  = note: rust-lld: error: unable to find library -lgcc_s
+          rust-lld: error: unable to find library -lutil
+          rust-lld: error: unable to find library -lrt
+          rust-lld: error: unable to find library -lpthread
+          rust-lld: error: unable to find library -lm
+          rust-lld: error: unable to find library -ldl
+          rust-lld: error: unable to find library -lc
+          
+
+error: could not compile `proc-macro2` (build script) due to 1 previous error

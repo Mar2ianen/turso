@@ -1,0 +1,26 @@
+   Compiling turso_core v0.9.0-pre.8 (/home/arch/turso-work/wt/t09-densecache/core)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 36.67s
+     Running unittests lib.rs (/home/arch/turso-work/.shared-target/debug/deps/turso_core-9aed88cfac10577d)
+
+running 5 tests
+test vector::dense_prefix_cache::tests::discard_staged_leaves_published_state_untouched ... ok
+test vector::dense_prefix_cache::tests::stale_generation_and_snapshot_rejected ... ok
+test vector::dense_prefix_cache::tests::byte_budget_fifo_eviction_and_oversize_preserves_prior ... ok
+test vector::dense_prefix_cache::tests::stage_rejects_invalid_rows_and_rounds_norms_conservatively ... FAILED
+test vector::dense_prefix_cache::tests::concurrent_publish_and_readers_never_serve_wrong_row ... ok
+
+failures:
+
+---- vector::dense_prefix_cache::tests::stage_rejects_invalid_rows_and_rounds_norms_conservatively stdout ----
+
+thread 'vector::dense_prefix_cache::tests::stage_rejects_invalid_rows_and_rounds_norms_conservatively' panicked at core/vector/dense_prefix_cache.rs:679:9:
+pn2 must round down: 0.05 vs 0.05000000000000001
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    vector::dense_prefix_cache::tests::stage_rejects_invalid_rows_and_rounds_norms_conservatively
+
+test result: FAILED. 4 passed; 1 failed; 0 ignored; 0 measured; 1975 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p turso_core --lib`
