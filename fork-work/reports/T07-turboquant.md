@@ -52,3 +52,16 @@ inner-product estimation with 1-bit QJL residual correction
   header (trailing code 7/8 free; convert/text/serialize arms incl.
   the convert.rs unreachable trap), ADC SIMD scoring, query rotation
   cache, blocked layouts, EDEN/FP16 baselines (no FP16 type on pin).
+
+## Corpus recall evaluation (gate measurement)
+
+Ignored env-gated test `turboquant_corpus_eval` (added in `f0402e9acc`, merged to integration) mirroring the T08 dump format. Measured on RuBQ e5-small 384-d (56,826 docs, 30 qrel'd queries, Hadamard rotation, debug profile):
+
+| Config | Mean recall@10 vs exact dot |
+|---|---|
+| ip4 (4-bit inner-product) | 0.8067 |
+| ip3 | 0.7000 |
+| mse3 + decode-dot | 0.6733 |
+| ip2 | 0.5267 |
+
+Raw: `reports/raw/T07/T07-corpus-eval.log`. Paper-formula verification remains open.
