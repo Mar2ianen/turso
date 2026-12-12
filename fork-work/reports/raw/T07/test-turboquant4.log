@@ -1,0 +1,24 @@
+   Compiling turso_core v0.9.0-pre.8 (/home/arch/turso-work/wt/t07-turboquant/core)
+warning: variable does not need to be mutable
+   --> core/vector/turboquant.rs:635:13
+    |
+635 |         let mut total_rel = [0.0f64; 2]; // index by bits-2 for 2,3,4 -> use map below
+    |             ----^^^^^^^^^
+    |             |
+    |             help: remove this `mut`
+    |
+    = note: `#[warn(unused_mut)]` on by default
+
+warning: `turso_core` (lib test) generated 1 warning (run `cargo fix --lib -p turso_core --tests` to apply 1 suggestion)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 11.09s
+     Running unittests lib.rs (/home/arch/turso-work/.shared-target/debug/deps/turso_core-9aed88cfac10577d)
+
+running 5 tests
+test vector::turboquant::tests::rejects_invalid_inputs ... ok
+test vector::turboquant::tests::packed_lengths_and_determinism ... ok
+test vector::turboquant::tests::inner_product_estimator_bias ... ok
+test vector::turboquant::tests::mse_ordering_by_bits ... ok
+test vector::turboquant::tests::rotation_roundtrip_and_norm_preservation ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 1963 filtered out; finished in 9.93s
+

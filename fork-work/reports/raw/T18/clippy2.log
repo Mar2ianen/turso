@@ -1,0 +1,182 @@
+    Checking turso_core v0.9.0-pre.8 (/home/arch/turso-work/wt/t18-batch/core)
+error: variants `ShapeMismatch`, `QueryDimMismatch`, and `OutputLengthMismatch` are never constructed
+  --> core/batch_compute/mod.rs:27:5
+   |
+25 | pub enum BatchError {
+   |          ---------- variants in this enum
+26 |     /// `data.len()` is not a multiple of `dims`, or `dims == 0` with data.
+27 |     ShapeMismatch,
+   |     ^^^^^^^^^^^^^
+28 |     /// Query length does not match batch row width.
+29 |     QueryDimMismatch,
+   |     ^^^^^^^^^^^^^^^^
+30 |     /// `out` slice length does not match batch row count.
+31 |     OutputLengthMismatch,
+   |     ^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: `BatchError` has derived impls for the traits `Debug` and `Clone`, but these are intentionally ignored during dead code analysis
+   = note: `-D dead-code` implied by `-D warnings`
+   = help: to override `-D warnings` add `#[allow(dead_code)]`
+
+error: struct `F32Batch` is never constructed
+  --> core/batch_compute/mod.rs:48:12
+   |
+48 | pub struct F32Batch<'a> {
+   |            ^^^^^^^^
+   |
+   = note: `F32Batch` has derived impls for the traits `Debug` and `Clone`, but these are intentionally ignored during dead code analysis
+
+error: associated items `new`, `rows`, and `row` are never used
+  --> core/batch_compute/mod.rs:54:12
+   |
+53 | impl<'a> F32Batch<'a> {
+   | --------------------- associated items in this implementation
+54 |     pub fn new(data: &'a [f32], dims: usize) -> Result<Self, BatchError> {
+   |            ^^^
+...
+64 |     pub fn rows(&self) -> usize {
+   |            ^^^^
+...
+72 |     pub fn row(&self, i: usize) -> &'a [f32] {
+   |            ^^^
+
+error: function `filter_values_gt` is never used
+  --> core/batch_compute/mod.rs:80:8
+   |
+80 | pub fn filter_values_gt(data: &[f32], threshold: f32) -> Vec<u32> {
+   |        ^^^^^^^^^^^^^^^^
+
+error: function `project_rows` is never used
+  --> core/batch_compute/mod.rs:85:8
+   |
+85 | pub fn project_rows(batch: F32Batch<'_>, indices: &[u32]) -> Vec<f32> {
+   |        ^^^^^^^^^^^^
+
+error: variants `Cosine`, `L2`, and `Dot` are never constructed
+  --> core/batch_compute/mod.rs:95:5
+   |
+94 | pub enum DistanceKind {
+   |          ------------ variants in this enum
+95 |     Cosine,
+   |     ^^^^^^
+96 |     L2,
+   |     ^^
+97 |     Dot,
+   |     ^^^
+   |
+   = note: `DistanceKind` has derived impls for the traits `Debug` and `Clone`, but these are intentionally ignored during dead code analysis
+
+error: function `distance_batch` is never used
+   --> core/batch_compute/mod.rs:103:8
+    |
+103 | pub fn distance_batch(
+    |        ^^^^^^^^^^^^^^
+
+error: function `reduce_sum` is never used
+   --> core/batch_compute/mod.rs:129:8
+    |
+129 | pub fn reduce_sum(data: &[f32]) -> f32 {
+    |        ^^^^^^^^^^
+
+error: function `count_gt` is never used
+   --> core/batch_compute/mod.rs:133:8
+    |
+133 | pub fn count_gt(data: &[f32], threshold: f32) -> usize {
+    |        ^^^^^^^^
+
+error: struct `TopKItem` is never constructed
+   --> core/batch_compute/mod.rs:137:8
+    |
+137 | struct TopKItem {
+    |        ^^^^^^^^
+
+error: function `top_k_smallest` is never used
+   --> core/batch_compute/mod.rs:165:8
+    |
+165 | pub fn top_k_smallest(scores: &[f32], k: usize) -> Vec<(usize, f32)> {
+    |        ^^^^^^^^^^^^^^
+
+error: function `sum_scalar` is never used
+  --> core/batch_compute/kernels.rs:11:15
+   |
+11 | pub(crate) fn sum_scalar(data: &[f32]) -> f32 {
+   |               ^^^^^^^^^^
+
+error: function `count_gt_scalar` is never used
+  --> core/batch_compute/kernels.rs:15:15
+   |
+15 | pub(crate) fn count_gt_scalar(data: &[f32], threshold: f32) -> usize {
+   |               ^^^^^^^^^^^^^^^
+
+error: function `filter_gt_scalar` is never used
+  --> core/batch_compute/kernels.rs:20:15
+   |
+20 | pub(crate) fn filter_gt_scalar(data: &[f32], threshold: f32) -> crate::alloc::Vec<u32> {
+   |               ^^^^^^^^^^^^^^^^
+
+error: function `avx2_available` is never used
+  --> core/batch_compute/kernels.rs:31:4
+   |
+31 | fn avx2_available() -> bool {
+   |    ^^^^^^^^^^^^^^
+
+error: function `sum` is never used
+  --> core/batch_compute/kernels.rs:36:15
+   |
+36 | pub(crate) fn sum(data: &[f32]) -> f32 {
+   |               ^^^
+
+error: function `count_gt` is never used
+  --> core/batch_compute/kernels.rs:48:15
+   |
+48 | pub(crate) fn count_gt(data: &[f32], threshold: f32) -> usize {
+   |               ^^^^^^^^
+
+error: function `sum_avx2` is never used
+  --> core/batch_compute/kernels.rs:62:11
+   |
+62 | unsafe fn sum_avx2(data: &[f32]) -> f32 {
+   |           ^^^^^^^^
+
+error: function `count_gt_avx2` is never used
+  --> core/batch_compute/kernels.rs:97:11
+   |
+97 | unsafe fn count_gt_avx2(data: &[f32], threshold: f32) -> usize {
+   |           ^^^^^^^^^^^^^
+
+error: function `f32_slice_distance_cos` is never used
+  --> core/vector/operations/distance_cos.rs:67:15
+   |
+67 | pub(crate) fn f32_slice_distance_cos(v1: &[f32], v2: &[f32]) -> f64 {
+   |               ^^^^^^^^^^^^^^^^^^^^^^
+
+error: function `f32_slice_dot` is never used
+  --> core/vector/operations/distance_dot.rs:69:15
+   |
+69 | pub(crate) fn f32_slice_dot(v1: &[f32], v2: &[f32]) -> f64 {
+   |               ^^^^^^^^^^^^^
+
+error: function `f32_slice_distance_l2` is never used
+  --> core/vector/operations/distance_l2.rs:50:15
+   |
+50 | pub(crate) fn f32_slice_distance_l2(v1: &[f32], v2: &[f32]) -> f64 {
+   |               ^^^^^^^^^^^^^^^^^^^^^
+
+error: all variants have the same postfix: `Mismatch`
+  --> core/batch_compute/mod.rs:25:1
+   |
+25 | / pub enum BatchError {
+26 | |     /// `data.len()` is not a multiple of `dims`, or `dims == 0` with data.
+27 | |     ShapeMismatch,
+28 | |     /// Query length does not match batch row width.
+...  |
+31 | |     OutputLengthMismatch,
+32 | | }
+   | |_^
+   |
+   = help: remove the postfixes and use full paths to the variants instead of glob imports
+   = help: for further information visit https://rust-lang.github.io/rust-clippy/master/index.html#enum_variant_names
+   = note: `-D clippy::enum-variant-names` implied by `-D warnings`
+   = help: to override `-D warnings` add `#[allow(clippy::enum_variant_names)]`
+
+error: could not compile `turso_core` (lib) due to 23 previous errors

@@ -1,0 +1,38 @@
+   Compiling turso_core v0.9.0-pre.8 (/home/arch/turso-work/wt/t18-batch/core)
+    Checking turso_sqlite v0.9.0-pre.8 (/home/arch/turso-work/wt/t18-batch/sqlite/frontend)
+    Checking turso_benches v0.9.0-pre.8 (/home/arch/turso-work/wt/t18-batch/benches)
+error: captured variable cannot escape `FnMut` closure body
+  --> benches/batch_compute_benchmark.rs:63:17
+   |
+40 |         let mut out = vec![0.0f32; rows];
+   |             ------- variable defined here
+...
+61 |             b.iter(|| {
+   |                     - inferred to be a `FnMut` closure
+62 |                 distance_batch(&query, batch, DistanceKind::Cosine, &mut out).unwrap();
+   |                                                                          --- variable captured here
+63 |                 black_box(&out)
+   |                 ^^^^^^^^^^^^^^^ returns a reference to a captured variable which escapes the closure body
+   |
+   = note: `FnMut` closures only have access to their captured variables while they are executing...
+   = note: ...therefore, they cannot allow references to captured variables to escape
+
+error: captured variable cannot escape `FnMut` closure body
+  --> benches/batch_compute_benchmark.rs:74:17
+   |
+40 |         let mut out = vec![0.0f32; rows];
+   |             ------- variable defined here
+...
+70 |             b.iter(|| {
+   |                     - inferred to be a `FnMut` closure
+71 |                 for (i, row_vector) in row_vectors.iter().enumerate() {
+72 |                     out[i] = vector_distance_cos(&query_vector, row_vector).unwrap() as f32;
+   |                     --- variable captured here
+73 |                 }
+74 |                 black_box(&out)
+   |                 ^^^^^^^^^^^^^^^ returns a reference to a captured variable which escapes the closure body
+   |
+   = note: `FnMut` closures only have access to their captured variables while they are executing...
+   = note: ...therefore, they cannot allow references to captured variables to escape
+
+error: could not compile `turso_benches` (bench "batch_compute_benchmark") due to 2 previous errors

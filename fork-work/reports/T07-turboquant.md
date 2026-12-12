@@ -1,0 +1,51 @@
+# T07 — TurboQuant: report
+
+Status: REVIEW (slice 1 prototype module; independent review pending).
+Branch: `t07-turboquant` = `c39f207633` on pinned base `0a340583ea`,
+pushed to fork. Worktree `wt/t07-turboquant`.
+
+## Design (audit-driven, format deliberately not frozen)
+
+Runtime-only module `core/vector/turboquant.rs` (pub only under
+bench/fuzz, like batch_compute). No `VectorType` variant, no SQL
+surface, no persistence. Paper constants that could not be verified
+from the abstract page fetched (rotation reuse for stage 2, exact
+scaling) are isolated choices: stage 2 uses an independent rotation
+(seeded differently), documented in code; empirical unbiasedness
+tests validate our variant either way.
+
+Components: own SplitMix64-seeded xoshiro256** PRNG (no new deps);
+dense orthogonal rotation (Gaussian + Gram-Schmidt) and padded
+Hadamard rotation (next-pow2, padded dims charged in packed length);
+Lloyd-Max codebook solved on a fixed f64 grid from the Beta marginal
+density (no copied tables); LSB-first packing; MSE reconstruction and
+inner-product estimation with 1-bit QJL residual correction
+(`sqrt(pi/2) * ||r|| * sign_sum / D`).
+
+## Evidence (logs reports/raw/T07/)
+
+- Unit tests 5 PASS: rotation roundtrip/norm at 8/100/384/512 both
+  kinds; packed lengths + byte determinism; MSE ordering 4bit < 3bit
+  < 2bit relative MSE (32 seeded vectors, 384d Hadamard); IP bias
+  test 200 pairs: IP bias -0.00180 (within 3SE), RMSE 0.0141 vs
+  MSE-mode RMSE 0.0079 at equal 3 total bits (MSE mode spends all
+  bits on stage 1; IP trades RMSE for unbiasedness); invalid inputs
+  rejected (dims<8, bits not in 2..=4, non-finite, dim mismatch);
+  zero vector round-trips to zero.
+- Clippy/fmt PASS. Bench compiles; quick run estimate_ip3/512
+  ~4.6 us (debug-profile bench binary, indicative only).
+- Runtime ~10s for the test suite (dense Gram-Schmidt at 512d).
+
+## Open before T07 VERIFIED
+
+- Independent review (pending).
+- Paper algorithm verification (rotation type for stage 1/stage 2,
+  exact estimator normalization) before freezing any format.
+- Lab corpora evaluation (env-gated, never committed): exact-NN
+  overlap@10, relative MSE, IP bias/variance at equal total bit
+  budgets incl. norm overhead, dense vs Hadamard (dense full-corpus
+  is O(d^2) per vector — subset only, stated honestly).
+- Slice 2 candidates: VectorType variant with versioned in-blob
+  header (trailing code 7/8 free; convert/text/serialize arms incl.
+  the convert.rs unreachable trap), ADC SIMD scoring, query rotation
+  cache, blocked layouts, EDEN/FP16 baselines (no FP16 type on pin).

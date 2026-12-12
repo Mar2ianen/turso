@@ -53,8 +53,11 @@ capacity release, test-helper fix) + `62c65c3fd1` (review fixes). Worktree `wt/t
   repointed to this branch, release, 1M/U=1M at fixed budget):
   the estimator-only candidate previously regressed there; whether
   places charging + capacity release fix the net RSS is unmeasured.
-- Planner does not yet consider covering index solely for DISTINCT
-  (lab paired data: forced covering index 2.4x faster than hash).
+- Planner covering-index slice (`ec0b2ec44f` on t02-distinct):
+  DISTINCT-purpose order target synthesized when no ORDER BY/GROUP BY
+  demands ordering, so costing can prefer the covering index; verified
+  by EXPLAIN (covering index chosen with index present, hash without),
+  results unchanged, distinct sqltest + optimizer tests PASS.
 - Radix/bitmap aggregate DISTINCT (`distinct-radix-bitmap-stuff`,
   Aug, conflicts on pin) not ported; SELECT DISTINCT spill metadata
   remains O(distinct keys) by design (now charged, not eliminated).
