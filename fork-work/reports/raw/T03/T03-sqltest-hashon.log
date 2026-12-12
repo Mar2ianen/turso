@@ -1,0 +1,206 @@
+make: вход в каталог «/home/arch/turso-work/wt/t03-groupby/sqlite/conformance»
+cargo build --manifest-path /home/arch/turso-work/wt/t03-groupby/testing/sqltest-sqlite/Cargo.toml 
+   Compiling unicode-ident v1.0.18
+   Compiling bitflags v2.13.2
+   Compiling serde_core v1.0.228
+   Compiling serde v1.0.228
+   Compiling proc-macro2 v1.0.94
+   Compiling aho-corasick v1.1.3
+   Compiling glob v0.3.2
+   Compiling quote v1.0.45
+   Compiling syn v2.0.100
+   Compiling regex-automata v0.4.13
+   Compiling clang-sys v1.8.1
+   Compiling smallvec v1.15.1
+   Compiling rustix v1.0.7
+   Compiling crypto-common v0.1.6
+   Compiling object v0.36.7
+   Compiling futures-sink v0.3.31
+   Compiling rustix v0.38.44
+   Compiling regex v1.12.2
+   Compiling synstructure v0.13.1
+   Compiling prettyplease v0.2.34
+   Compiling darling_core v0.20.11
+   Compiling futures-channel v0.3.31
+   Compiling deranged v0.5.8
+   Compiling gimli v0.31.1
+   Compiling unicode-width v0.2.0
+   Compiling futures-io v0.3.31
+   Compiling adler2 v2.0.0
+   Compiling which v4.4.2
+   Compiling miniz_oxide v0.8.5
+   Compiling time v0.3.47
+   Compiling addr2line v0.24.2
+   Compiling rustc-demangle v0.1.24
+   Compiling serde_json v1.0.140
+   Compiling owo-colors v4.2.3
+   Compiling backtrace v0.3.74
+   Compiling is_ci v1.2.0
+   Compiling unicode-linebreak v0.1.5
+   Compiling textwrap v0.16.2
+   Compiling backtrace-ext v0.2.1
+   Compiling supports-color v3.0.2
+   Compiling terminal_size v0.4.2
+   Compiling supports-unicode v3.0.0
+   Compiling getrandom v0.3.2
+   Compiling supports-hyperlinks v3.1.0
+   Compiling universal-hash v0.5.1
+   Compiling cipher v0.4.4
+   Compiling parking_lot_core v0.9.11
+   Compiling bytes v1.11.1
+   Compiling hashbrown v0.15.2
+   Compiling linux-raw-sys v0.9.3
+   Compiling indexmap v2.11.1
+   Compiling parking_lot v0.12.4
+   Compiling polyval v0.6.2
+   Compiling erased-serde v0.4.10
+   Compiling tempfile v3.20.0
+   Compiling anodized-core v0.5.1
+   Compiling bindgen v0.66.1
+   Compiling fixedbitset v0.5.7
+   Compiling petgraph v0.7.1
+   Compiling turso_core v0.9.0-pre.8 (/home/arch/turso-work/wt/t03-groupby/core)
+   Compiling bindgen v0.69.5
+   Compiling ghash v0.5.1
+   Compiling aes v0.8.4
+   Compiling ctr v0.9.2
+   Compiling fs4 v0.13.1
+   Compiling aead v0.5.2
+   Compiling itertools v0.10.5
+   Compiling peeking_take_while v0.1.2
+   Compiling multimap v0.10.1
+   Compiling aes-gcm v0.10.3
+   Compiling io-uring v0.7.6
+   Compiling beef v0.5.2
+   Compiling portable-atomic v1.11.0
+   Compiling fs_extra v1.3.0
+   Compiling logos-codegen v0.16.0
+   Compiling env_logger v0.11.7
+   Compiling hashlink v0.10.0
+   Compiling console v0.15.11
+   Compiling unsafe-libyaml v0.2.11
+   Compiling number_prefix v0.4.0
+   Compiling indicatif v0.17.11
+   Compiling chumsky v0.13.0
+   Compiling rusqlite v0.37.0
+   Compiling num_cpus v1.17.0
+   Compiling query-result-oracle v0.9.0-pre.8 (/home/arch/turso-work/wt/t03-groupby/testing/query-result-oracle)
+   Compiling deunicode v1.6.2
+   Compiling similar v2.7.0
+   Compiling serde_derive v1.0.228
+   Compiling zerofrom-derive v0.1.6
+   Compiling yoke-derive v0.8.2
+   Compiling zerovec-derive v0.11.3
+   Compiling displaydoc v0.2.5
+   Compiling zerofrom v0.1.6
+   Compiling yoke v0.8.2
+   Compiling futures-macro v0.3.31
+   Compiling zerovec v0.11.6
+   Compiling darling_macro v0.20.11
+   Compiling async-trait v0.1.89
+   Compiling futures-util v0.3.31
+   Compiling tinystr v0.8.3
+   Compiling thiserror-impl v2.0.16
+   Compiling icu_locale_core v2.2.0
+   Compiling potential_utf v0.1.5
+   Compiling darling v0.20.11
+   Compiling zerotrie v0.2.4
+   Compiling thiserror v2.0.16
+   Compiling icu_provider v2.2.0
+   Compiling icu_collections v2.2.0
+   Compiling tantivy-common v0.11.0
+   Compiling tracing-attributes v0.1.28
+   Compiling prost-derive v0.13.5
+   Compiling strum_macros v0.26.4
+   Compiling turso_macros v0.9.0-pre.8 (/home/arch/turso-work/wt/t03-groupby/macros)
+   Compiling miette-derive v7.6.0
+   Compiling tracing v0.1.41
+   Compiling bytemuck_derive v1.9.3
+   Compiling strum v0.26.3
+   Compiling prost v0.13.5
+   Compiling miette v7.6.0
+   Compiling tantivy-stacker v0.7.0
+   Compiling tantivy-sstable v0.7.0
+   Compiling bytemuck v1.23.1
+   Compiling bon-macros v3.8.2
+   Compiling thiserror-impl v1.0.69
+   Compiling typetag-impl v0.2.21
+   Compiling typetag v0.2.21
+   Compiling thiserror v1.0.69
+   Compiling tantivy-columnar v0.7.0
+   Compiling prost-types v0.13.5
+   Compiling tracing-subscriber v0.3.20
+   Compiling bon v3.8.2
+   Compiling tantivy-query-grammar v0.26.0
+   Compiling icu_normalizer v2.2.0
+   Compiling icu_locale v2.2.0
+   Compiling icu_properties v2.2.0
+   Compiling sketches-ddsketch v0.4.0
+   Compiling tantivy-tokenizer-api v0.7.0
+   Compiling uuid v1.17.0
+   Compiling rust-stemmers v1.2.0
+   Compiling anodized-macros v0.5.1
+   Compiling aristo-macros v0.4.1
+   Compiling anodized v0.5.1
+   Compiling icu_collator v2.2.0
+   Compiling aristo v0.4.1
+   Compiling prost-build v0.13.5
+   Compiling tantivy v0.26.2
+   Compiling pack1 v1.0.0
+   Compiling roaring v0.11.2
+   Compiling polling v3.7.4
+   Compiling pg_query v18.1.0
+   Compiling turso_sdk_kit v0.9.0-pre.8 (/home/arch/turso-work/wt/t03-groupby/sdk-kit)
+   Compiling tracing-appender v0.2.3
+   Compiling turso_ast v0.9.0-pre.8 (/home/arch/turso-work/wt/t03-groupby/ast)
+   Compiling turso_ext v0.9.0-pre.8 (/home/arch/turso-work/wt/t03-groupby/extensions/core)
+   Compiling futures-executor v0.3.31
+   Compiling turso_parser v0.9.0-pre.8 (/home/arch/turso-work/wt/t03-groupby/sqlite/parser)
+   Compiling logos-derive v0.16.0
+   Compiling turso_sdk_kit_macros v0.9.0-pre.8 (/home/arch/turso-work/wt/t03-groupby/sdk-kit-macros)
+   Compiling clap_derive v4.5.47
+   Compiling tokio-macros v2.5.0
+   Compiling clap v4.5.47
+   Compiling tokio v1.47.0
+   Compiling logos v0.16.0
+   Compiling futures v0.3.31
+   Compiling turso_pg_client v0.9.0-pre.8 (/home/arch/turso-work/wt/t03-groupby/postgres/client)
+   Compiling dummy v0.11.0
+   Compiling serde_yaml v0.9.34+deprecated
+   Compiling fake v4.4.0
+   Compiling sqltest v0.1.0 (/home/arch/turso-work/wt/t03-groupby/testing/sqltest)
+warning: function `clean_up_target_build_after_error` is never used
+   --> core/vdbe/vacuum.rs:539:8
+    |
+539 | pub fn clean_up_target_build_after_error(
+    |        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+    = note: `#[warn(dead_code)]` on by default
+
+   Compiling turso_sqlite v0.9.0-pre.8 (/home/arch/turso-work/wt/t03-groupby/sqlite/frontend)
+warning: `turso_core` (lib) generated 1 warning
+   Compiling turso v0.9.0-pre.8 (/home/arch/turso-work/wt/t03-groupby/bindings/rust)
+   Compiling sqltest-sqlite v0.1.0 (/home/arch/turso-work/wt/t03-groupby/testing/sqltest-sqlite)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 1m 15s
+cargo run --manifest-path /home/arch/turso-work/wt/t03-groupby/testing/sqltest-sqlite/Cargo.toml --bin sqltest  run sqlite-sqltests --backend rust  turso-sqltests/groupby.sqltest turso-sqltests/groupby2.sqltest
+   Compiling turso_core v0.9.0-pre.8 (/home/arch/turso-work/wt/t03-groupby/core)
+warning: function `clean_up_target_build_after_error` is never used
+   --> core/vdbe/vacuum.rs:539:8
+    |
+539 | pub fn clean_up_target_build_after_error(
+    |        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+    = note: `#[warn(dead_code)]` on by default
+
+   Compiling turso_sqlite v0.9.0-pre.8 (/home/arch/turso-work/wt/t03-groupby/sqlite/frontend)
+warning: `turso_core` (lib) generated 1 warning
+   Compiling turso_sdk_kit v0.9.0-pre.8 (/home/arch/turso-work/wt/t03-groupby/sdk-kit)
+   Compiling turso v0.9.0-pre.8 (/home/arch/turso-work/wt/t03-groupby/bindings/rust)
+   Compiling sqltest-sqlite v0.1.0 (/home/arch/turso-work/wt/t03-groupby/testing/sqltest-sqlite)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 12.19s
+     Running `/home/arch/turso-work/.shared-target/debug/sqltest run sqlite-sqltests --backend rust turso-sqltests/groupby.sqltest turso-sqltests/groupby2.sqltest`
+Error: the following paths do not exist:
+  - turso-sqltests/groupby.sqltest
+  - turso-sqltests/groupby2.sqltest
+make: *** [Makefile:83: run-rust] Ошибка 1
+make: выход из каталога «/home/arch/turso-work/wt/t03-groupby/sqlite/conformance»

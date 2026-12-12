@@ -1,0 +1,25 @@
+   Compiling turso_core v0.9.0-pre.8 (/home/arch/turso-work/wt/t03-groupby/core)
+   Compiling turso_sqlite v0.9.0-pre.8 (/home/arch/turso-work/wt/t03-groupby/sqlite/frontend)
+   Compiling sql_generation v0.9.0-pre.8 (/home/arch/turso-work/wt/t03-groupby/sql_generation)
+   Compiling turso-dbhash v0.9.0-pre.8 (/home/arch/turso-work/wt/t03-groupby/tools/dbhash)
+   Compiling turso_sdk_kit v0.9.0-pre.8 (/home/arch/turso-work/wt/t03-groupby/sdk-kit)
+   Compiling turso v0.9.0-pre.8 (/home/arch/turso-work/wt/t03-groupby/bindings/rust)
+   Compiling core_tester v0.9.0-pre.8 (/home/arch/turso-work/wt/t03-groupby/tests)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 31.03s
+     Running integration/mod.rs (/home/arch/turso-work/.shared-target/debug/deps/integration_tests-d94f2da2e2f9beca)
+
+running 10 tests
+test query_processing::test_hash_agg::test_hash_agg_tie_order_matches_sorter ... ok
+test query_processing::test_hash_join_materialization::hash_join_payload_reads_sqlite_stored_real_as_real ... ok
+test query_processing::test_hash_join_materialization::hash_join_materialization_preserves_left_join_correlation ... ok
+test index_method::fts_argument_dependencies_hash_join ... ok
+test query_processing::test_hash_join_materialization::hash_join_materialization_does_not_read_unrewound_probe_cursor ... ok
+test query_processing::test_hash_join_materialization::hash_join_build_filter_runs_once_not_per_probe_match ... ok
+test query_processing::test_hash_join_materialization::hash_join_unmatched_rows_apply_payload_backed_predicates ... ok
+test statement::test_spilled_hash_join_counts_the_same_on_every_probe_pass ... ok
+test query_processing::test_hash_agg::test_hash_agg_spill ... ok
+test query_processing::test_hash_join_materialization::hash_join_preserves_join_predicates_after_outer_join_conversion has been running for over 60 seconds
+test query_processing::test_hash_join_materialization::hash_join_preserves_join_predicates_after_outer_join_conversion ... ok
+
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 2537 filtered out; finished in 64.72s
+

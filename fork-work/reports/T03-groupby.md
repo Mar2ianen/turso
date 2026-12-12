@@ -114,3 +114,12 @@ Release `tursodb`, 1M rows / 1000 groups, `GROUP BY grp ORDER BY sum(v) DESC`, 3
 Hash aggregation is 1.8× faster and ~2.1× lower peak RSS in release (debug numbers in the original report pointed the same way). Raw: `reports/raw/T03/gates-t02-t03.json`. Tie-order deviation and fuzz gates remain open as recorded.
 
 Release-profile test run: `cargo +1.88 test --release -p core_tester --test integration_tests hash` — 9/9 PASS (`reports/raw/T03/T03-test-release2.log`, in `reports/raw/` as `T03-test-release2.log` via the T03 raw dir copy). Tie-order deviation and fuzz remain open as recorded above.
+
+## Tie-order gate closed
+
+Hash emit previously iterated the hash table in arbitrary order, so `ORDER BY <agg>` ties differed from the sorter path (which emits groups in GROUP BY sorter order; the final sorter is stable). Fix (`d18a3c0c15` + clippy follow-up `ac6d1c8266`, merged to integration `1a9c59c539`):
+
+- `HashAggNextData` carries per-key sort orders taken verbatim from the planner's `group_by.sort_order`/`nulls_order` (recomputing at emit time misclassifies rewritten ORDER BY expressions — this was the root cause of the remaining `having` failures).
+- Non-spilled emit collects all entries and sorts by group keys before emitting; spilled emit collects partitions globally under a 64 MiB approximate-entry cap with per-partition fallback beyond the cap (documented limitation for very large group counts).
+- Regression test `test_hash_agg_tie_order_matches_sorter` (ASC+DESC) fails without the sort (hash order 4,3,1,2,10,...) and passes with it; verified in integration too.
+- Full sqltest suite with `TURSO_HASH_AGG=1`: the 4 named tie tests (`group_by_complex_order_by_2`, `group_by_multiple_aggregates`, `having`, `having_with_scalar_fn_over_aggregate`) now pass; remaining 19 failures are pre-existing bytecode snapshot drift in `snapshot_tests/*` (present with hash off as well; hash-on additionally changes aggregation snapshot shapes, expected since hash opcodes replace sorter opcodes).

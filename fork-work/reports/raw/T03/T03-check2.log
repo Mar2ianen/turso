@@ -1,0 +1,15 @@
+   Compiling turso_core v0.9.0-pre.8 (/home/arch/turso-work/wt/t03-groupby/core)
+error[E0507]: cannot move out of `*collation` which is behind a shared reference
+     --> core/vdbe/execute.rs:19083:24
+      |
+19083 |             collation: *collation,
+      |                        ^^^^^^^^^^ move occurs because `*collation` has type `collate::CollationSeq`, which does not implement the `Copy` trait
+      |
+help: consider cloning the value if the performance cost is acceptable
+      |
+19083 -             collation: *collation,
+19083 +             collation: collation.clone(),
+      |
+
+For more information about this error, try `rustc --explain E0507`.
+error: could not compile `turso_core` (lib) due to 1 previous error
