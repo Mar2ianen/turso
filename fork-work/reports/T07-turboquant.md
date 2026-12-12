@@ -69,3 +69,13 @@ Raw: `reports/raw/T07/T07-corpus-eval.log`. Paper-formula verification remains o
 Two-stage measurement (same eval, ip3): candidate recall@100 against exact top-10 is 0.9967, and exact rerank of the top-100 TQ candidates yields recall@10 0.9967 (vs 0.7000 direct ip3 top-10). TurboQuant is near-lossless as a candidate generator at depth 100; the open question is rerank representation cost (fp32 exact vs compressed rerank), not candidate quality.
 
 Compressed-rerank measurement: reranking ip3@100 candidates by stage-1 MSE decode (same codes, no fp32 side storage) gives recall@10 0.6033 — *worse* than direct ip3 estimate ranking (0.7000) and far below exact fp32 rerank (0.9967). Decode-based compressed rerank does not recover ranking quality; a persistent design needs fp32 side vectors or a separately quantized (e.g. Float8) rerank representation, measured separately.
+
+## Paper verification (arXiv:2504.19874)
+
+Checked against Zandieh et al., "TurboQuant: Online Vector Quantization with Near-optimal Distortion Rate" (arXiv:2504.19874v1, HTML full text fetched 2026-12-12):
+
+- **MSE stage**: paper = random rotation → Beta-distributed coordinates → optimal Lloyd-Max scalar quantizers per coordinate (continuous k-means), MSE distortion for b=1..4 ≈ 0.36/0.117/0.03/0.009 (unit vectors). Ours: seeded Hadamard (±1 flips, 1/√padded scaling) or Dense Gram–Schmidt rotations + fixed-grid Lloyd-Max solver in f64 — same construction class (data-oblivious rotation + optimal scalar quantizer); rotation distribution differs (Haar vs Hadamard/GS), which the corpus eval shows is immaterial at these dims.
+- **IP stage**: paper = MSE quantizer followed by 1-bit QJL on the residual for an unbiased inner-product estimator. Ours: independent second rotation, sign bits of residual, estimator `√(π/2)·‖r‖·(Σ signs·w)/√D2` — empirically slope-validated (0.9896, aligned 1.0016; fails at 0.92 without the √D2 normalization), matching the paper's unbiasedness requirement.
+- **Not implemented** (documented deviations): entropy coding / codebook pointers (we use fixed-rate packed bits), Haar-exact rotations, KV-cache-specific tuning (3.5-bit neutrality claims are for KV cache, not vector search).
+
+Verdict: algorithm structure and load-bearing constants match the paper; remaining paper items are the entropy-coding layer and distortion-bound constants (our measured recall@10 ip2 0.527 / ip3 0.700 / ip4 0.807 on RuBQ e5 is the empirical counterpart).
