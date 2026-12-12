@@ -935,6 +935,47 @@ mod tests {
             let mean_recall = total_recall / eval_queries.len() as f64;
             eprintln!("turboquant {label}: mean recall@10 = {mean_recall:.4} over {} queries", eval_queries.len());
             assert!(mean_recall > 0.3, "{label} recall@10 {mean_recall} below sanity floor");
+
+            // Two-stage measurement (priority experiment): TQ as
+            // candidate generator (top-100), exact rerank of those
+            // candidates. Recall ceiling = candidate recall@100.
+            if label == "ip3" {
+                let mut cand_recall = 0.0;
+                let mut reranked_recall = 0.0;
+                for &qi in &eval_queries {
+                    let q = &queries[qi * dims..(qi + 1) * dims];
+                    let mut scored: Vec<(f64, usize)> = Vec::with_capacity(rows);
+                    for (i, code) in codes.iter().enumerate() {
+                        scored.push((codec.estimate_dot(code, q).unwrap(), i));
+                    }
+                    scored.sort_by(|a, b| b.0.total_cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
+                    scored.truncate(100);
+                    let candidates: Vec<usize> = scored.iter().map(|(_, i)| *i).collect();
+                    let exact = exact_top10(q);
+                    cand_recall += recall(&candidates, &exact);
+                    // Exact rerank of the 100 candidates.
+                    let mut exact_scored: Vec<(f64, usize)> = candidates
+                        .iter()
+                        .map(|&i| {
+                            let d = &corpus[i * dims..(i + 1) * dims];
+                            (
+                                q.iter().zip(d.iter()).map(|(a, b)| (*a as f64) * (*b as f64)).sum(),
+                                i,
+                            )
+                        })
+                        .collect();
+                    exact_scored.sort_by(|a, b| b.0.total_cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
+                    exact_scored.truncate(10);
+                    let reranked: Vec<usize> = exact_scored.into_iter().map(|(_, i)| i).collect();
+                    reranked_recall += recall(&reranked, &exact);
+                }
+                eprintln!(
+                    "turboquant ip3 two-stage: candidate recall@100 (vs exact top10) = {:.4}, after exact rerank recall@10 = {:.4} over {} queries",
+                    cand_recall / eval_queries.len() as f64,
+                    reranked_recall / eval_queries.len() as f64,
+                    eval_queries.len()
+                );
+            }
         }
     }
 }
