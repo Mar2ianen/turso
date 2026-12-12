@@ -5,7 +5,7 @@ description: How to benchmark and analyze memory usage in Turso using the memory
 
 # Memory Benchmarking & Analysis
 
-`perf/memory` benchmarks memory use of SQL workloads in WAL and MVCC journal modes. It uses `dhat` as the global allocator (every heap allocation) and `memory-stats` for RSS. Each run writes `dhat-heap.json` to the current directory.
+`perf/memory` benchmarks memory use of SQL workloads in WAL and MVCC journal modes. It uses `dhat` as the global allocator with `--features dhat-alloc` (every heap allocation; the feature conflicts with turso's mimalloc allocator, so `--workspace --all-features` cannot enable both) and `memory-stats` for RSS. Each run writes `dhat-heap.json` to the current directory.
 
 - Crate: `perf/memory/` (docs: `perf/memory/README.md`)
 - CodSpeed bench crate: `perf/memory/codspeed/` (allocation tracking in CI)

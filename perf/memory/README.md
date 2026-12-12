@@ -7,6 +7,13 @@ also supported. Existing SQL memory profiles are unchanged.
 
 ## Investigate with dhat
 
+The DHAT bins require `--features dhat-alloc` (DHAT must be the global
+allocator). That feature conflicts with turso's `mimalloc` allocator,
+so building this package together with `--all-features` in a workspace
+build fails to link two allocators; standalone package builds with
+`dhat-alloc` are the supported path.
+
+
 ```bash
 cargo run -p memory-benchmark --features fts,dhat-alloc --bin fts-memory -- \
   --query common --state warm --documents 10000 --queries 100 \
