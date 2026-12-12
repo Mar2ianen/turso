@@ -1,0 +1,28 @@
+warning: associated function `new_with_random_db_and_io` is never used
+  --> tests/integration/mvcc/test_db.rs:48:12
+   |
+24 | impl MvccTestDbNoConn {
+   | --------------------- associated function in this implementation
+...
+48 |     pub fn new_with_random_db_and_io(io: Arc<dyn IO>, opts: DatabaseOpts) -> Self {
+   |            ^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: `#[warn(dead_code)]` on by default
+
+warning: `core_tester` (test "integration_tests") generated 1 warning
+    Finished `release` profile [optimized + debuginfo] target(s) in 0.21s
+     Running integration/mod.rs (/home/arch/turso-work/.shared-target/release/deps/integration_tests-9beeda502edc8127)
+
+running 9 tests
+test query_processing::test_hash_join_materialization::hash_join_materialization_does_not_read_unrewound_probe_cursor ... ok
+test query_processing::test_hash_join_materialization::hash_join_materialization_preserves_left_join_correlation ... ok
+test query_processing::test_hash_join_materialization::hash_join_build_filter_runs_once_not_per_probe_match ... ok
+test query_processing::test_hash_join_materialization::hash_join_payload_reads_sqlite_stored_real_as_real ... ok
+test index_method::fts_argument_dependencies_hash_join ... ok
+test query_processing::test_hash_join_materialization::hash_join_unmatched_rows_apply_payload_backed_predicates ... ok
+test statement::test_spilled_hash_join_counts_the_same_on_every_probe_pass ... ok
+test query_processing::test_hash_agg::test_hash_agg_spill ... ok
+test query_processing::test_hash_join_materialization::hash_join_preserves_join_predicates_after_outer_join_conversion ... ok
+
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 2573 filtered out; finished in 3.47s
+

@@ -1,0 +1,440 @@
+   Compiling cfg-if v1.0.0
+   Compiling libc v0.2.186
+   Compiling serde_core v1.0.228
+   Compiling memchr v2.7.6
+   Compiling num-traits v0.2.19
+   Compiling bitflags v2.13.2
+   Compiling stable_deref_trait v1.2.0
+   Compiling itoa v1.0.15
+   Compiling rustix v1.0.7
+   Compiling zerofrom v0.1.6
+   Compiling linux-raw-sys v0.9.3
+   Compiling once_cell v1.21.3
+   Compiling yoke v0.8.2
+   Compiling getrandom v0.2.15
+   Compiling typenum v1.18.0
+   Compiling regex-syntax v0.8.5
+   Compiling serde v1.0.228
+   Compiling pin-project-lite v0.2.16
+   Compiling generic-array v0.14.7
+   Compiling ryu v1.0.20
+   Compiling either v1.15.0
+   Compiling futures-core v0.3.31
+   Compiling futures-sink v0.3.31
+   Compiling serde_json v1.0.140
+   Compiling futures-channel v0.3.31
+   Compiling zerovec v0.11.6
+   Compiling slab v0.4.9
+   Compiling crossbeam-utils v0.8.21
+   Compiling rand_core v0.6.4
+   Compiling futures-task v0.3.31
+   Compiling pin-utils v0.1.0
+   Compiling futures-io v0.3.31
+   Compiling crypto-common v0.1.6
+   Compiling futures-util v0.3.31
+   Compiling getrandom v0.3.2
+   Compiling aho-corasick v1.1.3
+   Compiling lazy_static v1.5.0
+   Compiling writeable v0.6.3
+   Compiling crossbeam-epoch v0.9.18
+   Compiling byteorder v1.5.0
+   Compiling regex-automata v0.4.13
+   Compiling powerfmt v0.2.0
+   Compiling smallvec v1.15.1
+   Compiling deranged v0.5.8
+   Compiling crossbeam-deque v0.8.6
+   Compiling tinystr v0.8.3
+   Compiling num-conv v0.2.1
+   Compiling litemap v0.8.2
+   Compiling equivalent v1.0.2
+   Compiling time-core v0.1.8
+   Compiling rayon-core v1.12.1
+   Compiling time v0.3.47
+   Compiling icu_locale_core v2.2.0
+   Compiling regex v1.12.2
+   Compiling crunchy v0.2.3
+   Compiling zstd-sys v2.0.16+zstd.1.5.7
+   Compiling potential_utf v0.1.5
+   Compiling zerotrie v0.2.4
+   Compiling terminal_size v0.4.2
+   Compiling nix v0.31.3
+   Compiling ownedbytes v0.9.0
+   Compiling allocator-api2 v0.2.21
+   Compiling foldhash v0.2.0
+   Compiling anstyle v1.0.10
+   Compiling utf8_iter v1.0.4
+   Compiling icu_collections v2.2.0
+   Compiling tantivy-common v0.11.0
+   Compiling clap_builder v4.5.47
+   Compiling icu_provider v2.2.0
+   Compiling zstd-safe v7.2.4
+   Compiling bitpacking v0.9.3
+   Compiling rayon v1.10.0
+   Compiling zerocopy v0.8.26
+   Compiling inout v0.1.4
+   Compiling tracing-core v0.1.33
+   Compiling approx v0.5.1
+   Compiling codspeed v4.6.0
+   Compiling subtle v2.6.1
+   Compiling cpufeatures v0.2.17
+   Compiling log v0.4.27
+   Compiling utf8-ranges v1.0.5
+   Compiling tantivy-fst v0.5.0
+   Compiling universal-hash v0.5.1
+   Compiling thiserror v2.0.16
+   Compiling statrs v0.18.0
+   Compiling cipher v0.4.4
+   Compiling ppv-lite86 v0.2.21
+   Compiling clap v4.5.47
+   Compiling zstd v0.13.3
+   Compiling typeid v1.0.3
+   Compiling libm v0.2.11
+   Compiling colored v2.2.0
+   Compiling rand_core v0.9.3
+   Compiling itertools v0.14.0
+   Compiling num-integer v0.1.46
+   Compiling half v2.5.0
+   Compiling minimal-lexical v0.2.1
+   Compiling opaque-debug v0.3.1
+   Compiling murmurhash32 v0.3.1
+   Compiling unicode-width v0.1.14
+   Compiling plotters-backend v0.3.7
+   Compiling glob v0.3.2
+   Compiling ciborium-io v0.2.2
+   Compiling winnow v0.7.14
+   Compiling ciborium-ll v0.2.2
+   Compiling plotters-svg v0.3.7
+   Compiling anodized-core v0.5.1
+   Compiling toml_parser v1.0.6+spec-1.1.0
+   Compiling miette v7.6.0
+   Compiling nom v7.1.3
+   Compiling tantivy-stacker v0.7.0
+   Compiling tantivy-bitpacker v0.10.0
+   Compiling tantivy-sstable v0.7.0
+   Compiling polyval v0.6.2
+   Compiling bytemuck v1.23.1
+   Compiling num-bigint v0.4.6
+   Compiling rand_chacha v0.9.0
+   Compiling erased-serde v0.4.10
+   Compiling icu_locale_data v2.2.0
+   Compiling strum v0.26.3
+   Compiling icu_normalizer_data v2.2.0
+   Compiling hashbrown v0.16.1
+   Compiling futures-executor v0.3.31
+   Compiling itertools v0.10.5
+   Compiling ordered-float v5.3.0
+   Compiling fastdivide v0.4.2
+   Compiling linux-raw-sys v0.4.15
+   Compiling iana-time-zone v0.1.62
+   Compiling toml_datetime v0.7.5+spec-1.1.0
+   Compiling fastrand v2.3.0
+   Compiling cast v0.3.0
+   Compiling downcast-rs v2.0.2
+   Compiling inventory v0.3.24
+   Compiling utf16_iter v1.0.5
+   Compiling scopeguard v1.2.0
+   Compiling write16 v1.0.0
+   Compiling sha1_smol v1.0.1
+   Compiling fnv v1.0.7
+   Compiling same-file v1.0.6
+   Compiling walkdir v2.5.0
+   Compiling uuid v1.17.0
+   Compiling tantivy-query-grammar v0.26.0
+   Compiling lock_api v0.4.13
+   Compiling icu_normalizer v2.2.0
+   Compiling typetag v0.2.21
+   Compiling criterion-plot v0.5.0
+   Compiling tantivy-columnar v0.7.0
+   Compiling tempfile v3.20.0
+   Compiling toml_edit v0.23.5
+   Compiling rustix v0.38.44
+   Compiling chrono v0.4.42
+   Compiling tracing v0.1.41
+   Compiling lru v0.16.4
+   Compiling futures v0.3.31
+   Compiling anodized-logic v0.5.1
+   Compiling turso_ast v0.9.0-pre.8 (/home/arch/turso-work/wt/integration/ast)
+   Compiling icu_locale v2.2.0
+   Compiling bon v3.8.2
+   Compiling rand v0.9.4
+   Compiling memoffset v0.9.1
+   Compiling getrandom v0.4.2
+   Compiling ghash v0.5.1
+   Compiling parking_lot_core v0.9.11
+   Compiling anodized-macros v0.5.1
+   Compiling plotters v0.3.7
+   Compiling ciborium v0.2.2
+   Compiling icu_collator_data v2.2.0
+   Compiling ctr v0.9.2
+   Compiling aes v0.8.4
+   Compiling tracing-log v0.2.0
+   Compiling measure_time v0.9.0
+   Compiling icu_properties v2.2.0
+   Compiling sharded-slab v0.1.7
+   Compiling aead v0.5.2
+   Compiling crossbeam-channel v0.5.15
+   Compiling rapidhash v4.1.1
+   Compiling tinytemplate v1.2.1
+   Compiling fs4 v0.13.1
+   Compiling turso_core v0.9.0-pre.8 (/home/arch/turso-work/wt/integration/core)
+   Compiling tantivy-tokenizer-api v0.7.0
+   Compiling sketches-ddsketch v0.4.0
+   Compiling rust-stemmers v1.2.0
+   Compiling memmap2 v0.9.5
+   Compiling is-terminal v0.4.16
+   Compiling thread_local v1.1.8
+   Compiling crc32fast v1.4.2
+   Compiling divan-macros v0.1.17
+   Compiling oneshot v0.1.13
+   Compiling fallible-iterator v0.3.0
+   Compiling softaes v0.1.3
+   Compiling htmlescape v0.3.1
+   Compiling siphasher v1.0.1
+   Compiling nu-ansi-term v0.50.1
+   Compiling levenshtein_automata v0.2.1
+   Compiling arc-swap v1.7.1
+   Compiling census v0.4.2
+   Compiling lz4_flex v0.13.0
+   Compiling oorandom v11.1.5
+   Compiling datasketches v0.2.0
+   Compiling base64 v0.22.1
+   Compiling rustc-hash v2.1.1
+   Compiling anes v0.1.6
+   Compiling tracing-subscriber v0.3.20
+   Compiling fastbloom v0.14.1
+   Compiling aegis v0.9.8
+   Compiling aristo v0.4.1
+   Compiling icu_collator v2.2.0
+   Compiling aes-gcm v0.10.3
+   Compiling tantivy v0.26.2
+   Compiling anodized v0.5.1
+   Compiling parking_lot v0.12.4
+   Compiling twox-hash v2.1.1
+   Compiling turso_ext v0.9.0-pre.8 (/home/arch/turso-work/wt/integration/extensions/core)
+   Compiling intrusive-collections v0.9.7
+   Compiling polling v3.7.4
+   Compiling crc32c v0.6.8
+   Compiling branches v0.4.3
+   Compiling uncased v0.9.10
+   Compiling simsimd v6.5.3
+   Compiling proc-macro-crate v3.4.0
+   Compiling pack1 v1.0.0
+   Compiling roaring v0.11.2
+   Compiling libloading v0.8.6
+   Compiling codspeed-divan-compat v4.6.0
+   Compiling condtype v1.3.0
+   Compiling regex-lite v0.1.8
+   Compiling simdutf8 v0.1.5
+   Compiling hex v0.4.3
+   Compiling bumpalo v3.17.0
+   Compiling codspeed-criterion-compat v4.6.0
+   Compiling cfg_block v0.1.1
+   Compiling allocator-api2 v0.4.0
+   Compiling codspeed-divan-compat-walltime v4.6.0
+   Compiling codspeed-divan-compat-macros v4.6.0
+   Compiling libmimalloc-sys v0.1.43
+   Compiling codspeed-criterion-compat-walltime v4.6.0
+   Compiling turso_parser v0.9.0-pre.8 (/home/arch/turso-work/wt/integration/sqlite/parser)
+   Compiling indexmap v2.11.1
+   Compiling sdiff v0.1.1
+   Compiling hashbrown v0.17.1
+   Compiling float-cmp v0.10.0
+   Compiling rusqlite v0.37.0
+   Compiling asserting v0.16.0
+   Compiling mimalloc v0.1.47
+   Compiling criterion v0.5.1
+   Compiling turso_sqlite v0.9.0-pre.8 (/home/arch/turso-work/wt/integration/sqlite/frontend)
+   Compiling turso_benches v0.9.0-pre.8 (/home/arch/turso-work/wt/integration/benches)
+    Finished `bench` profile [optimized + debuginfo] target(s) in 1m 20s
+     Running vector_benchmark.rs (/home/arch/turso-work/.shared-target/release/deps/vector_benchmark-3688e7b5af5a513d)
+Gnuplot not found, using plotters backend
+Benchmarking vector_distance/f32_cos/8
+Benchmarking vector_distance/f32_cos/8: Analyzing
+vector_distance/f32_cos/8
+                        time:   [15.440 ns 15.446 ns 15.470 ns]
+                        thrpt:  [517.13 Melem/s 517.94 Melem/s 518.14 Melem/s]
+                 change:
+                        time:   [-0.3264% -0.1920% -0.0574%] (p = 0.10 > 0.05)
+                        thrpt:  [+0.0575% +0.1923% +0.3275%]
+                        No change in performance detected.
+Benchmarking vector_distance/f32_dot/8
+Benchmarking vector_distance/f32_dot/8: Analyzing
+vector_distance/f32_dot/8
+                        time:   [9.7149 ns 9.7831 ns 9.8002 ns]
+                        thrpt:  [816.31 Melem/s 817.73 Melem/s 823.48 Melem/s]
+Benchmarking vector_distance/f32_l2/8
+Benchmarking vector_distance/f32_l2/8: Analyzing
+vector_distance/f32_l2/8
+                        time:   [12.548 ns 12.552 ns 12.553 ns]
+                        thrpt:  [637.31 Melem/s 637.36 Melem/s 637.56 Melem/s]
+Benchmarking vector_distance/f8_cos/8
+Benchmarking vector_distance/f8_cos/8: Analyzing
+vector_distance/f8_cos/8
+                        time:   [26.728 ns 26.736 ns 26.738 ns]
+                        thrpt:  [299.20 Melem/s 299.22 Melem/s 299.31 Melem/s]
+                 change:
+                        time:   [-4.6896% -4.5407% -4.3914%] (p = 0.07 > 0.05)
+                        thrpt:  [+4.5931% +4.7567% +4.9203%]
+                        No change in performance detected.
+Benchmarking vector_distance/f8_dot/8
+Benchmarking vector_distance/f8_dot/8: Analyzing
+vector_distance/f8_dot/8
+                        time:   [17.475 ns 17.511 ns 17.520 ns]
+                        thrpt:  [456.61 Melem/s 456.84 Melem/s 457.79 Melem/s]
+Benchmarking vector_distance/f8_l2/8
+Benchmarking vector_distance/f8_l2/8: Analyzing
+vector_distance/f8_l2/8 time:   [23.706 ns 23.739 ns 23.747 ns]
+                        thrpt:  [336.88 Melem/s 337.00 Melem/s 337.47 Melem/s]
+Benchmarking vector_distance/f32_cos/32
+Benchmarking vector_distance/f32_cos/32: Analyzing
+vector_distance/f32_cos/32
+                        time:   [17.989 ns 18.035 ns 18.047 ns]
+                        thrpt:  [1.7732 Gelem/s 1.7743 Gelem/s 1.7789 Gelem/s]
+                 change:
+                        time:   [+3.2942% +3.8156% +4.3405%] (p = 0.10 > 0.05)
+                        thrpt:  [-4.1600% -3.6753% -3.1892%]
+                        No change in performance detected.
+Benchmarking vector_distance/f32_dot/32
+Benchmarking vector_distance/f32_dot/32: Analyzing
+vector_distance/f32_dot/32
+                        time:   [11.498 ns 11.552 ns 11.769 ns]
+                        thrpt:  [2.7190 Gelem/s 2.7700 Gelem/s 2.7831 Gelem/s]
+Benchmarking vector_distance/f32_l2/32
+Benchmarking vector_distance/f32_l2/32: Analyzing
+vector_distance/f32_l2/32
+                        time:   [14.092 ns 14.281 ns 14.328 ns]
+                        thrpt:  [2.2334 Gelem/s 2.2408 Gelem/s 2.2707 Gelem/s]
+Benchmarking vector_distance/f8_cos/32
+Benchmarking vector_distance/f8_cos/32: Analyzing
+vector_distance/f8_cos/32
+                        time:   [28.443 ns 28.446 ns 28.455 ns]
+                        thrpt:  [1.1246 Gelem/s 1.1249 Gelem/s 1.1250 Gelem/s]
+                 change:
+                        time:   [-5.0483% -5.0219% -4.9955%] (p = 0.07 > 0.05)
+                        thrpt:  [+5.2581% +5.2874% +5.3167%]
+                        No change in performance detected.
+Benchmarking vector_distance/f8_dot/32
+Benchmarking vector_distance/f8_dot/32: Analyzing
+vector_distance/f8_dot/32
+                        time:   [18.970 ns 18.971 ns 18.972 ns]
+                        thrpt:  [1.6867 Gelem/s 1.6868 Gelem/s 1.6869 Gelem/s]
+Benchmarking vector_distance/f8_l2/32
+Benchmarking vector_distance/f8_l2/32: Analyzing
+vector_distance/f8_l2/32
+                        time:   [25.030 ns 25.040 ns 25.043 ns]
+                        thrpt:  [1.2778 Gelem/s 1.2780 Gelem/s 1.2785 Gelem/s]
+Benchmarking vector_distance/f32_cos/384
+Benchmarking vector_distance/f32_cos/384: Analyzing
+vector_distance/f32_cos/384
+                        time:   [51.552 ns 51.596 ns 51.607 ns]
+                        thrpt:  [7.4408 Gelem/s 7.4424 Gelem/s 7.4487 Gelem/s]
+                 change:
+                        time:   [-1.7066% -1.4962% -1.2851%] (p = 0.07 > 0.05)
+                        thrpt:  [+1.3019% +1.5190% +1.7363%]
+                        No change in performance detected.
+Benchmarking vector_distance/f32_dot/384
+Benchmarking vector_distance/f32_dot/384: Analyzing
+vector_distance/f32_dot/384
+                        time:   [42.949 ns 43.072 ns 43.102 ns]
+                        thrpt:  [8.9090 Gelem/s 8.9154 Gelem/s 8.9409 Gelem/s]
+Benchmarking vector_distance/f32_l2/384
+Benchmarking vector_distance/f32_l2/384: Analyzing
+vector_distance/f32_l2/384
+                        time:   [47.668 ns 47.681 ns 47.735 ns]
+                        thrpt:  [8.0444 Gelem/s 8.0535 Gelem/s 8.0558 Gelem/s]
+Benchmarking vector_distance/f8_cos/384
+Benchmarking vector_distance/f8_cos/384: Analyzing
+vector_distance/f8_cos/384
+                        time:   [84.567 ns 84.580 ns 84.632 ns]
+                        thrpt:  [4.5373 Gelem/s 4.5401 Gelem/s 4.5408 Gelem/s]
+                 change:
+                        time:   [+0.1028% +0.2598% +0.4172%] (p = 0.13 > 0.05)
+                        thrpt:  [-0.4154% -0.2591% -0.1027%]
+                        No change in performance detected.
+Benchmarking vector_distance/f8_dot/384
+Benchmarking vector_distance/f8_dot/384: Analyzing
+vector_distance/f8_dot/384
+                        time:   [76.191 ns 76.205 ns 76.263 ns]
+                        thrpt:  [5.0352 Gelem/s 5.0390 Gelem/s 5.0400 Gelem/s]
+Benchmarking vector_distance/f8_l2/384
+Benchmarking vector_distance/f8_l2/384: Analyzing
+vector_distance/f8_l2/384
+                        time:   [82.185 ns 82.185 ns 82.185 ns]
+                        thrpt:  [4.6724 Gelem/s 4.6724 Gelem/s 4.6724 Gelem/s]
+Benchmarking vector_distance/f32_cos/512
+Benchmarking vector_distance/f32_cos/512: Analyzing
+vector_distance/f32_cos/512
+                        time:   [65.560 ns 65.564 ns 65.582 ns]
+                        thrpt:  [7.8070 Gelem/s 7.8092 Gelem/s 7.8097 Gelem/s]
+                 change:
+                        time:   [-0.3368% -0.3060% -0.2751%] (p = 0.07 > 0.05)
+                        thrpt:  [+0.2759% +0.3069% +0.3379%]
+                        No change in performance detected.
+Benchmarking vector_distance/f32_dot/512
+Benchmarking vector_distance/f32_dot/512: Analyzing
+vector_distance/f32_dot/512
+                        time:   [56.628 ns 56.671 ns 56.682 ns]
+                        thrpt:  [9.0329 Gelem/s 9.0346 Gelem/s 9.0414 Gelem/s]
+Benchmarking vector_distance/f32_l2/512
+Benchmarking vector_distance/f32_l2/512: Analyzing
+vector_distance/f32_l2/512
+                        time:   [61.294 ns 61.387 ns 61.410 ns]
+                        thrpt:  [8.3374 Gelem/s 8.3406 Gelem/s 8.3531 Gelem/s]
+Benchmarking vector_distance/f8_cos/512
+Benchmarking vector_distance/f8_cos/512: Analyzing
+vector_distance/f8_cos/512
+                        time:   [103.44 ns 103.47 ns 103.56 ns]
+                        thrpt:  [4.9439 Gelem/s 4.9484 Gelem/s 4.9496 Gelem/s]
+                 change:
+                        time:   [+0.1060% +0.1963% +0.2866%] (p = 0.10 > 0.05)
+                        thrpt:  [-0.2858% -0.1959% -0.1059%]
+                        No change in performance detected.
+Benchmarking vector_distance/f8_dot/512
+Benchmarking vector_distance/f8_dot/512: Analyzing
+vector_distance/f8_dot/512
+                        time:   [95.487 ns 95.518 ns 95.645 ns]
+                        thrpt:  [5.3531 Gelem/s 5.3602 Gelem/s 5.3620 Gelem/s]
+Benchmarking vector_distance/f8_l2/512
+Benchmarking vector_distance/f8_l2/512: Analyzing
+vector_distance/f8_l2/512
+                        time:   [100.93 ns 101.02 ns 101.05 ns]
+                        thrpt:  [5.0669 Gelem/s 5.0681 Gelem/s 5.0728 Gelem/s]
+Benchmarking vector_distance/f32_cos/1536
+Benchmarking vector_distance/f32_cos/1536: Analyzing
+vector_distance/f32_cos/1536
+                        time:   [176.06 ns 176.10 ns 176.26 ns]
+                        thrpt:  [8.7142 Gelem/s 8.7222 Gelem/s 8.7242 Gelem/s]
+                 change:
+                        time:   [-0.8705% -0.7833% -0.6960%] (p = 0.07 > 0.05)
+                        thrpt:  [+0.7009% +0.7894% +0.8781%]
+                        No change in performance detected.
+Benchmarking vector_distance/f32_dot/1536
+Benchmarking vector_distance/f32_dot/1536: Analyzing
+vector_distance/f32_dot/1536
+                        time:   [167.27 ns 168.61 ns 168.95 ns]
+                        thrpt:  [9.0916 Gelem/s 9.1097 Gelem/s 9.1830 Gelem/s]
+Benchmarking vector_distance/f32_l2/1536
+Benchmarking vector_distance/f32_l2/1536: Analyzing
+vector_distance/f32_l2/1536
+                        time:   [172.16 ns 172.19 ns 172.34 ns]
+                        thrpt:  [8.9127 Gelem/s 8.9202 Gelem/s 8.9221 Gelem/s]
+Benchmarking vector_distance/f8_cos/1536
+Benchmarking vector_distance/f8_cos/1536: Analyzing
+vector_distance/f8_cos/1536
+                        time:   [255.95 ns 255.98 ns 255.98 ns]
+                        thrpt:  [6.0004 Gelem/s 6.0005 Gelem/s 6.0011 Gelem/s]
+                 change:
+                        time:   [-0.1794% -0.1470% -0.1146%] (p = 0.05 > 0.05)
+                        thrpt:  [+0.1147% +0.1472% +0.1797%]
+                        No change in performance detected.
+Benchmarking vector_distance/f8_dot/1536
+Benchmarking vector_distance/f8_dot/1536: Analyzing
+vector_distance/f8_dot/1536
+                        time:   [247.81 ns 247.98 ns 248.02 ns]
+                        thrpt:  [6.1931 Gelem/s 6.1941 Gelem/s 6.1983 Gelem/s]
+Benchmarking vector_distance/f8_l2/1536
+Benchmarking vector_distance/f8_l2/1536: Analyzing
+vector_distance/f8_l2/1536
+                        time:   [254.06 ns 254.07 ns 254.10 ns]
+                        thrpt:  [6.0448 Gelem/s 6.0456 Gelem/s 6.0458 Gelem/s]
+

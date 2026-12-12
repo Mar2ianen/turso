@@ -49,3 +49,7 @@ Branch: `t06-vector` on pinned base `0a340583ea`, pushed to fork:
   are follow-ups (T08/T09 territory).
 - IVF copy-elimination win unquantified end-to-end (tests verify
   correctness only).
+
+## Release bench rerun (`integration`, quick mode)
+
+`cargo +1.88 bench -p turso_benches --features bench --bench vector_benchmark --locked -- --quick` on current integration: runs clean; per-size tables in `reports/raw/T06/T06-bench-release.log` (e.g. f32_cos/8 ≈ 15.4 ns, f8_cos/8 ≈ 26.7 ns, f32_cos/32 ≈ 18.0 ns). Full (non-quick) bench still deferred.

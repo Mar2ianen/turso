@@ -112,3 +112,5 @@ Release `tursodb`, 1M rows / 1000 groups, `GROUP BY grp ORDER BY sum(v) DESC`, 3
 | Hash agg (`TURSO_HASH_AGG=1`) | 0.139 s | 44 MiB |
 
 Hash aggregation is 1.8× faster and ~2.1× lower peak RSS in release (debug numbers in the original report pointed the same way). Raw: `reports/raw/T03/gates-t02-t03.json`. Tie-order deviation and fuzz gates remain open as recorded.
+
+Release-profile test run: `cargo +1.88 test --release -p core_tester --test integration_tests hash` — 9/9 PASS (`reports/raw/T03/T03-test-release2.log`, in `reports/raw/` as `T03-test-release2.log` via the T03 raw dir copy). Tie-order deviation and fuzz remain open as recorded above.
