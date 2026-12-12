@@ -91,6 +91,8 @@ fn is_volatile_call(expr: &ast::Expr) -> bool {
         "turso_version",
         "sqlite_source_id",
         "load_extension",
+        "attach",
+        "detach",
         "nextval",
         "currval",
         "setval",
@@ -103,14 +105,16 @@ fn is_volatile_call(expr: &ast::Expr) -> bool {
 /// Grouping is deliberately coarse and conservative: statements are
 /// grouped by (sorted read-table set, GROUP BY expression rendering).
 /// Anything not understood (parse errors, DML, volatile functions,
-/// compound VALUES branches) is skipped and reported, never guessed.
+/// compound selects, VALUES branches, table-less selects) is
+/// skipped, never guessed. Table collection recurses into
+/// subqueries/CTEs, so groups are a conservative superset.
 pub fn lint_workload(dialect: &dyn Dialect, statements: &[&str]) -> WorkloadReport {
     let mut report = WorkloadReport::default();
     // (tables, group_by) -> statement indexes, insertion ordered.
     let mut groups: Vec<(Vec<String>, Option<String>, Vec<usize>)> = Vec::new();
 
     for (idx, sql) in statements.iter().enumerate() {
-        let (cmd, _tail) = match dialect.parse(sql) {
+        let (cmd, consumed) = match dialect.parse(sql) {
             Ok(parsed) => parsed,
             Err(_) => {
                 report.parse_errors.push(idx);
@@ -121,6 +125,14 @@ pub fn lint_workload(dialect: &dyn Dialect, statements: &[&str]) -> WorkloadRepo
             report.parse_errors.push(idx);
             continue;
         };
+        // Multi-statement input: the linter analyzes one statement per
+        // input entry. A non-trivial unconsumed tail is reported as a
+        // parse error rather than silently linting only the head.
+        let tail = sql[consumed..].trim().trim_end_matches(';').trim();
+        if !tail.is_empty() {
+            report.parse_errors.push(idx);
+            continue;
+        }
         let ast::Cmd::Stmt(stmt) = &cmd else {
             report.skipped_non_select.push(idx);
             continue;
@@ -166,6 +178,10 @@ pub fn lint_workload(dialect: &dyn Dialect, statements: &[&str]) -> WorkloadRepo
         tables.sort();
         tables.dedup();
 
+        // Compound selects and VALUES branches are not analyzed:
+        // only the first branch's GROUP BY would key the group, which
+        // would mis-describe the statement. Skipped silently by group
+        // exclusion (advice-only tool; documented in module docs).
         let group_by = match &select.body.select {
             ast::OneSelect::Select { group_by, .. } => group_by.as_ref().map(|g| {
                 g.exprs
@@ -174,8 +190,11 @@ pub fn lint_workload(dialect: &dyn Dialect, statements: &[&str]) -> WorkloadRepo
                     .collect::<Vec<_>>()
                     .join(", ")
             }),
-            ast::OneSelect::Values(_) => None,
+            ast::OneSelect::Values(_) => continue,
         };
+        if !select.body.compounds.is_empty() || tables.is_empty() {
+            continue;
+        }
 
         match groups
             .iter_mut()
