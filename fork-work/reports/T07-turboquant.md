@@ -1,6 +1,6 @@
 # T07 — TurboQuant: report
 
-Status: REVIEW (slice 1 prototype module; independent review pending).
+Status: REVIEW (slice 1; review BLOCKED the QJL normalization, fixed in `09e94ecc3f` with conditional-bias test).
 Branch: `t07-turboquant` = `c39f207633` on pinned base `0a340583ea`,
 pushed to fork. Worktree `wt/t07-turboquant`.
 
@@ -27,11 +27,14 @@ inner-product estimation with 1-bit QJL residual correction
 - Unit tests 5 PASS: rotation roundtrip/norm at 8/100/384/512 both
   kinds; packed lengths + byte determinism; MSE ordering 4bit < 3bit
   < 2bit relative MSE (32 seeded vectors, 384d Hadamard); IP bias
-  test 200 pairs: IP bias -0.00180 (within 3SE), RMSE 0.0141 vs
-  MSE-mode RMSE 0.0079 at equal 3 total bits (MSE mode spends all
-  bits on stage 1; IP trades RMSE for unbiasedness); invalid inputs
-  rejected (dims<8, bits not in 2..=4, non-finite, dim mismatch);
-  zero vector round-trips to zero.
+  test 200 pairs with regression slope 0.9896 and aligned-pair mean
+  1.0016, RMSE 0.0109 beating stage-1-only at equal bits (0.0147);
+  invalid inputs rejected (dims<8, bits not in 2..=4, non-finite,
+  dim mismatch); zero vector round-trips to zero.
+- Review BLOCK (fixed): QJL term divided by D2 instead of sqrt(D2)
+  under-corrected by 1/sqrt(D2); conditional test verified failing
+  without the fix (slope 0.9205, aligned 0.887) and passing with it.
+  Also packed_len div_ceil, bench feature gate, determinism wording.
 - Clippy/fmt PASS. Bench compiles; quick run estimate_ip3/512
   ~4.6 us (debug-profile bench binary, indicative only).
 - Runtime ~10s for the test suite (dense Gram-Schmidt at 512d).

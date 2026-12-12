@@ -1,6 +1,6 @@
 # T18 — Batch Compute API: report
 
-Status: REVIEW (slice 1 kernel API; independent review pending).
+Status: REVIEW (slice 1; review APPROVE-WITH-FIXES applied: row-wise filter, NaN top-k keying, bench composition fix, comparative bench).
 Branch: `t18-batch-compute` = `07af2ff466` on pinned base
 `0a340583ea`, pushed to fork. Worktree `wt/t18-batch`.
 
@@ -37,8 +37,9 @@ Branch: `t18-batch-compute` = `07af2ff466` on pinned base
   oracle incl NaN-last, zero-vector cos conventions both-zero 0.0 /
   one-zero 1.0).
 - Clippy PASS (both visibility modes compile via bench check).
-- Bench: compiles under `--features bench`; quick run
-  distance_batch_cos/4096x384 ~178 us (8.8 Gelem/s).
+- Bench: compiles under `--features bench` (target gated); quick
+  comparative run 4096x384: distance_batch_cos ~175 us vs per-row
+  proxy ~213 us; sum AVX2 ~64 us vs scalar ~1021 us.
 
 ## Open before T18 VERIFIED
 
