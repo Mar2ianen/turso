@@ -448,3 +448,74 @@ fn aggregations_terms_metric_and_filtered() {
     assert_eq!(s, 200, "{r}");
     assert_eq!(r["aggregations"]["x"]["value"], serde_json::Value::Null);
 }
+
+#[test]
+fn aggregations_review_cases() {
+    let dir = tempfile::tempdir().unwrap();
+    let conn = test_conn(dir.path().join("t.db").to_str().unwrap());
+    setup(&conn);
+    // _key asc is primary even though counts tie/invert: with unequal
+    // counts (a=2 via setup, plus one more b doc), _key asc returns
+    // a,b while _count desc would return b,a first.
+    let bulk = b"{\"index\":{\"_id\":\"5\"}}\n{\"title\":\"extra\",\"n\":50,\"tag\":\"b\"}\n";
+    assert_eq!(handle(&conn, "POST", "/docs/_bulk", bulk, true).0, 200);
+    let (s, r) = search(
+        &conn,
+        br#"{"size":0,"aggs":{"by_tag":{"terms":{"field":"tag","order":{"_key":"asc"}}}}}"#,
+    );
+    assert_eq!(s, 200, "{r}");
+    let buckets = r["aggregations"]["by_tag"]["buckets"].as_array().unwrap();
+    assert_eq!(buckets[0]["key"], "a", "_key asc must be primary");
+    assert_eq!(buckets[0]["doc_count"], 2);
+    assert_eq!(buckets[1]["doc_count"], 3);
+
+    // Invalid direction / non-integer size / unknown terms option -> 400.
+    for bad in [
+        br#"{"size":0,"aggs":{"x":{"terms":{"field":"tag","order":{"_key":"descc"}}}}}"# as &[u8],
+        br#"{"size":0,"aggs":{"x":{"terms":{"field":"tag","size":"ten"}}}}"#,
+        br#"{"size":0,"aggs":{"x":{"terms":{"field":"tag","include":"a"}}}}"#,
+        br#"{"size":0,"aggs":{"x":{"sum":{"field":"n","bogus":1}}}}"#,
+    ] {
+        let (s, _) = search(&conn, bad);
+        assert_eq!(s, 400, "must reject {bad:?}");
+    }
+    // Array order form accepted.
+    let (s, _) = search(
+        &conn,
+        br#"{"size":0,"aggs":{"x":{"terms":{"field":"tag","order":[{"_key":"desc"}]}}}}"#,
+    );
+    assert_eq!(s, 200);
+
+    // sum over empty filtered set is 0.0 (ES), avg is null.
+    let (s, r) = search(
+        &conn,
+        br#"{"query":{"term":{"tag":"zzz"}},"size":0,"aggs":{"s":{"sum":{"field":"n"}},"a":{"avg":{"field":"n"}}}}"#,
+    );
+    assert_eq!(s, 200, "{r}");
+    assert_eq!(r["aggregations"]["s"]["value"], 0);
+    assert_eq!(r["aggregations"]["a"]["value"], serde_json::Value::Null);
+
+    // terms missing bucket + min_doc_count.
+    let (s, r) = search(
+        &conn,
+        br#"{"size":0,"aggs":{"x":{"terms":{"field":"nosuch","missing":"M","min_doc_count":5}}}}"#,
+    );
+    assert_eq!(s, 200, "{r}");
+    assert_eq!(
+        r["aggregations"]["x"]["buckets"].as_array().unwrap().len(),
+        1
+    );
+    assert_eq!(r["aggregations"]["x"]["buckets"][0]["key"], "M");
+
+    // Empty aggs object -> response still carries "aggregations": {}.
+    let (s, r) = search(&conn, br#"{"size":0,"aggs":{}}"#);
+    assert_eq!(s, 200, "{r}");
+    assert_eq!(r["aggregations"], serde_json::json!({}));
+    // "aggregations" alias works too.
+    let (s, r) = search(
+        &conn,
+        br#"{"size":0,"aggregations":{"s":{"sum":{"field":"n"}}}}"#,
+    );
+    assert_eq!(s, 200, "{r}");
+    assert_eq!(r["aggregations"]["s"]["value"], 150);
+}
