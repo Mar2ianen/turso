@@ -1,0 +1,406 @@
+    Updating git repository `https://github.com/tracel-ai/cubecl`
+    Updating crates.io index
+    Updating git repository `https://github.com/tracel-ai/cubek`
+     Locking 13 packages to latest Rust 1.96 compatible versions
+      Adding anodized v0.5.1
+      Adding anodized-core v0.5.1
+      Adding anodized-logic v0.5.1
+      Adding anodized-macros v0.5.1
+      Adding turso v0.9.0-pre.8 (/home/arch/turso-work/wt/integration/bindings/rust)
+      Adding turso_ast v0.9.0-pre.8 (/home/arch/turso-work/wt/integration/ast)
+      Adding turso_core v0.9.0-pre.8 (/home/arch/turso-work/wt/integration/core)
+      Adding turso_ext v0.9.0-pre.8 (/home/arch/turso-work/wt/integration/extensions/core)
+      Adding turso_macros v0.9.0-pre.8 (/home/arch/turso-work/wt/integration/macros)
+      Adding turso_parser v0.9.0-pre.8 (/home/arch/turso-work/wt/integration/sqlite/parser)
+      Adding turso_sdk_kit v0.9.0-pre.8 (/home/arch/turso-work/wt/integration/sdk-kit)
+      Adding turso_sdk_kit_macros v0.9.0-pre.8 (/home/arch/turso-work/wt/integration/sdk-kit-macros)
+      Adding turso_sqlite v0.9.0-pre.8 (/home/arch/turso-work/wt/integration/sqlite/frontend)
+ Downloading crates ...
+  Downloaded find-msvc-tools v0.1.14
+  Downloaded rstest v0.29.1
+  Downloaded env_logger v0.11.11
+  Downloaded reborrow v0.5.5
+  Downloaded futures-timer v3.0.4
+  Downloaded env_filter v2.0.0
+  Downloaded pulp-wasm-simd-flag v0.1.1
+  Downloaded bit_field v0.10.3
+  Downloaded icu_locale v2.3.1
+  Downloaded wasm-bindgen-shared v0.2.129
+  Downloaded wasm-bindgen-macro v0.2.129
+  Downloaded simd_helpers v0.1.0
+  Downloaded scheduled-thread-pool v0.2.7
+  Downloaded unicode-ident v1.0.26
+  Downloaded softaes v0.1.7
+  Downloaded fake v5.1.0
+  Downloaded pulp v0.22.3
+  Downloaded io-uring v0.7.15
+  Downloaded image-webp v0.2.4
+  Downloaded exr v1.74.2
+  Downloaded bstr v1.13.1
+  Downloaded arc-swap v1.9.2
+  Downloaded moxcms v0.8.1
+  Downloaded icu_collator_data v2.3.0
+  Downloaded aegis v0.9.20
+  Downloaded raw-cpuid v11.6.0
+  Downloaded cc v1.5.1
+  Downloaded icu_collator v2.3.1
+  Downloaded wasm-bindgen v0.2.129
+  Downloaded toml_edit v0.25.15+spec-1.1.0
+  Downloaded rstest_macros v0.29.1
+  Downloaded zlib-rs v0.6.8
+  Downloaded icu_locale_data v2.3.0
+  Downloaded zerocopy v0.8.59
+  Downloaded rustix v1.1.5
+  Downloaded zerocopy-derive v0.8.59
+  Downloaded wasm-bindgen-macro-support v0.2.129
+   Compiling unicode-ident v1.0.26
+   Compiling memchr v2.8.3
+   Compiling getrandom v0.4.3
+   Compiling zerocopy v0.8.59
+   Compiling proc-macro2 v1.0.107
+   Compiling either v1.18.0
+   Compiling quote v1.0.47
+   Compiling syn v2.0.119
+   Compiling syn v3.0.10
+   Compiling aho-corasick v1.1.5
+   Compiling find-msvc-tools v0.1.14
+   Compiling regex-automata v0.4.19
+   Compiling synstructure v0.14.0
+   Compiling zerovec-derive v0.11.6
+   Compiling zerofrom-derive v0.1.8
+   Compiling yoke-derive v0.8.4
+   Compiling zerofrom v0.1.8
+   Compiling displaydoc v0.2.7
+   Compiling yoke v0.8.3
+   Compiling thiserror-impl v2.0.21
+   Compiling bytemuck_derive v1.12.1
+   Compiling zerovec v0.11.8
+   Compiling zerocopy-derive v0.8.59
+   Compiling thiserror v2.0.21
+   Compiling bytemuck v1.25.2
+   Compiling tinystr v0.8.4
+   Compiling icu_locale_core v2.3.0
+   Compiling potential_utf v0.1.6
+   Compiling zerotrie v0.2.5
+   Compiling icu_provider v2.3.1
+   Compiling regex-syntax v0.8.12
+   Compiling icu_locale_fallback_data v2.3.0
+   Compiling rustix v1.1.5
+   Compiling utf8_iter v1.0.4
+   Compiling icu_collections v2.3.0
+   Compiling equator-macro v0.4.2
+   Compiling tracing-core v0.1.36
+   Compiling icu_normalizer_data v2.3.0
+   Compiling cpufeatures v0.3.1
+   Compiling chacha20 v0.10.2
+   Compiling cc v1.5.1
+   Compiling regex v1.13.2
+   Compiling equator v0.4.2
+   Compiling tracing-attributes v0.1.31
+   Compiling miette-derive v7.6.0
+   Compiling turso_macros v0.9.0-pre.8 (/home/arch/turso-work/wt/integration/macros)
+   Compiling strum_macros v0.26.4
+   Compiling icu_collator_data v2.3.0
+   Compiling icu_locale_data v2.3.0
+   Compiling anyhow v1.0.104
+   Compiling miette v7.6.0
+   Compiling nom v7.1.3
+   Compiling strum v0.26.3
+   Compiling tracing v0.1.44
+   Compiling icu_locale_fallback v2.3.0
+   Compiling aligned-vec v0.6.4
+   Compiling aegis v0.9.20
+   Compiling rand v0.10.4
+   Compiling tracing-log v0.2.0
+   Compiling ppv-lite86 v0.2.21
+   Compiling matchers v0.2.0
+   Compiling anodized-core v0.5.1
+   Compiling crc32c v0.6.8
+   Compiling io-uring v0.7.15
+   Compiling arrayvec v0.7.8
+   Compiling utf16_iter v1.0.5
+   Compiling serde_core v1.0.229
+   Compiling icu_normalizer v2.3.0
+   Compiling chrono v0.4.45
+   Compiling anodized-macros v0.5.1
+   Compiling tracing-subscriber v0.3.23
+   Compiling which v4.4.2
+   Compiling rand_chacha v0.9.0
+   Compiling cexpr v0.6.0
+   Compiling v_frame v0.3.9
+   Compiling tempfile v3.27.0
+   Compiling turso_ast v0.9.0-pre.8 (/home/arch/turso-work/wt/integration/ast)
+   Compiling itertools v0.12.1
+   Compiling rayon v1.12.0
+   Compiling prettyplease v0.2.37
+   Compiling icu_properties v2.3.0
+   Compiling bstr v1.13.1
+   Compiling aristo-macros v0.4.1
+   Compiling hashbrown v0.17.2
+   Compiling byteorder v1.5.0
+   Compiling winnow v1.0.4
+   Compiling equivalent v1.0.2
+   Compiling siphasher v1.0.4
+   Compiling softaes v0.1.7
+   Compiling fastbloom v0.14.1
+   Compiling indexmap v2.14.2
+   Compiling toml_parser v1.1.3+spec-1.1.0
+   Compiling bindgen v0.69.5
+   Compiling roaring v0.11.5
+   Compiling aristo v0.4.1
+   Compiling uuid v1.29.3
+   Compiling anodized v0.5.1
+   Compiling gix-error v0.5.3
+   Compiling icu_collator v2.3.1
+   Compiling icu_locale v2.3.1
+   Compiling rand v0.9.5
+   Compiling turso_ext v0.9.0-pre.8 (/home/arch/turso-work/wt/integration/extensions/core)
+   Compiling twox-hash v2.1.4
+   Compiling polling v3.11.0
+   Compiling pack1 v1.1.0
+   Compiling profiling-procmacros v1.0.18
+   Compiling arg_enum_proc_macro v0.3.4
+   Compiling arc-swap v1.9.2
+   Compiling nom v8.0.0
+   Compiling no_std_io2 v0.9.4
+   Compiling pulp v0.22.3
+   Compiling powerfmt v0.2.0
+   Compiling toml_datetime v1.1.1+spec-1.1.0
+   Compiling bumpalo v3.20.3
+   Compiling deranged v0.5.8
+   Compiling rustc-hash v2.1.3
+   Compiling av-scenechange v0.14.1
+   Compiling turso_core v0.9.0-pre.8 (/home/arch/turso-work/wt/integration/core)
+   Compiling time v0.3.55
+   Compiling toml_edit v0.25.15+spec-1.1.0
+   Compiling unicode-normalization v0.1.25
+   Compiling av1-grain v0.2.5
+   Compiling bitstream-io v4.10.0
+   Compiling profiling v1.0.18
+   Compiling turso_sdk_kit v0.9.0-pre.8 (/home/arch/turso-work/wt/integration/sdk-kit)
+   Compiling gix-validate v0.13.2
+   Compiling maybe-rayon v0.1.1
+   Compiling turso_parser v0.9.0-pre.8 (/home/arch/turso-work/wt/integration/sqlite/parser)
+   Compiling half v2.7.1
+   Compiling num-complex v0.4.6
+   Compiling num-derive v0.4.2
+   Compiling simd_helpers v0.1.0
+   Compiling itertools v0.14.0
+   Compiling rstest_macros v0.29.1
+   Compiling env_filter v2.0.0
+   Compiling raw-cpuid v11.6.0
+   Compiling errno v0.3.14
+   Compiling zune-core v0.5.3
+   Compiling signal-hook v0.4.4
+   Compiling reborrow v0.5.5
+   Compiling serde v1.0.229
+   Compiling pulp-wasm-simd-flag v0.1.1
+   Compiling tracing-appender v0.2.5
+   Compiling rav1e v0.8.1
+   Compiling zune-jpeg v0.5.15
+   Compiling signal-hook-registry v1.4.8
+   Compiling env_logger v0.11.11
+   Compiling gix-path v0.14.2
+   Compiling gix-utils v0.5.3
+   Compiling proc-macro-crate v3.5.0
+   Compiling avif-serialize v0.8.9
+   Compiling gix-macros v0.2.2
+   Compiling serde_derive v1.0.229
+   Compiling turso_sdk_kit_macros v0.9.0-pre.8 (/home/arch/turso-work/wt/integration/sdk-kit-macros)
+   Compiling pxfm v0.1.30
+   Compiling bit_field v0.10.3
+   Compiling futures-task v0.3.34
+   Compiling relative-path v1.9.3
+   Compiling itoa v1.0.18
+   Compiling tiff v0.11.3
+   Compiling moxcms v0.8.1
+   Compiling exr v1.74.2
+warning: methods `move_to_root` and `indexbtree_move_to_unpacked` are never used
+    --> /home/arch/turso-work/wt/integration/core/storage/btree.rs:2024:8
+     |
+1291 | impl BTreeCursor {
+     | ---------------- methods in this implementation
+...
+2024 |     fn move_to_root(&mut self) -> Result<Option<Completion>> {
+     |        ^^^^^^^^^^^^
+...
+2314 |     fn indexbtree_move_to_unpacked(
+     |        ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+     |
+     = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: struct `CursorWorkCounters` is never constructed
+  --> /home/arch/turso-work/wt/integration/core/vdbe/metrics.rs:71:12
+   |
+71 | pub struct CursorWorkCounters {
+   |            ^^^^^^^^^^^^^^^^^^
+
+warning: function pointer comparisons do not produce meaningful results since their addresses are not guaranteed to be unique
+    --> /home/arch/turso-work/wt/integration/core/types.rs:1000:5
+     |
+ 995 | #[derive(Debug, Clone, PartialEq)]
+     |                        --------- in this derive macro expansion
+...
+1000 |     pub step_fn: StepFunction,
+     |     ^^^^^^^^^^^^^^^^^^^^^^^^^
+     |
+     = note: the address of the same function can vary between different codegen units
+     = note: furthermore, different functions could have the same address after being merged together
+     = note: for more information visit <https://doc.rust-lang.org/nightly/core/ptr/fn.fn_addr_eq.html>
+     = note: `#[warn(unpredictable_function_pointer_comparisons)]` on by default
+
+warning: function pointer comparisons do not produce meaningful results since their addresses are not guaranteed to be unique
+    --> /home/arch/turso-work/wt/integration/core/types.rs:1001:5
+     |
+ 995 | #[derive(Debug, Clone, PartialEq)]
+     |                        --------- in this derive macro expansion
+...
+1001 |     pub finalize_fn: FinalizeFunction,
+     |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+     |
+     = note: the address of the same function can vary between different codegen units
+     = note: furthermore, different functions could have the same address after being merged together
+     = note: for more information visit <https://doc.rust-lang.org/nightly/core/ptr/fn.fn_addr_eq.html>
+
+warning: function pointer comparisons do not produce meaningful results since their addresses are not guaranteed to be unique
+    --> /home/arch/turso-work/wt/integration/core/types.rs:1002:5
+     |
+ 995 | #[derive(Debug, Clone, PartialEq)]
+     |                        --------- in this derive macro expansion
+...
+1002 |     pub aggregate_destructor: Option<ContextDestructor>,
+     |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+     |
+     = note: the address of the same function can vary between different codegen units
+     = note: furthermore, different functions could have the same address after being merged together
+     = note: for more information visit <https://doc.rust-lang.org/nightly/core/ptr/fn.fn_addr_eq.html>
+
+warning: function pointer comparisons do not produce meaningful results since their addresses are not guaranteed to be unique
+    --> /home/arch/turso-work/wt/integration/core/types.rs:1003:5
+     |
+ 995 | #[derive(Debug, Clone, PartialEq)]
+     |                        --------- in this derive macro expansion
+...
+1003 |     pub value_destructor: Option<ValueDestructor>,
+     |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+     |
+     = note: the address of the same function can vary between different codegen units
+     = note: furthermore, different functions could have the same address after being merged together
+     = note: for more information visit <https://doc.rust-lang.org/nightly/core/ptr/fn.fn_addr_eq.html>
+
+warning: hiding a lifetime that's elided elsewhere is confusing
+  --> /home/arch/turso-work/wt/integration/core/vector/operations/text.rs:60:56
+   |
+60 | pub fn vector_from_text(vector_type: VectorType, text: &str) -> Result<Vector> {
+   |                                                        ^^^^            ^^^^^^ the same lifetime is hidden here
+   |                                                        |
+   |                                                        the lifetime is elided here
+   |
+   = help: the same lifetime is referred to in inconsistent ways, making the signature confusing
+   = note: `#[warn(mismatched_lifetime_syntaxes)]` on by default
+help: use `'_` for type paths
+   |
+60 | pub fn vector_from_text(vector_type: VectorType, text: &str) -> Result<Vector<'_>> {
+   |                                                                              ++++
+
+   Compiling futures-util v0.3.34
+   Compiling image-webp v0.2.4
+   Compiling ravif v0.13.0
+   Compiling gix-fs v1.0.0
+   Compiling scheduled-thread-pool v0.2.7
+   Compiling qoi v0.4.1
+   Compiling strum_macros v0.28.0
+   Compiling csv-core v0.1.13
+   Compiling deunicode v1.6.2
+   Compiling futures-timer v3.0.4
+   Compiling rstest v0.29.1
+   Compiling fake v5.1.0
+   Compiling rmp-serde v1.3.1
+   Compiling csv v1.4.0
+   Compiling turso_sqlite v0.9.0-pre.8 (/home/arch/turso-work/wt/integration/sqlite/frontend)
+   Compiling strum v0.28.0
+   Compiling image v0.25.10
+   Compiling r2d2 v0.8.10
+   Compiling serde_json v1.0.157
+   Compiling gix-tempfile v27.0.0
+   Compiling sanitize-filename v0.6.0
+   Compiling derive-new v0.7.0
+warning: `turso_core` (lib) generated 7 warnings (run `cargo fix --lib -p turso_core` to apply 1 suggestion)
+   Compiling turso v0.9.0-pre.8 (/home/arch/turso-work/wt/integration/bindings/rust)
+   Compiling burn-dataset v0.23.0-pre.3 (/tmp/opencode/downstream-apps/burn-fork/crates/burn-dataset)
+    Finished `release` profile [optimized] target(s) in 1m 54s
+     Running unittests src/lib.rs (/home/arch/turso-work/.downstream-targets/burn-fork/release/deps/burn_dataset-3b723f65af750063)
+
+running 69 tests
+test dataset::in_memory::tests::from_csv_rows ... ok
+test dataset::in_memory::tests::from_csv_rows_fmt ... ok
+test dataset::in_memory::tests::from_json_rows ... ok
+test dataset::in_memory::tests::from_json_rows_with_invalid_utf8_returns_error ... ok
+test dataset::in_memory::tests::from_json_rows_out_of_bounds - should panic ... ok
+test dataset::in_memory::tests::given_in_memory_dataset_when_iterate_should_iterate_though_all_items ... ok
+test dataset::in_memory::tests::from_json_rows_with_malformed_json_returns_error ... ok
+test dataset::in_memory::tests::from_dataset ... ok
+test dataset::sqlite::tests::get_many_empty ... ok
+test dataset::sqlite::tests::a_lost_batch_can_never_be_published ... ok
+test dataset::sqlite::tests::get_many_out_of_bounds - should panic ... ok
+test dataset::sqlite::tests::get_none - should panic ... ok
+test dataset::sqlite::tests::get_many_out_of_order_with_duplicates ... ok
+test dataset::in_memory::tests::from_dataset_out_of_bounds - should panic ... ok
+test dataset::sqlite::tests::get_some ... ok
+test dataset::sqlite::tests::len ... ok
+test dataset::sqlite::tests::get_maps_columns_onto_typed_fields ... ok
+test dataset::sqlite::tests::reading_leaves_the_database_file_untouched ... ok
+test dataset::sqlite::tests::sqlite_dataset_storage ... ok
+test dataset::sqlite::tests::multi_thread ... ok
+test transform::composed::tests::test_composed_dataset ... ok
+test transform::mapper::tests::given_mapper_dataset_when_iterate_should_iterate_though_all_map_items ... ok
+test transform::options::tests::test_rng_source_default ... ok
+test transform::options::tests::test_rng_source_rng ... ok
+test transform::options::tests::test_rng_source_seed ... ok
+test transform::options::tests::test_size_config ... ok
+test transform::partial::tests::test_get_many ... ok
+test dataset::sqlite::tests::get_maps_columns_onto_serde_shapes ... ok
+test transform::partial::tests::test_get_many_out_of_bounds - should panic ... ok
+test transform::partial::tests::test_split_chunks_contains_all_items_without_duplicates ... ok
+test transform::partial::tests::test_split_contains_all_items_without_duplicates ... ok
+test dataset::sqlite::tests::test_new ... ok
+test transform::partial::tests::test_start_from_beginning ... ok
+test transform::sampler::tests::sampler_dataset_constructors_test ... ok
+test transform::sampler::tests::sampler_dataset_with_replacement_iter ... ok
+test transform::partial::tests::test_start_inside ... ok
+test transform::sampler::tests::sampler_dataset_without_replacement_bucket_test ... ok
+test dataset::sqlite::tests::sqlite_writer_write ... ok
+test transform::sampler::tests::test_samplerdataset_options ... ok
+test transform::sampler::tests::sampler_dataset_without_replacement_uniform_order_test ... ok
+test transform::selection::tests::test_checked_selection_dataset ... ok
+test transform::selection::tests::test_iota ... ok
+test transform::selection::tests::test_selection_dataset_get_many ... ok
+test dataset::sqlite::tests::non_integer_row_id_is_an_error ... ok
+test transform::selection::tests::test_shuffled_dataset ... ok
+test transform::selection::tests::test_shuffled_indices_forked_rngs_differ ... ok
+test transform::selection::tests::test_from_indices_checked_panics - should panic ... ok
+test transform::selection::tests::test_selection_dataset_get_many_out_of_bounds - should panic ... ok
+test transform::selection::tests::test_shuffled_indices_same_seed_is_deterministic ... ok
+test transform::selection::tests::test_slice ... ok
+test transform::selection::tests::test_split ... ok
+test transform::shuffle::tests::test_shuffled_dataset ... ok
+test transform::window::tests::cloned_iterator_should_be_equal ... ok
+test transform::window::tests::cloned_iterator_should_be_unaffected ... ok
+test transform::window::tests::new_window_dataset_should_panic - should panic ... ok
+test transform::window::tests::window_dataset_get_should_be_equal ... ok
+test transform::window::tests::window_dataset_len_should_be_equal ... ok
+test transform::window::tests::window_dataset_len_should_be_zero ... ok
+test transform::window::tests::window_dataset_get_should_be_none - should panic ... ok
+test transform::window::tests::windows_dataset_should_be_equal_to_vec_windows ... ok
+test transform::window::tests::window_iterator_should_be_empty ... ok
+test transform::window::tests::windows_should_be_equal_to_vec_windows ... ok
+test transform::window::tests::windows_should_panic - should panic ... ok
+test dataset::sqlite::tests::sqlite_writer_write_multi_thread ... ok
+test dataset::sqlite::tests::sqlite_writer_abandoned_leaves_nothing_behind ... ok
+test dataset::sqlite::tests::sqlite_writer_write_across_batches ... ok
+test dataset::sqlite::tests::sqlite_writer_set_completed_is_retryable ... ok
+test dataset::sqlite::tests::concurrent_reads_scale_across_the_pool ... ok
+test dataset::sqlite::tests::get_many_handles_batches_past_the_sqlite_variable_limit ... ok
+
+test result: ok. 69 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+

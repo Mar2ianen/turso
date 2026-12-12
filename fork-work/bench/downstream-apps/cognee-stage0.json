@@ -1,0 +1,29 @@
+{
+  "name": "cognee-stage0-v163-wal",
+  "workdir": "/home/arch/turso-work/.downstream/results/cognee-stage0",
+  "variants": [
+    {
+      "name": "app-pinned",
+      "cwd": "/home/arch/turso-work/.downstream/cognee",
+      "env": {"BENCH_DB": "/home/arch/turso-work/.downstream/results/cognee-stage0/db-apppinned-{rep}.db"},
+      "run": ["/home/arch/turso-work/.downstream/venvs/cognee-apppinned/bin/python", "/home/arch/turso-work/wt/t23-downstream/fork-work/bench/downstream-apps/cognee_stage0.py"],
+      "outputs": []
+    },
+    {
+      "name": "upstream-pin",
+      "cwd": "/home/arch/turso-work/.downstream/cognee",
+      "turso_dir": "/home/arch/turso-work/turso",
+      "env": {"BENCH_DB": "/home/arch/turso-work/.downstream/results/cognee-stage0/db-upstream-{rep}.db"},
+      "run": ["/home/arch/turso-work/.downstream/venvs/cognee-upstream/bin/python", "/home/arch/turso-work/wt/t23-downstream/fork-work/bench/downstream-apps/cognee_stage0.py"],
+      "outputs": []
+    },
+    {
+      "name": "fork-integration",
+      "cwd": "/home/arch/turso-work/.downstream/cognee",
+      "turso_dir": "/home/arch/turso-work/wt/integration",
+      "env": {"BENCH_DB": "/home/arch/turso-work/.downstream/results/cognee-stage0/db-fork-{rep}.db"},
+      "run": ["/home/arch/turso-work/.downstream/venvs/cognee-fork/bin/python", "/home/arch/turso-work/wt/t23-downstream/fork-work/bench/downstream-apps/cognee_stage0.py"],
+      "outputs": []
+    }
+  ]
+}

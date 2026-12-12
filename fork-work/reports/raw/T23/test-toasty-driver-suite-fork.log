@@ -1,0 +1,1185 @@
+    Updating crates.io index
+     Locking 15 packages to latest compatible versions
+      Adding anodized v0.5.1
+      Adding anodized-core v0.5.1
+      Adding anodized-logic v0.5.1
+      Adding anodized-macros v0.5.1
+      Adding turso v0.9.0-pre.8 (/home/arch/turso-work/wt/integration/bindings/rust)
+      Adding turso_ast v0.9.0-pre.8 (/home/arch/turso-work/wt/integration/ast)
+      Adding turso_core v0.9.0-pre.8 (/home/arch/turso-work/wt/integration/core)
+      Adding turso_ext v0.9.0-pre.8 (/home/arch/turso-work/wt/integration/extensions/core)
+      Adding turso_macros v0.9.0-pre.8 (/home/arch/turso-work/wt/integration/macros)
+      Adding turso_parser v0.9.0-pre.8 (/home/arch/turso-work/wt/integration/sqlite/parser)
+      Adding turso_sdk_kit v0.9.0-pre.8 (/home/arch/turso-work/wt/integration/sdk-kit)
+      Adding turso_sdk_kit_macros v0.9.0-pre.8 (/home/arch/turso-work/wt/integration/sdk-kit-macros)
+      Adding turso_sqlite v0.9.0-pre.8 (/home/arch/turso-work/wt/integration/sqlite/frontend)
+      Adding turso_sync_engine v0.9.0-pre.8 (/home/arch/turso-work/wt/integration/sync/engine)
+      Adding turso_sync_sdk_kit v0.9.0-pre.8 (/home/arch/turso-work/wt/integration/sync/sdk-kit)
+ Downloading crates ...
+  Downloaded arrayvec v0.7.9
+  Downloaded find-msvc-tools v0.1.16
+  Downloaded flagset v0.4.7
+  Downloaded env_logger v0.11.12
+  Downloaded hashlink v0.12.2
+  Downloaded der_derive v0.7.3
+  Downloaded dissimilar v1.0.11
+  Downloaded annotate-snippets v0.12.18
+  Downloaded cidr v0.3.2
+  Downloaded assert-struct-macros v0.5.0
+  Downloaded hybrid-array v0.4.15
+  Downloaded borsh-derive v1.8.1
+  Downloaded assert-struct v0.5.0
+  Downloaded cc v1.12.0
+  Downloaded tokio-rustls v0.26.6
+  Downloaded phf_shared v0.13.1
+  Downloaded jiff-static v1.1.0
+  Downloaded zeroize_derive v1.5.0
+  Downloaded target-tuple v1.0.2
+  Downloaded siphasher v1.0.4
+  Downloaded macaddr v1.0.1
+  Downloaded rustc-hash v2.1.3
+  Downloaded unicase v2.10.0
+  Downloaded phf v0.13.1
+  Downloaded pin-project-lite v0.2.18
+  Downloaded tls_codec_derive v0.4.2
+  Downloaded tokio-postgres-rustls v0.14.0
+  Downloaded sha2 v0.11.2
+  Downloaded trybuild v1.0.126
+  Downloaded tls_codec v0.4.2
+  Downloaded postgres-protocol v0.6.13
+  Downloaded postgres-types v0.2.15
+  Downloaded rustls-pemfile v2.2.0
+  Downloaded lru v0.19.2
+  Downloaded rustls-platform-verifier v0.7.1
+  Downloaded borsh v1.8.1
+  Downloaded base64 v0.23.1
+  Downloaded crypto-bigint v0.7.11
+  Downloaded icu_collator v2.4.0
+  Downloaded unicode-width v0.2.3
+  Downloaded rust_decimal v1.43.0
+  Downloaded rusqlite v0.43.0
+  Downloaded x509-cert v0.2.5
+  Downloaded tokio-postgres v0.7.18
+  Downloaded tokio-util v0.7.20
+  Downloaded pulldown-cmark v0.13.6
+  Downloaded jiff-core v1.1.0
+  Downloaded mio v1.2.5
+  Downloaded io-uring v0.7.16
+  Downloaded rustls v0.23.47
+  Downloaded jiff v1.1.0
+  Downloaded tokio v1.54.1
+   Compiling memchr v2.8.3
+   Compiling getrandom v0.4.3
+   Compiling serde_core v1.0.229
+   Compiling serde v1.0.229
+   Compiling find-msvc-tools v0.1.16
+   Compiling aho-corasick v1.1.5
+   Compiling pin-project-lite v0.2.18
+   Compiling tracing-attributes v0.1.31
+   Compiling regex-automata v0.4.19
+   Compiling serde_derive v1.0.229
+   Compiling regex v1.13.2
+   Compiling cc v1.12.0
+   Compiling tracing-core v0.1.36
+   Compiling cpufeatures v0.3.1
+   Compiling icu_properties_data v2.4.0
+   Compiling chacha20 v0.10.2
+   Compiling rand v0.10.4
+   Compiling tracing v0.1.44
+   Compiling icu_properties v2.4.0
+   Compiling hashbrown v0.17.2
+   Compiling uuid v1.29.3
+   Compiling winnow v1.0.5
+   Compiling nom v7.1.3
+   Compiling toml_parser v1.1.7+spec-1.1.0
+   Compiling tokio v1.54.1
+   Compiling tracing-log v0.2.0
+   Compiling aegis v0.9.22
+   Compiling matchers v0.2.0
+   Compiling toml_datetime v1.1.3+spec-1.1.0
+   Compiling serde_spanned v1.1.3
+   Compiling toml_writer v1.2.0+spec-1.1.0
+   Compiling io-uring v0.7.16
+   Compiling chrono v0.4.45
+   Compiling tracing-subscriber v0.3.23
+   Compiling cexpr v0.6.0
+   Compiling bigdecimal v0.4.11
+   Compiling siphasher v1.0.4
+   Compiling anstyle v1.0.14
+   Compiling serde_json v1.0.154
+   Compiling byteorder v1.5.0
+   Compiling rust_decimal v1.43.0
+   Compiling unicode-width v0.2.3
+   Compiling roaring v0.11.5
+   Compiling annotate-snippets v0.12.18
+   Compiling bindgen v0.69.5
+   Compiling tempfile v3.27.0
+   Compiling fastbloom v0.14.1
+   Compiling icu_collator v2.4.0
+   Compiling turso_ext v0.9.0-pre.8 (/home/arch/turso-work/wt/integration/extensions/core)
+   Compiling toml v1.2.3+spec-1.1.0
+   Compiling polling v3.11.0
+   Compiling bit-vec v0.10.2
+   Compiling indexmap v2.14.2
+   Compiling twox-hash v2.1.5
+   Compiling assert-struct-macros v0.5.0
+   Compiling vcpkg v0.2.15
+   Compiling rustc-hash v2.1.3
+   Compiling pkg-config v0.3.34
+   Compiling jiff-core v1.1.0
+   Compiling arrayvec v0.7.9
+   Compiling turso_core v0.9.0-pre.8 (/home/arch/turso-work/wt/integration/core)
+   Compiling jiff v1.1.0
+   Compiling libsqlite3-sys v0.40.0
+   Compiling tokio-stream v0.1.19
+   Compiling assert-struct v0.5.0
+   Compiling bit-set v0.11.1
+   Compiling turso_sdk_kit v0.9.0-pre.8 (/home/arch/turso-work/wt/integration/sdk-kit)
+   Compiling turso_parser v0.9.0-pre.8 (/home/arch/turso-work/wt/integration/sqlite/parser)
+   Compiling macaddr v1.0.1
+   Compiling cidr v0.3.2
+   Compiling toasty-core v0.12.0 (/tmp/opencode/downstream-apps/toasty-fork/crates/toasty-core)
+   Compiling tracing-appender v0.2.5
+   Compiling env_logger v0.11.12
+   Compiling toasty-sql v0.12.0 (/tmp/opencode/downstream-apps/toasty-fork/crates/toasty-sql)
+warning: methods `move_to_root` and `indexbtree_move_to_unpacked` are never used
+    --> /home/arch/turso-work/wt/integration/core/storage/btree.rs:2024:8
+     |
+1291 | impl BTreeCursor {
+     | ---------------- methods in this implementation
+...
+2024 |     fn move_to_root(&mut self) -> Result<Option<Completion>> {
+     |        ^^^^^^^^^^^^
+...
+2314 |     fn indexbtree_move_to_unpacked(
+     |        ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+     |
+     = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: struct `CursorWorkCounters` is never constructed
+  --> /home/arch/turso-work/wt/integration/core/vdbe/metrics.rs:71:12
+   |
+71 | pub struct CursorWorkCounters {
+   |            ^^^^^^^^^^^^^^^^^^
+
+warning: function pointer comparisons do not produce meaningful results since their addresses are not guaranteed to be unique
+    --> /home/arch/turso-work/wt/integration/core/types.rs:1000:5
+     |
+ 995 | #[derive(Debug, Clone, PartialEq)]
+     |                        --------- in this derive macro expansion
+...
+1000 |     pub step_fn: StepFunction,
+     |     ^^^^^^^^^^^^^^^^^^^^^^^^^
+     |
+     = note: the address of the same function can vary between different codegen units
+     = note: furthermore, different functions could have the same address after being merged together
+     = note: for more information visit <https://doc.rust-lang.org/nightly/core/ptr/fn.fn_addr_eq.html>
+     = note: `#[warn(unpredictable_function_pointer_comparisons)]` on by default
+
+warning: function pointer comparisons do not produce meaningful results since their addresses are not guaranteed to be unique
+    --> /home/arch/turso-work/wt/integration/core/types.rs:1001:5
+     |
+ 995 | #[derive(Debug, Clone, PartialEq)]
+     |                        --------- in this derive macro expansion
+...
+1001 |     pub finalize_fn: FinalizeFunction,
+     |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+     |
+     = note: the address of the same function can vary between different codegen units
+     = note: furthermore, different functions could have the same address after being merged together
+     = note: for more information visit <https://doc.rust-lang.org/nightly/core/ptr/fn.fn_addr_eq.html>
+
+warning: function pointer comparisons do not produce meaningful results since their addresses are not guaranteed to be unique
+    --> /home/arch/turso-work/wt/integration/core/types.rs:1002:5
+     |
+ 995 | #[derive(Debug, Clone, PartialEq)]
+     |                        --------- in this derive macro expansion
+...
+1002 |     pub aggregate_destructor: Option<ContextDestructor>,
+     |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+     |
+     = note: the address of the same function can vary between different codegen units
+     = note: furthermore, different functions could have the same address after being merged together
+     = note: for more information visit <https://doc.rust-lang.org/nightly/core/ptr/fn.fn_addr_eq.html>
+
+warning: function pointer comparisons do not produce meaningful results since their addresses are not guaranteed to be unique
+    --> /home/arch/turso-work/wt/integration/core/types.rs:1003:5
+     |
+ 995 | #[derive(Debug, Clone, PartialEq)]
+     |                        --------- in this derive macro expansion
+...
+1003 |     pub value_destructor: Option<ValueDestructor>,
+     |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+     |
+     = note: the address of the same function can vary between different codegen units
+     = note: furthermore, different functions could have the same address after being merged together
+     = note: for more information visit <https://doc.rust-lang.org/nightly/core/ptr/fn.fn_addr_eq.html>
+
+warning: hiding a lifetime that's elided elsewhere is confusing
+  --> /home/arch/turso-work/wt/integration/core/vector/operations/text.rs:60:56
+   |
+60 | pub fn vector_from_text(vector_type: VectorType, text: &str) -> Result<Vector> {
+   |                                                        ^^^^            ^^^^^^ the same lifetime is hidden here
+   |                                                        |
+   |                                                        the lifetime is elided here
+   |
+   = help: the same lifetime is referred to in inconsistent ways, making the signature confusing
+   = note: `#[warn(mismatched_lifetime_syntaxes)]` on by default
+help: use `'_` for type paths
+   |
+60 | pub fn vector_from_text(vector_type: VectorType, text: &str) -> Result<Vector<'_>> {
+   |                                                                              ++++
+
+   Compiling hashlink v0.12.2
+   Compiling toasty-macros v0.12.0 (/tmp/opencode/downstream-apps/toasty-fork/crates/toasty-macros)
+   Compiling fallible-streaming-iterator v0.1.9
+   Compiling pluralizer v0.6.0
+   Compiling deadpool-runtime v0.3.1
+   Compiling toasty v0.12.0 (/tmp/opencode/downstream-apps/toasty-fork/crates/toasty)
+   Compiling deadpool v0.13.1
+   Compiling toml_edit v0.25.21+spec-1.1.0
+   Compiling pulldown-cmark v0.13.6
+   Compiling target-tuple v1.0.2
+   Compiling unicase v2.10.0
+   Compiling idna_adapter v1.2.2
+   Compiling idna v1.1.0
+   Compiling tests v0.1.0 (/tmp/opencode/downstream-apps/toasty-fork/tests)
+   Compiling toasty-driver-integration-suite-macros v0.12.0 (/tmp/opencode/downstream-apps/toasty-fork/crates/toasty-driver-integration-suite-macros)
+   Compiling turso_sqlite v0.9.0-pre.8 (/home/arch/turso-work/wt/integration/sqlite/frontend)
+   Compiling glob v0.3.4
+   Compiling termcolor v1.4.1
+   Compiling dissimilar v1.0.11
+   Compiling trybuild v1.0.126
+   Compiling url v2.5.9
+   Compiling rusqlite v0.43.0
+   Compiling toasty-driver-sqlite v0.12.0 (/tmp/opencode/downstream-apps/toasty-fork/crates/toasty-driver-sqlite)
+warning: `turso_core` (lib) generated 7 warnings (run `cargo fix --lib -p turso_core` to apply 1 suggestion)
+   Compiling turso v0.9.0-pre.8 (/home/arch/turso-work/wt/integration/bindings/rust)
+   Compiling toasty-driver-turso v0.12.0 (/tmp/opencode/downstream-apps/toasty-fork/crates/toasty-driver-turso)
+   Compiling tests-fixture-user v0.0.0 (/tmp/opencode/downstream-apps/toasty-fork/tests/tests/fixtures/user)
+   Compiling toasty-driver-integration-suite v0.12.0 (/tmp/opencode/downstream-apps/toasty-fork/crates/toasty-driver-integration-suite)
+   Compiling tests-fixture-post v0.0.0 (/tmp/opencode/downstream-apps/toasty-fork/tests/tests/fixtures/post)
+    Finished `release` profile [optimized] target(s) in 4m 37s
+     Running tests/turso.rs (target-fork/release/deps/turso-32cc3fb393f43f24)
+
+running 917 tests
+test batch_create_statements::batch_create_query_create ... ok
+test batch_create_statements::batch_creates_from_array ... ok
+test batch_create_statements::batch_create_then_query ... ok
+test batch_associations::batch_scoped_with_root_statements ... ok
+test batch_associations::batch_two_scoped_queries_same_relation ... ok
+test batch_associations::batch_two_scoped_creates_same_relation ... ok
+test batch_associations::batch_scoped_different_parents ... ok
+test batch_associations::batch_scoped_across_relations ... ok
+test batch_associations::batch_query_across_relations ... ok
+test batch_associations::batch_scoped_delete_with_root_update ... ok
+test batch_associations::batch_scoped_update_and_delete_same_relation ... ok
+test batch_create_statements::batch_query_and_create ... ok
+test batch_associations::batch_scoped_all_four_crud ... ok
+test batch_create_statements::batch_two_creates_same_model ... ok
+test batch_query::batch_both_empty ... ok
+test batch_query::batch_one_empty ... ok
+test batch_query::batch_same_model ... ok
+test batch_create_statements::batch_creates_from_vec ... ok
+test batch_query::batch_select_and_create ... ok
+test batch_nested_create::batch_as_nested_has_many_create ... ok
+test batch_create_statements::batch_two_creates_different_models ... ok
+test batch_query_dynamic::batch_array_of_queries ... ok
+test batch_query_dynamic::batch_vec_all_empty ... ok
+test batch_query::batch_two_models ... ok
+test batch_query::batch_three_queries ... ok
+test batch_query_dynamic::batch_vec_of_queries ... ok
+test batch_query_dynamic::batch_nested_tuple_with_vec ... ok
+test batch_rollback::batch_array_creates_rolls_back_on_failure ... ok
+test batch_rollback::batch_two_creates_rolls_back_on_second_failure ... ok
+test batch_query_dynamic::batch_vec_some_empty ... ok
+test batch_rollback::batch_different_models_rolls_back_on_failure ... ok
+test batch_rollback::batch_update_and_create_rolls_back_on_create_failure ... ok
+test batch_update_delete::batch_instance_delete ... ok
+test batch_update_delete::batch_two_deletes_same_model ... ok
+test batch_update_delete::batch_two_updates_same_model ... ok
+test clone_query::clone_create_builder ... ok
+test concurrent_writes_returns_serialization_failure ... ok
+test batch_update_delete::batch_update_and_delete ... ok
+test clone_query::clone_update_builder ... ok
+test batch_rollback::batch_create_and_update_rolls_back_on_update_failure ... ok
+test clone_query::clone_query_with_different_modifiers ... ok
+test crud_basic::required_field_create_without_setting ... ok
+test crud_basic::unique_index_no_update ... ok
+test batch_update_delete::batch_all_four_statement_types ... ok
+test crud_basic::update_multiple_fields ... ok
+test crud_basic::crud_one_string ... ok
+test crud_batch_create::batch_create_fails_if_any_record_missing_fields - should panic ... ok
+test crud_basic::update_and_delete_snippets ... ok
+test crud_batch_create::batch_create_empty ... ok
+test crud_batch_create::batch_create_document_columns ... ok
+test crud_basic::unique_index_required_field_update ... ok
+test crud_basic::unique_index_set_same_value ... ok
+test crud_batch_create::batch_create_inside_transaction_uses_savepoints ... ok
+test crud_basic::unique_index_nullable_field_update ... ok
+test crud_batch_create::batch_create_many_auto_increment ... ok
+test crud_batch_create::batch_create_many ... ok
+test crud_batch_create::batch_create_model_with_unique_field_index_all_dups - should panic ... ok
+test crud_batch_create::batch_create_model_with_unique_field_index_all_unique ... ok
+test crud_batch_create::batch_create_unique_violation_rolls_back ... ok
+test crud_composite_key_in_list::filter_composite_key_in_list_empty ... ok
+test crud_batch_create::batch_create_with_null_field::id_uuid ... ok
+test crud_composite_key_in_list::filter_composite_key_in_list ... ok
+test crud_batch_create::batch_create_with_null_field::id_u64 ... ok
+test crud_batch_create::batch_create_one ... ok
+test crud_composite_key_pagination::limit_composite_key ... ok
+test crud_create_macro::create_macro_batch ... ok
+test crud_composite_key_pagination::paginate_composite_key ... ok
+test crud_composite_key_pagination::limit_offset_composite_key ... ok
+test crud_create_macro::create_macro_deeply_nested ... ok
+test crud_basic::crud_no_fields ... ok
+test crud_composite_key_pagination::sort_composite_key ... ok
+test crud_composite_key_pagination::paginate_composite_key_prev ... ok
+test crud_create_macro::create_macro_field_shorthand_mixed ... ok
+test crud_create_macro::create_macro_field_shorthand ... ok
+test crud_create_macro::create_macro_field_shorthand_batch ... ok
+test crud_create_macro::create_macro_field_shorthand_multiple ... ok
+test crud_composite_key_pagination::paginate_composite_key_prev_desc ... ok
+test crud_create_macro::create_macro_multiple_fields ... ok
+test crud_create_macro::create_macro_field_shorthand_scoped ... ok
+test crud_create_macro::create_macro_scoped ... ok
+test crud_create_macro::create_macro_nested_association ... ok
+test crud_create_macro::create_macro_nested_multiple ... ok
+test crud_create_macro::create_macro_tuple ... ok
+test crud_create_macro::create_macro_simple ... ok
+test crud_create_macro::create_macro_tuple_mixed ... ok
+test crud_create_macro::create_macro_with_different_variable ... ok
+test crud_create_macro::create_macro_with_belongs_to::id_uuid ... ok
+test crud_create_macro::create_macro_with_belongs_to::id_u64 ... ok
+test crud_model_find_by_primary_key::composite_pk ... ok
+test crud_create_macro::create_macro_with_variable ... ok
+test crud_composite_key_pagination::limit_offset_gsi ... ok
+test crud_driver_ops::basic_crud::id_u64 ... ok
+test crud_model_find_by_primary_key::generic_by_primary_key ... ok
+test crud_model_level_key::model_level_composite_key ... ok
+test crud_composite_key_pagination::paginate_composite_key_asc ... ok
+test crud_driver_ops::basic_crud::id_uuid ... ok
+test crud_model_find_by_primary_key::single_column_pk ... ok
+test crud_model_level_key::model_level_single_key ... ok
+test crud_option_filter::filter_option_combined_with_other_filters ... ok
+test crud_option_filter::filter_option_id_is_none ... ok
+test crud_option_filter::filter_option_is_none ... ok
+test crud_partitioned::update_by_partition_key ... ok
+test crud_option_filter::filter_option_is_some ... ok
+test crud_partitioned::delete_by_partition_key ... ok
+test crud_option_filter::filter_option_with_partition_key ... ok
+test crud_option_filter::filter_option_multiple_nullable_fields ... ok
+test crud_query::query_index_eq ... ok
+test crud_query::query_boolean_filters_with_index ... ok
+test crud_query::query_not_and_combined ... ok
+test crud_query::query_not_basic ... ok
+test crud_query::query_not_or_combined ... ok
+test crud_query::set_filter_overwrites ... ok
+test crud_query::query_or_and_combined ... ok
+test crud_query::query_local_key_cmp ... ok
+test crud_query::query_or_on_keys ... ok
+test crud_query::query_or_multiple ... ok
+test crud_query_macro::query_macro_filter_bool_literal ... ok
+test crud_query::query_partition_key_string_eq ... ok
+test crud_query_macro::query_macro_filter_with_order_by_and_limit ... ok
+test crud_query::query_or_basic ... ok
+test crud_query_macro::query_macro_filter_in_list_by_pk ... ok
+test crud_query_macro::query_macro_local_key_comparison ... ok
+test crud_query_macro::query_macro_partition_key_with_not ... ok
+test crud_query::query_arbitrary_constraint ... ok
+test crud_query_macro::query_macro_partition_key_with_or ... ok
+test crud_query_macro::query_macro_partition_key_filters ... ok
+test crud_query_macro::query_macro_ordering_and_pagination ... ok
+test crud_query_macro::query_macro_numeric_and_boolean_filters ... ok
+test crud_sort_limit::first_respects_offset ... ok
+test crud_sort_limit::first_narrows_to_single_row ... ok
+test crud_update_arithmetic::arithmetic_chains_with_other_updates ... ok
+test crud_sort_limit::set_order_by_overwrites ... ok
+test crud_query_macro::query_macro_scan_filters ... ok
+test crud_sort_limit::order_by_multiple_columns_composes ... ok
+test crud_sort_limit::order_by_tuple ... ok
+test crud_update_arithmetic::increment_unique_column ... ok
+test crud_update_arithmetic::increment_optional_integer_column ... ok
+test crud_update_arithmetic::increment_narrow_integer_column ... ok
+test crud_update_field_order::query_update_non_declaration_order ... ok
+test crud_update_field_order::successive_single_field_updates ... ok
+test crud_update_field_order::update_fields_reverse_order ... ok
+test crud_update_field_order::update_middle_field_mixed_types ... ok
+test crud_update_field_order::update_last_field_only ... ok
+test crud_sort_limit::limit_offset ... ok
+test crud_update_macro::update_macro_method_shorthand_clear ... ok
+test crud_update_macro::update_macro_embedded_patch_and_mixed_shapes ... ok
+test crud_update_macro::update_macro_has_many_insert ... ok
+test crud_update_arithmetic::arithmetic_update_cases ... ok
+test crud_update_macro::update_macro_has_many_mixed_list ... ok
+test crud_update_macro::update_macro_method_shorthand_extend ... ok
+test crud_update_macro::update_macro_multiple_fields ... ok
+test crud_update_macro::update_macro_method_shorthand_set ... ok
+test crud_update_macro::update_macro_method_shorthand_reads_target_field ... ok
+test crud_update_macro::update_macro_value_reads_target_field ... ok
+test crud_update_macro::update_macro_query_target ... ok
+test crud_update_macro::update_macro_shorthand ... ok
+test crud_update_macro::update_macro_method_shorthand_push ... ok
+test crud_upsert::upsert_applies_model_defaults ... ok
+test crud_upsert::upsert_by_composite_unique_constraint ... ok
+test crud_upsert::upsert_branch_overrides ... ok
+test crud_upsert::upsert_by_unique_field ... ok
+test crud_upsert::upsert_branch_overrides_are_order_independent ... ok
+test crud_update_macro::update_macro_simple ... ok
+test crud_upsert::upsert_create_assignment_initializes_only_new_record ... ok
+test crud_upsert::upsert_explicit_assignments_override_model_defaults ... ok
+test crud_upsert::upsert_by_primary_key_creates_then_updates ... ok
+test crud_upsert::upsert_shared_replacement_does_not_require_default ... ok
+test crud_upsert::upsert_shared_mutations_apply_declared_defaults ... ok
+test crud_upsert::upsert_shared_mutation_requires_declared_default ... ok
+test crud_upsert::upsert_shared_assignment_operators ... ok
+test crud_upsert::upsert_or_ignore_returns_option ... ok
+test crud_upsert::upsert_or_ignore_suppresses_only_the_selected_conflict ... ok
+test crud_upsert::upsert_update_can_reference_incoming_value ... ok
+test crud_upsert::upsert_update_mutation_does_not_require_default ... ok
+test crud_upsert::upsert_update_can_reference_stored_value ... ok
+test crud_upsert::upsert_update_increments_version ... ok
+test crud_upsert::upsert_without_update_assignments_is_invalid ... ok
+test crud_upsert::upsert_single_branch_override_keeps_shared_other_branch ... ok
+test deferred_embed::deferred_field_inside_embed ... ok
+test deferred_embed::deferred_embed_struct ... ok
+test deferred_embed::deferred_embed_unit_enum ... ok
+test deferred_embed::deferred_embed_update_reloads ... ok
+test deferred_embed::deferred_embed_data_enum ... ok
+test deferred_embed::deferred_embed_with_deferred_sub_field ... ok
+test deferred_embed::deferred_inside_embed_in_enum_variant ... ok
+test deferred_embed::deferred_newtype_inside_option_embed ... ok
+test deferred_embed::include_deferred_inside_embed_in_enum_variant ... ok
+test deferred_field::default_load_leaves_deferred_unloaded ... ok
+test deferred_field::deferred_filter_does_not_load_field ... ok
+test deferred_embed::update_embed_by_value_with_deferred_sub_field ... ok
+test deferred_embed::deferred_field_inside_option_embed ... ok
+test deferred_embed::update_with_variant_rooted_include_verifies_filter ... ok
+test deferred_field::deferred_json_create_returns_loaded ... ok
+test deferred_field::deferred_include_loads_value ... ok
+test deferred_embed::update_with_variant_rooted_include ... ok
+test deferred_field::deferred_json_default_load_leaves_unloaded ... ok
+test deferred_field::deferred_optional_create_returns_none_loaded ... ok
+test deferred_field::deferred_optional_include_loads_none ... ok
+test deferred_field::deferred_pk_filter_does_not_load_field ... ok
+test deferred_field::deferred_json_include_eager_loads_value ... ok
+test deferred_field::deferred_json_update_refreshes_loaded_value ... ok
+test deferred_field::deferred_optional_include_loads_some ... ok
+test deferred_field::deferred_update_loads_from_unloaded ... ok
+test deferred_field::deferred_works_through_type_alias ... ok
+test deferred_field::deferred_update_refreshes_loaded_value ... ok
+test deferred_mode_opts_out_of_begin_concurrent ... ok
+test delete_bounded::bounded_delete_composite_key ... ok
+test delete_bounded::bounded_delete_limit_zero ... ok
+test delete_bounded::bounded_delete_fewer_matches ... ok
+test delete_bounded::bounded_delete_is_one_statement ... ok
+test delete_bounded::bounded_delete_counts_batches ... ok
+test delete_bounded::bounded_delete_rejects_offset ... ok
+test delete_bounded::bounded_delete_rejects_cascade::id_uuid ... ok
+test delete_bounded::bounded_delete_ordered ... ok
+test embed_enum_collection::enum_storage_propagates_through_nested_embed ... ok
+test delete_bounded::bounded_delete_rejects_relation_filter::id_u64 ... ok
+test delete_bounded::bounded_delete_first_and_one ... ok
+test delete_bounded::bounded_delete_rejects_relation_filter::id_uuid ... ok
+test embed_enum_collection::enum_storage_propagates_through_wrappers ... ok
+test driver_transaction_mode_overrides_default ... ok
+test delete_bounded::bounded_delete_unit_exec ... ok
+test delete_bounded::counted_delete_in_batch ... ok
+test delete_bounded::bounded_delete_rejects_cascade::id_u64 ... ok
+test delete_bounded::counted_delete_unbounded ... ok
+test embed_enum_collection::vec_enum_contains_and_len ... ok
+test embed_enum_collection::vec_enum_create_get ... ok
+test embed_enum_collection::vec_enum_uses_discriminant_storage ... ok
+test embed_enum_data::data_carrying_enum_db_schema ... ok
+test embed_enum_data::data_variant_with_jiff_timestamp ... ok
+test embed_enum_data::data_variant_roundtrip ... ok
+test embed_enum_data::data_carrying_enum_schema ... ok
+test embed_enum_data::data_variant_with_vec_scalar_field ... ok
+test embed_enum_data::enum_in_enum_roundtrip ... ok
+test embed_enum_data::data_variant_with_uuid_field ... ok
+test embed_enum_data::global_field_indices ... ok
+test embed_enum_data::mixed_enum_schema ... ok
+test embed_enum_data::enum_update_between_variants_of_different_width ... ok
+test crud_sort_limit::sort_asc ... ok
+test embed_enum_data::mixed_enum_update_data_to_unit_variant ... ok
+test embed_enum_data::integer_discriminant_storage_type ... ok
+test embed_enum_data::struct_in_data_variant ... ok
+test embed_enum_filter::create_and_get_data_enum ... ok
+test embed_enum_data::variant_named_create ... ok
+test embed_enum_data::mixed_enum_roundtrip ... ok
+test embed_enum_filter::filter_enum_variant_with_partition_key ... ok
+test embed_enum_filter::filter_unit_enum ... ok
+test embed_enum_filter::filter_data_enum_value_and_variant ... ok
+test embed_enum_filter_variant_field::filter_variant_field_with_cast_storage ... ok
+test embed_enum_index::embedded_enum_index_schema ... ok
+test embed_enum_filter_variant_field::filter_variant_field_with_storage_override ... ok
+test crud_sort_limit::paginate ... ok
+test embed_enum_index::unit_enum_field_index_filter ... ok
+test embed_enum_filter_variant_field::filter_variant_field_with_partition_key ... ok
+test embed_enum_index::embedded_enum_unique_index_enforced ... ok
+test embed_enum_index::unit_enum_composite_unique_enforced ... ok
+test embed_enum_native_ops::native_enum_custom_type_name ... ok
+test embed_enum_index::unit_enum_field_index_schema ... ok
+test embed_enum_optional::option_enum_create_ops ... ok
+test embed_enum_filter_variant_field::cross_variant_or ... ok
+test embed_enum_native_ops::native_enum_crud_lifecycle ... ok
+test embed_enum_optional::option_enum_db_schema ... ok
+test embed_enum_optional::option_enum_filter_ops ... ok
+test embed_enum_native_ops::native_enum_multiple_fields ... ok
+test embed_enum_optional::option_enum_crud ... ok
+test embed_enum_native_ops::native_enum_filter_operations ... ok
+test embed_enum_rename_all::rename_all_across_storage_mappings ... ok
+test embed_enum_shared_column::raw_shared_identifier_uses_bare_name ... ok
+test embed_enum_rename_all::rename_all_derives_labels ... ok
+test embed_enum_optional::option_enum_filter_presence ... ok
+test embed_enum_optional::option_enum_update_ops ... ok
+test embed_enum_optional::option_enum_update ... ok
+test embed_enum_shared_column::shared_column_schema_fields ... ok
+test embed_enum_rename_all::rename_all_round_trip ... ok
+test embed_enum_optional::option_enum_filter_eq ... ok
+test embed_enum_shared_index::duplicate_column_without_shared_rejected ... ok
+test embed_enum_shared_index::nested_enum_column_collision_rejected ... ok
+test embed_enum_shared_index::nested_enum_column_collision_rejected_reverse_order ... ok
+test embed_enum_shared_column::shared_column_db_schema ... ok
+test embed_enum_shared_column::shared_column_cross_variant_or ... ok
+test embed_enum_shared_column::shared_column_roundtrip ... ok
+test embed_enum_shared_index::embedded_prefix_collision_is_not_duplicate ... ok
+test embed_enum_shared_column::shared_column_update ... ok
+test embed_enum_shared_column::shared_column_variant_gated_filter ... ok
+test embed_enum_shared_index::shared_field_unique_index_schema ... ok
+test embed_enum_shared_index::composite_index_shared_and_variant_field ... ok
+test embed_enum_string_discriminant::default_string_labels ... ok
+test embed_enum_shared_index::shared_field_column_override ... ok
+test embed_enum_shared_index::shared_field_unique_enforced_cross_variant ... ok
+test embed_enum_shared_index::shared_field_non_unique_index ... ok
+test embed_enum_string_discriminant::default_string_labels_data_enum ... ok
+test embed_enum_shared_type::shared_enum_crud ... ok
+test embed_enum_string_discriminant::filter_by_string_variant ... ok
+test embed_enum_string_discriminant::mixed_explicit_and_default_labels ... ok
+test embed_enum_string_discriminant::string_discriminant_schema_registration ... ok
+test embed_enum_unit::basic_embedded_enum ... ok
+test embed_enum_string_discriminant::mixed_string_labels_data_enum ... ok
+test embed_enum_string_discriminant::string_discriminant_data_enum ... ok
+test embed_enum_string_discriminant::string_discriminant_unit_enum ... ok
+test embed_enum_unit::root_model_with_embedded_enum_field ... ok
+test embed_enum_unit::filter_by_enum_variant ... ok
+test embed_enum_unit::create_and_query_enum::id_u64 ... ok
+test embed_newtype::basic_newtype_embed ... ok
+test embed_enum_variant_patch::reject_increment_through_variant ... ok
+test embed_enum_variant_patch::reject_patch_through_nested_variants ... ok
+test embed_enum_variant_patch::reject_set_through_variant ... ok
+test embed_enum_variant_patch::patch_beside_variant_boundary ... ok
+test embed_enum_shared_type::shared_enum_filter ... ok
+test embed_newtype::nested_newtype ... ok
+test embed_newtype::newtype_as_primary_key ... ok
+test embed_newtype::newtype_auto_uuid_key ... ok
+test embed_newtype::newtype_auto_increment_key ... ok
+test embed_newtype::newtype_column_name ... ok
+test embed_newtype::crud_newtype_embed ... ok
+test embed_newtype::newtype_auto_nested_proxy ... ok
+test embed_newtype::newtype_index ... ok
+test embed_newtype::newtype_numeric ... ok
+test embed_newtype::newtype_key_and_predicate ... ok
+test embed_enum_unit::create_and_query_enum::id_uuid ... ok
+test embed_newtype::newtype_uuid_get_by_id ... ok
+test embed_newtype::newtype_unique_constraint ... ok
+test embed_relation::compare_embedded_relation_to_embedded_relation ... ok
+test embed_relation::belongs_to_in_embedded_struct ... ok
+test embed_relation::filter_struct_embed_relation_in_list ... ok
+test embed_relation::embedded_relation_plans_nested_insert ... ok
+test embed_relation::filter_struct_embed_relation_by_model_value ... ok
+test embed_newtype::newtype_ordering_comparisons ... ok
+test embed_relation::belongs_to_in_enum_variants ... ok
+test embed_relation::filter_by_relation_model_value ... ok
+test embed_relation::filter_by_relation_key_through_variant_path ... ok
+test embed_relation::filter_whole_enum_loaded_relation ... ok
+test embed_relation::filter_whole_struct_loaded_relation ... ok
+test embed_relation::raw_ast_predicate_requires_the_selected_variant ... ok
+test embed_relation::nested_loaded_relation_with_private_composite_key ... ok
+test embed_relation::optional_relation_carrying_embed ... ok
+test embed_relation::replace_enum_inside_embedded_patch ... ok
+test embed_relation::write_struct_embed_relation_from_loaded_value ... ok
+test embed_relation::nested_variant_composite_relation_traversal ... ok
+test embed_relation::update_variant_literal_value_expressions ... ok
+test embed_relation_include::create_eager_relation_without_key ... ok
+test embed_relation::write_optional_enum_from_variant_literal ... ok
+test embed_relation::nested_variant_composite_relation ... ok
+test embed_relation::variant_literal_in_has_many_item ... ok
+test embed_relation_include::create_eager_root_and_embedded_relations ... ok
+test embed_relation::filter_enum_embed_relation_in_list ... ok
+test embed_relation::write_relation_from_parent_value ... ok
+test embed_struct::basic_embedded_struct ... ok
+test embed_relation_include::include_deferred_embed_loads_eager_relation ... ok
+test embed_relation_include::eager_optional_struct_relation ... ok
+test embed_relation_include::eager_embed_key_patch ... ok
+test embed_relation::compare_embedded_relations_preserves_both_variant_guards ... ok
+test embed_relation_include::include_nested_relation_path ... ok
+test embed_struct::deeply_nested_embedded_schema ... ok
+test embed_struct::embedded_struct_fields_codegen ... ok
+test embed_relation_include::eager_embedded_relations_batch_create ... ok
+test embed_struct::crud_nested_embedded ... ok
+test embed_struct::create_and_query_embedded ... ok
+test embed_struct::embedded_struct_with_uuid_field ... ok
+test embed_struct::embedded_struct_with_jiff_fields ... ok
+test embed_relation_include::eager_embed_projection ... ok
+test embed_struct::order_by_embedded_timestamp ... ok
+test embed_relation_include::eager_nested_embedded_relations ... ok
+test embed_relation_include::include_polymorphic_owner ... ok
+test embed_struct::root_model_with_embedded_field ... ok
+test embed_struct::partial_update_nested_embedded ... ok
+test embed_struct::patch_data_enum_inside_embedded_struct ... ok
+test embed_struct::partial_update_embedded_fields ... ok
+test embed_struct::query_based_partial_update_embedded ... ok
+test embed_struct_index::embedded_struct_index_schema ... ok
+test embed_struct::query_embedded_multiple_fields ... ok
+test embed_struct::unit_enum_in_embedded_struct ... ok
+test embed_struct::query_embedded_fields_comparison_ops ... ok
+test embed_struct::update_with_embedded_field_filter ... ok
+test embed_struct::whole_embedded_struct_eq_ne ... ok
+test embed_struct_index::nested_embedded_struct_index ... ok
+test embed_struct_optional::option_embed_create_ops ... ok
+test embed_struct_index::embedded_struct_unique_index_enforced ... ok
+test embed_struct_optional::option_embed_filter_ops ... ok
+test embed_struct_optional::option_embed_db_schema ... ok
+test embed_struct_optional::option_newtype_create_ops ... ok
+test embed_struct_optional::option_embed_crud ... ok
+test embed_struct::query_embedded_struct_fields ... ok
+test embed_struct_optional::option_embed_filter_eq ... ok
+test embed_struct_optional::option_embed_filter_presence ... ok
+test embed_struct_optional::option_embed_update_ops ... ok
+test embed_struct_optional::option_newtype_db_schema ... ok
+test embed_struct_optional::option_newtype_crud ... ok
+test embed_struct_optional::option_newtype_wrapping_option_rejected ... ok
+test embed_struct_optional::option_newtype_filter_ops ... ok
+test embed_struct_optional::option_newtype_filter_eq ... ok
+test experimental_encryption_smoke ... ok
+test embed_struct_optional::option_embed_update ... ok
+test exclusive_mode_overrides_begin_concurrent ... ok
+test field_auto::auto_increment_with_composite_key_errors ... ok
+test embed_struct_optional::option_newtype_update ... ok
+test embed_struct_optional::option_struct_nullable_inner_disambiguates ... ok
+test field_auto::auto_increment_i64_key ... ok
+test embed_struct_optional::option_newtype_filter_presence ... ok
+test field_auto::auto_uuid_v4 ... ok
+test field_auto::auto_uuid_v7 ... ok
+test field_auto::auto_increment_explicit ... ok
+test field_auto::auto_increment_implicit ... ok
+test embed_variant_predicate_scope::variant_guard_through_relation ... ok
+test field_column_name::specify_custom_column_name::id_u64 ... ok
+test field_column_type::specify_invalid_varchar_size ... ok
+test field_column_name::specify_custom_column_name::id_uuid ... ok
+test field_column_name::specify_custom_column_name_with_type ... ok
+test embed_variant_predicate_scope::optional_field_negation ... ok
+test field_column_type::specify_constrained_string_field ... ok
+test field_auto::auto_increment_with_single_association ... ok
+test field_default_and_update::default_expr_on_create ... ok
+test field_default_and_update::update_expr_on_create ... ok
+test field_default_and_update::default_and_update_on_same_field ... ok
+test field_default_and_update::update_expr_override_on_update ... ok
+test field_version::batch_insert_checks_version ... ok
+test field_auto::auto_increment_with_associations ... ok
+test field_version::create_initializes_version ... ok
+test field_default_and_update::default_expr_override ... ok
+test field_version::duplicate_create_fails ... ok
+test field_version::delete_checks_version ... ok
+test field_version::query_relative_update_increments_value_and_version ... ok
+test field_column_type::specify_uuid_as_bytes ... ok
+test field_version::query_update_increments_version ... ok
+test field_column_type::specify_uuid_as_text::id_uuid ... ok
+test field_version::relative_update_after_delete_fails ... ok
+test field_column_type::specify_uuid_as_text::id_u64 ... ok
+test field_version::query_update_unique_index_increments_version ... ok
+test field_version::relative_update_increments_value_and_version ... ok
+test field_version::query_update_invalidates_stale_instance ... ok
+test field_version::stale_delete_fails ... ok
+test field_version::query_update_multi_key_works ... ok
+test field_version::stale_update_fails ... ok
+test field_version::unique_index_stale_update_fails ... ok
+test field_version::unique_index_update_increments_version ... ok
+test filter_between::filter_between_empty_result ... ok
+test filter_between::filter_between_numeric ... ok
+test field_version::update_after_delete_fails ... ok
+test field_version::update_with_float_field_works ... ok
+test field_version::update_increments_version ... ok
+test filter_between::filter_between_inclusive_bounds ... ok
+test filter_embedded_in_list::or_over_embedded_field_folds_to_in_list ... ok
+test filter_between::filter_between_string ... ok
+test filter_ilike::ilike_unsupported_without_native_operator ... ok
+test filter_like::like_basic ... ok
+test filter_like::like_escape_keeps_wildcards ... ok
+test filter_like::like_no_match ... ok
+test float_fields::float_fields_column_type_override ... ok
+test filter_like::like_escape_percent ... ok
+test immediate_mode_overrides_begin_concurrent ... ok
+test filter_embedded_in_list::any_with_or_over_embedded_field ... ok
+test filter_like::like_optional_field ... ok
+test filter_like::like_escape_underscore ... ok
+test index_composite::composite_index_basic ... ok
+test index_composite::composite_index_sort_key_range_filter ... ok
+test float_fields::float_fields_crud ... ok
+test index_unique_collection::non_unique_vec_index_is_rejected ... ok
+test index_composite::composite_index_struct_level ... ok
+test index_unique_collection::unique_vec_unsupported_backend ... ok
+test index_composite::composite_index_prefix_queries ... ok
+test index_composite::composite_index_multiple_indexes ... ok
+test index_custom_name::index_custom_name_overrides_default ... ok
+test index_custom_name::key_custom_name_recorded_on_pk_index ... ok
+test index_custom_name::index_custom_name_default_unchanged ... ok
+test index_custom_name::index_long_name_is_truncated ... ok
+test index_composite::composite_index_three_columns ... ok
+test index_composite::composite_unique_index_enforced ... ok
+test infra_missing_registrations::missing_registration_embedded ... ok
+test infra_missing_registrations::missing_registration_belongs_to ... ok
+test infra_connection_per_clone::dedicated_connection_holds_pool_slot ... ok
+test infra_connection_per_clone::db_does_not_hold_connection ... ok
+test infra_missing_registrations::missing_registration_has_one ... ok
+test infra_connection_per_clone::write_visible_on_same_handle ... ok
+test infra_missing_registrations::missing_registration_has_many ... ok
+test infra_pool_config::max_pool_size_is_applied ... ok
+test infra_pool_config::pool_timeouts_are_accepted ... ok
+test local_encryption_round_trip ... ok
+test field_default_and_update::update_expr_on_update ... ok
+test field_default_and_update::auto_on_timestamp_fields ... ok
+test infra_reset_db::reset_db_and_recreate ... ok
+test key_unsigned::key_u8 ... ok
+test paginate_multi_column::paginate_first_page_has_no_previous_page ... ok
+test key_unsigned::key_u32 ... ok
+test key_unsigned::key_u64 ... ok
+test infra_sync_send::ensure_types_sync_send ... ok
+test paginate_multi_column::paginate_accepts_cursor_without_hidden_primary_key ... ok
+test key_unsigned::key_u16 ... ok
+test paginate_multi_column::paginate_first_page_ignores_subquery_cursor ... ok
+test paginate_multi_column::paginate_first_page_ignores_nested_statement_cursor ... ok
+test lift_belongs_to_complex_filter::lift_belongs_to_preserves_embedded_field_filter ... ok
+test paginate_multi_column::paginate_composite_unique_non_nullable_order_needs_no_tiebreaker ... ok
+test paginate_include::include_preserves_pagination_cursor ... ok
+test paginate_multi_column::paginate_multi_column_mixed_directions ... ok
+test paginate_multi_column::paginate_multi_column_equal_leading_values ... ok
+test paginate_multi_column::paginate_single_non_unique_column ... ok
+test paginate_multi_column::paginate_unique_non_nullable_column_needs_no_tiebreaker ... ok
+test paginate_multi_column::paginate_non_unique_column_with_newtype_primary_key ... ok
+test query_count::count_after_inserts ... ok
+test query_in_list::in_list_empty ... ok
+test query_count::count_with_contradictory_filter ... ok
+test query_count::count_empty_table ... ok
+test paginate_multi_column::paginate_nullable_unique_column_uses_primary_key ... ok
+test query_in_list::in_list_id ... ok
+test query_count::count_with_filter ... ok
+test raw_sql::query_is_sent_as_raw_sql_driver_operation ... ok
+test raw_sql::query_column_types_decode_list ... ok
+test raw_sql::query_column_types_decode_scalars ... ok
+test query_in_list::in_list_with_null ... ok
+test query_in_list::in_list_string ... ok
+test raw_sql::query_infers_storage_values ... ok
+test raw_identifier_fields::create_filter_update_by_raw_identifier_field ... ok
+test query_in_list::not_in_list_string ... ok
+test raw_sql::statement_and_query_on_db ... ok
+test raw_sql::query_on_connection ... ok
+test raw_sql::statement_binds_typed_null ... ok
+test raw_sql::statement_inside_transaction_rolls_back ... ok
+test relation_belongs_to_null_fk::optional_belongs_to_null_fk ... ok
+test relation_belongs_to_inferred::infers_key_and_references ... ok
+test relation_belongs_to_inferred::infers_references_only ... ok
+test relation_belongs_to_configured::different_field_name ... ok
+test relation_belongs_to_one_way::crud_user_optional_profile_one_direction ... ok
+test record_not_found::not_found ... ok
+test relation_belongs_to_configured::has_one_different_field_name ... ok
+test relation_belongs_to_embed_key_optional::include_optional_belongs_to_with_embed_key ... ok
+test relation_belongs_to_inferred::infers_optional_relation ... ok
+test relation_belongs_to_embed_key::belongs_to_with_embed_pk ... ok
+test relation_belongs_to_self_referential::crud_person_self_referential ... ok
+test relation_chain::chain_from_empty_source_is_empty ... ok
+test relation_chain::chain_skips_null_belongs_to ... ok
+test relation_chain::chain_then_filter ... ok
+test relation_chain::three_step_chain ... ok
+test relation_chain::chain_dedupes_when_todos_share_category ... ok
+test relation_chain::chain_scopes_per_starting_user ... ok
+test relation_chain::has_many_through_has_many ... ok
+test relation_chain_composite_key::category_todos_filter ... ok
+test relation_chain_composite_key::category_todos_respects_revision ... ok
+test relation_chain_composite_key::category_todos_user_composite_first_hop ... ok
+test relation_chain_composite_key::composite_chain_from_empty_source_is_empty ... ok
+test relation_chain::user_todos_category ... ok
+test relation_chain_composite_key::composite_chain_then_filter ... ok
+test relation_chain_composite_key::filtered_category_todos_user_composite ... ok
+test relation_eager::eager_belongs_to_create_by_fk_returning_loads_relation ... ok
+test relation_chain_composite_key::composite_has_many_through_has_many ... ok
+test relation_chain_composite_key::user_todos_category_composite ... ok
+test relation_eager::eager_belongs_to_batch_create_returning_loads_relation ... ok
+test relation_chain::four_step_chain ... ok
+test relation_eager::eager_belongs_to_loads_without_include ... ok
+test relation_eager::eager_relation_cycle_is_rejected ... ok
+test relation_chain_composite_key::user_todos_category_distinguishes_by_revision ... ok
+test relation_eager::eager_relation_long_cycle_is_rejected ... ok
+test relation_eager::eager_belongs_to_nested_create_returning_loads_relation ... ok
+test relation_eager::eager_relation_self_cycle_is_rejected ... ok
+test relation_eager::eager_belongs_to_create_returning_loads_relation ... ok
+test relation_eager::eager_has_many_create_returning_loads_relations ... ok
+test relation_eager::eager_belongs_to_upsert_or_ignore_returning_loads_relation ... ok
+test relation_eager::eager_belongs_to_upsert_or_ignore_conflict_issues_no_load ... ok
+test relation_eager::eager_nested_relations_load_without_include ... ok
+test relation_eager::eager_has_many_and_has_one_load_without_include ... ok
+test relation_filter_association::filter_by_belongs_to_field ... ok
+test relation_eager::eager_relations_reload_after_update ... ok
+test relation_filter_association::filter_by_belongs_to_has_many_any ... ok
+test relation_filter_association::filter_by_has_one_field ... ok
+test relation_filter_association::filter_by_belongs_to_unliftable_predicate ... ok
+test relation_filter_association::filter_by_belongs_to_ordering ... ok
+test relation_filter_association::filter_by_nested_has_one_chain::id_uuid ... ok
+test relation_filter_association::filter_by_nested_has_one_chain::id_u64 ... ok
+test relation_filter_association::filter_by_relation_field_like ... ok
+test relation_filter_inputs::partitioned_membership ... ok
+test relation_filter_membership::has_one_membership_with_null_foreign_key ... ok
+test relation_filter_key::key_delete_with_subquery ... ok
+test relation_filter_key::key_update_with_membership ... ok
+test relation_filter_inputs::combined_membership ... ok
+test relation_filter_membership::belongs_to_membership ... ok
+test relation_filter_membership::negated_direct_belongs_to_membership ... ok
+test relation_filter_ne::belongs_to_ne_filter ... ok
+test relation_filter_key::key_lookup_with_membership ... ok
+test relation_filter_membership::limited_membership_with_composite_key ... ok
+test relation_filter_or::combined_membership_query ... ok
+test relation_has_many_batch_create::user_batch_create_todos_one_level_basic_fk ... ok
+test relation_filter_membership::limited_membership_preserves_candidates::id_uuid ... ok
+test relation_filter_membership::membership_with_composite_key ... ok
+test relation_has_many_batch_create::user_batch_create_todos_set_category_by_value ... ok
+test relation_filter_membership::limited_membership_preserves_candidates::id_u64 ... ok
+test relation_has_many_batch_create::user_batch_create_todos_with_optional_field ... ok
+test relation_has_many_batch_create::user_batch_create_todos_two_levels_basic_fk ... ok
+test relation_has_many_batch_create::user_batch_create_two_todos_simple ... ok
+test relation_has_many_boxed_fk::arc_u64_fk_crud ... ok
+test relation_has_many_boxed_fk::rc_u64_fk_crud ... ok
+test relation_has_many_composite_key::composite_belongs_to_missing_index_is_error ... ok
+test relation_has_many_composite_key::composite_assign_todo_to_user_on_update_query ... ok
+test relation_has_many_composite_key::composite_assign_existing_user_to_todo ... ok
+test relation_has_many_composite_key::composite_add_remove_multiple_relation_option_belongs_to ... ok
+test relation_has_many_composite_key::composite_add_remove_single_relation_required_belongs_to ... ok
+test relation_has_many_composite_key::composite_assign_todo_that_already_has_user_on_create ... ok
+test relation_has_many_composite_key::composite_associate_new_user_with_todo_on_update_via_creation ... ok
+test relation_has_many_composite_key::composite_associate_new_user_with_todo_on_update_query_via_creation ... ok
+test relation_has_many_composite_key::composite_belongs_to_required ... ok
+test relation_has_many_boxed_fk::boxed_u64_fk_crud ... ok
+test relation_has_many_composite_key::composite_assign_todo_that_already_has_user_on_update ... ok
+test relation_has_many_composite_key::composite_basic_has_many_and_belongs_to_preload ... ok
+test relation_has_many_composite_key::composite_filter_by_belongs_to_field ... ok
+test relation_has_many_composite_key::composite_crud_has_one_required ... ok
+test relation_has_many_composite_key::composite_has_many_insert_on_update ... ok
+test relation_has_many_composite_key::composite_delete_when_belongs_to_optional ... ok
+test relation_has_many_composite_key::composite_fk_belongs_to_preload ... ok
+test relation_has_many_composite_key::composite_nested_has_many_then_belongs_to_required ... ok
+test relation_has_many_composite_key::composite_preload_on_empty_query ... ok
+test relation_has_many_composite_key::composite_filter_parent_by_child_field ... ok
+test relation_has_many_composite_key::composite_select_belongs_to_basic ... ok
+test relation_has_many_composite_key::composite_reassign_relation_required_belongs_to ... ok
+test relation_has_many_composite_key::composite_preload_has_many_with_optional_belongs_to ... ok
+test relation_has_many_composite_key::composite_scoped_find_by_id ... ok
+test relation_has_many_composite_key::composite_user_batch_create_todos_with_optional_field ... ok
+test relation_has_many_composite_key::composite_user_batch_create_todos_one_level ... ok
+test relation_has_many_composite_key::composite_remove_add_single_relation_option_belongs_to ... ok
+test relation_has_many_composite_key::composite_crud_user_todos ... ok
+test relation_has_many_composite_key::composite_user_batch_create_two_todos_simple ... ok
+test relation_has_many_crud::assign_existing_user_to_todo ... ok
+test relation_has_many_crud::assign_todo_to_user_on_update_query ... ok
+test relation_has_many_crud::assign_todo_that_already_has_user_on_create ... ok
+test relation_has_many_crud::belongs_to_required ... ok
+test relation_has_many_crud::associate_new_user_with_todo_on_update_query_via_creation ... ok
+test relation_has_many_crud::delete_by_query_with_i64_key ... ok
+test relation_has_many_crud::assign_todo_that_already_has_user_on_update ... ok
+test relation_has_many_crud::delete_when_belongs_to_optional ... ok
+test relation_has_many_crud::associate_new_user_with_todo_on_update_via_creation ... ok
+test relation_has_many_crud::has_many_apply_insert_and_remove ... ok
+test relation_has_many_crud::has_many_apply_empty_is_noop ... ok
+test relation_has_many_crud::has_many_apply_multiple_inserts ... ok
+test relation_has_many_crud::has_many_apply_insert_remove_same_item ... ok
+test relation_has_many_crud::has_many_apply_remove_then_insert ... ok
+test relation_has_many_crud::has_many_apply_insert_and_remove_nullable_fk ... ok
+test relation_has_many_crud::crud_user_todos ... ok
+test relation_has_many_crud::has_many_apply_multiple_removes ... ok
+test relation_has_many_crud::has_many_apply_swap_unique_required_fk ... ok
+test relation_has_many_crud::has_many_apply_swap_unique_with_extra_insert ... ok
+test relation_has_many_crud::has_many_apply_nested ... ok
+test relation_has_many_crud::has_many_insert_on_update::id_uuid ... ok
+test relation_has_many_crud::has_many_insert_on_update::id_u64 ... ok
+test relation_has_many_crud::has_many_update_remove ... ok
+test relation_has_many_crud::has_many_apply_two_inserts_and_remove ... ok
+test relation_has_many_crud::update_user_with_null_todo_is_err - should panic ... ok
+test relation_has_many_crud::has_many_when_fk_is_composite_with_snippets ... ok
+test relation_has_many_crud::scoped_find_by_id ... ok
+test relation_has_many_filter::filter_parent_all_children_match ... ok
+test relation_has_many_filter::filter_parent_all_ignores_unlinked_children ... ok
+test relation_has_many_filter::filter_parent_no_matching_children ... ok
+test relation_has_many_crud::has_many_when_fk_is_composite ... ok
+test relation_has_many_filter::filter_parent_by_child_field ... ok
+test relation_has_many_link_unlink::add_remove_multiple_relation_option_belongs_to ... ok
+test relation_has_many_link_unlink::add_remove_single_relation_required_belongs_to ... ok
+test relation_has_many_link_unlink::reassign_relation_required_belongs_to ... ok
+test relation_has_many_n_plus_1::query_by_index_optimization ... ok
+test query_in_list::in_list_i64_large ... ok
+test relation_has_many_n_plus_1::hello_world ... ok
+test relation_has_many_link_unlink::remove_add_single_relation_option_belongs_to ... ok
+test relation_has_many_same_target::pair_hint_create_via_has_many_accessor ... ok
+test relation_has_many_same_target::pair_hint_disambiguates_has_many ... ok
+test relation_has_many_scoped_query::scoped_query_eq::composite ... ok
+test relation_has_many_scoped_query::scoped_query_eq::single ... ok
+test relation_has_many_via::eager_scalar_via_auto_loads ... ok
+test relation_has_many_scoped_query::scoped_query_gt::single ... ok
+test relation_has_many_scoped_query::scoped_query_gt::composite ... ok
+test relation_has_many_multi::crud_user_todos_categories ... ok
+test relation_has_many_via::include_via_has_one ... ok
+test relation_has_many_via::filter_parent_by_via_any ... ok
+test relation_has_many_via::include_via_three_step_no_intermediates ... ok
+test relation_has_many_via::include_with_unit_enum_foreign_key ... ok
+test relation_has_many_via::include_with_newtype_foreign_key ... ok
+test relation_has_many_via::query_chain_scalar_via ... ok
+test relation_has_many_via::include_via_three_step ... ok
+test relation_has_many_via::query_with_no_intermediates_is_empty ... ok
+test relation_has_many_via::query_scalar_via_two_step ... ok
+test relation_has_many_via::query_and_include_two_step_targets_and_values ... ok
+test relation_has_one_crud::associate_has_one_by_val_on_insert::id_uuid ... ok
+test relation_has_many_via::select_via_has_one ... ok
+test relation_has_many_via::select_scalar_via ... ok
+test relation_has_many_via::scalar_via_distinct_values_across_distinct_targets ... ok
+test relation_has_one_crud::associate_has_one_by_val_on_insert::id_u64 ... ok
+test relation_has_many_via::via_relation_query_can_be_filtered ... ok
+test relation_has_many_via::select_via_two_step ... ok
+test relation_has_many_via::scalar_via_of_via ... ok
+test relation_has_one_crud::associate_has_one_by_val_on_update_query_with_filter_1 ... ok
+test relation_has_many_via::include_via_nested_via ... ok
+test relation_has_one_crud::associate_has_one_by_val_on_update_query_with_filter_2 ... ok
+test relation_has_one_crud::crud_has_one_required_belongs_to_optional ... ok
+test relation_has_one_crud::unset_has_one_with_required_pair_in_non_pk_query_update ... ok
+test relation_has_one_crud::set_has_one_by_value_in_update_query ... ok
+test relation_has_one_crud::crud_has_one_optional_belongs_to_required ... ok
+test relation_has_one_crud::unset_has_one_in_batch_update ... ok
+test relation_has_one_crud::unset_has_one_with_required_pair_in_pk_query_update ... ok
+test relation_has_one_deferred_fk::has_one_with_deferred_fk::id_uuid ... ok
+test relation_has_one_crud::update_belongs_to_with_required_has_one_pair ... ok
+test relation_many_to_many::composite_join_key_prevents_duplicate_links ... ok
+test relation_has_one_crud::crud_has_one_bi_direction_optional::id_uuid ... ok
+test relation_has_one_crud::crud_has_one_bi_direction_optional::id_u64 ... ok
+test relation_many_to_many::filter_through_via_from_both_sides ... ok
+test relation_has_one_deferred_fk::has_one_with_deferred_fk::id_u64 ... ok
+test relation_many_to_many::query_from_both_sides ... ok
+test relation_many_to_many::self_referential_followers_and_following ... ok
+test relation_many_to_many::filter_through_join_model ... ok
+test relation_many_to_many::include_from_both_sides ... ok
+test relation_many_to_many::mutate_link_through_join_model ... ok
+test relation_preload::basic_has_one_and_belongs_to_preload ... ok
+test relation_preload::basic_has_many_and_belongs_to_preload ... ok
+test relation_preload::bare_and_nested_includes_on_shared_prefix ... ok
+test relation_preload::combined_has_many_and_has_one_preload::id_uuid ... ok
+test relation_preload::combined_has_many_and_has_one_preload::id_u64 ... ok
+test relation_preload::multiple_includes_same_model ... ok
+test relation_preload::nested_belongs_to_required_then_belongs_to_required ... ok
+test relation_preload::nested_belongs_to_optional_then_has_many ... ok
+test relation_preload::nested_belongs_to_required_then_has_one_required ... ok
+test relation_preload::nested_belongs_to_required_then_has_many ... ok
+test relation_preload::nested_belongs_to_optional_then_belongs_to_optional ... ok
+test relation_preload::nested_belongs_to_required_then_has_one_optional ... ok
+test relation_preload::multiple_includes_with_has_one ... ok
+test relation_preload::nested_has_many_then_belongs_to_optional ... ok
+test relation_preload::nested_has_many_preload ... ok
+test relation_preload::nested_has_many_then_belongs_to_required ... ok
+test relation_preload::nested_has_many_then_has_one_optional ... ok
+test relation_preload::nested_has_many_then_has_many_with_empty_leaves ... ok
+test relation_preload::nested_has_one_required_then_has_many ... ok
+test relation_preload::nested_has_many_then_has_one_required ... ok
+test relation_preload::preload_has_one_option_none_then_some ... ok
+test relation_preload::nested_has_one_required_then_has_one_required ... ok
+test relation_preload::nested_has_one_optional_then_has_many ... ok
+test relation_preload::nested_has_one_optional_then_has_one_optional ... ok
+test relation_preload::nested_has_one_optional_then_belongs_to_required ... ok
+test relation_preload::preload_has_one_optional_with_required_belongs_to ... ok
+test relation_preload::preload_has_many_with_optional_belongs_to ... ok
+test relation_preload::preload_on_empty_query ... ok
+test relation_preload_filter::preload_belongs_to_with_contradictory_filter ... ok
+test relation_preload::preload_on_empty_table ... ok
+test relation_preload_filter::preload_belongs_to_with_filter ... ok
+test relation_preload::preload_has_one_required_with_optional_belongs_to ... ok
+test relation_preload::sibling_nested_includes_on_shared_prefix ... ok
+test relation_preload_filter::preload_eager_has_many_filter_still_loads_all ... ok
+test relation_preload_filter::preload_has_many_filter_independent_of_parent_any ... ok
+test relation_preload_filter::preload_has_many_repeated_filters_ored ... ok
+test relation_preload_filter::preload_has_many_bare_and_filtered_loads_all ... ok
+test relation_preload::sibling_nested_includes_on_shared_prefix_non_sql ... ok
+test relation_preload_filter::preload_has_one_with_filter ... ok
+test relation_preload_filter::preload_required_belongs_to_filter_rejected ... ok
+test relation_preload_filter::preload_has_many_with_filter ... ok
+test relation_preload_filter::preload_required_has_one_filter_rejected ... ok
+test relation_preload_filter::preload_nested_relation_with_filter ... ok
+test relation_has_many_crud::has_many_apply_combinations ... ok
+test relation_preload_options::preload_has_many_limit_per_parent ... ok
+test relation_preload_options::preload_has_many_limit_bounds::id_uuid ... ok
+test relation_preload_filter::preload_nested_relation_filters_at_both_levels ... ok
+test relation_preload_options::preload_has_many_limit_bounds::id_u64 ... ok
+test relation_preload_options::preload_has_many_limit_with_filter::id_u64 ... ok
+test relation_preload_options::preload_has_many_filter_and_order ... ok
+test relation_preload_options::preload_has_many_limit_with_filter::id_uuid ... ok
+test relation_preload_options::preload_has_many_limit_without_order::id_uuid ... ok
+test relation_preload_options::preload_has_many_offset_bounds::id_u64 ... ok
+test relation_preload_options::preload_has_many_offset_per_parent ... ok
+test relation_preload_options::preload_has_many_offset_bounds::id_uuid ... ok
+test relation_preload_options::preload_has_many_limit_without_order::id_u64 ... ok
+test relation_preload_options::preload_has_one_limit_rejected::id_u64 ... ok
+test relation_preload_options::preload_has_many_offset_with_filter::id_u64 ... ok
+test relation_preload_options::preload_has_many_offset_with_filter::id_uuid ... ok
+test relation_preload_options::preload_has_one_limit_rejected::id_uuid ... ok
+test relation_preload_options::preload_has_one_ordering_rejected ... ok
+test relation_preload_options::preload_has_many_ordered_per_parent ... ok
+test relation_preload_options::preload_has_many_repeated_ordering_last_wins ... ok
+test relation_preload_options::preload_has_many_offset_without_order::id_uuid ... ok
+test relation_preload_options::preload_has_many_offset_without_order::id_u64 ... ok
+test scan_no_index::scan_or_filter ... ok
+test relation_preload_options::preload_modifiers_with_reserved_field_names ... ok
+test scan_no_index::scan_order_by_sql ... ok
+test scan_no_index::scan_with_limit ... ok
+test select_projection::select_first ... ok
+test select_projection::select_const_preserves_pagination ... ok
+test scan_no_index::scan_no_filter ... ok
+test relation_preload_options::preload_nested_relations_offset_at_each_level ... ok
+test relation_preload_options::preload_nested_relations_limited_at_each_level ... ok
+test select_projection::select_first_no_match ... ok
+test select_projection::select_single_field ... ok
+test relation_via_mutation_runtime_error::insert_on_multi_step_traversal_errors ... ok
+test relation_preload_options::preload_nested_relations_ordered_at_each_level ... ok
+test select_projection::select_tuple ... ok
+test select_projection::select_with_filter ... ok
+test select_projection_embed::select_embed_subfield ... ok
+test starts_with::starts_with_case_sensitive ... ok
+test select_projection_belongs_to::select_belongs_to_in_list ... ok
+test starts_with::starts_with_empty_prefix_sql ... ok
+test starts_with::starts_with_non_key_attr ... ok
+test starts_with::starts_with_sort_key ... ok
+test starts_with::starts_with_optional_field ... ok
+test starts_with::starts_with_no_match ... ok
+test select_projection_wide::select_sixteen_field_tuple ... ok
+test starts_with::starts_with_special_chars ... ok
+test select_projection_has_many::select_has_many ... ok
+test select_projection_has_one::select_has_one ... ok
+test select_projection_belongs_to::select_belongs_to ... ok
+test tx_interactive::builder_drop_rolls_back ... ok
+test tx_interactive::builder_with_all_options ... ok
+test tx_interactive::builder_on_db_commit ... ok
+test tx_atomic_stmt::single_op_skips_transaction ... ok
+test tx_interactive::builder_on_connection_commit ... ok
+test tx_atomic_stmt::multi_op_create_wraps_in_transaction ... ok
+test tx_atomic_stmt::rmw_uses_savepoints ... ok
+test tx_atomic_stmt::create_with_has_many_rolls_back_on_failure ... ok
+test tx_interactive::builder_with_isolation_level ... ok
+test tx_atomic_stmt::update_with_new_association_rolls_back_on_failure ... ok
+test tx_atomic_stmt::create_with_has_one_rolls_back_on_failure ... ok
+test tx_atomic_stmt::rmw_condition_failure_issues_rollback_to_savepoint ... ok
+test tx_interactive::cancel_queued_commit_keeps_connection_reusable ... ok
+test tx_interactive::commit_failure_rolls_back_before_connection_reuse ... ok
+test tx_interactive::builder_with_read_only ... ok
+test tx_interactive::driver_sees_begin_rollback ... ok
+test tx_interactive::commit_persists_data ... ok
+test tx_interactive::delete_rolled_back ... ok
+test tx_interactive::driver_sees_begin_commit ... ok
+test tx_interactive::nested_commit_both ... ok
+test tx_interactive::nested_driver_sees_savepoint_ops ... ok
+test tx_interactive::multiple_ops_in_transaction ... ok
+test tx_interactive::drop_without_finalize_rolls_back ... ok
+test tx_interactive::nested_driver_sees_rollback_to_savepoint ... ok
+test tx_interactive::multi_op_inside_tx_uses_savepoints ... ok
+test tx_interactive::rollback_failure_retries_before_connection_reuse ... ok
+test tx_interactive::nested_rollback_outer ... ok
+test tx_interactive::nested_rollback_inner ... ok
+test tx_lock_mode::mode_immediate_rejected_when_unsupported ... ok
+test tx_interactive::nested_drop_rolls_back_savepoint ... ok
+test tx_interactive::read_your_writes ... ok
+test tx_interactive::transaction_via_dyn_executor ... ok
+test tx_interactive::rollback_discards_data ... ok
+test tx_lock_mode::mode_exclusive_reaches_driver_and_commits ... ok
+test tx_lock_mode::mode_immediate_reaches_driver_and_commits ... ok
+test tx_interactive::update_rolled_back ... ok
+test tx_interactive::update_inside_transaction ... ok
+test type_collection::vec_string_create_get ... ok
+test tx_interactive::two_sequential_nested_transactions ... ok
+test type_collection::vec_string_apply_empty_is_noop ... ok
+test type_bigdecimal::ty_bigdecimal_as_text ... ok
+test type_collection::vec_string_contains_filter ... ok
+test type_collection::vec_string_intersects_filter ... ok
+test type_bigdecimal::ty_bigdecimal ... ok
+test type_document::enum_inside_document_rejected ... ok
+test type_document::struct_embed_bytes_document_rejected ... ok
+test type_collection::vec_string_is_superset_filter ... ok
+test type_collection::vec_string_len_filter ... ok
+test type_collection::vec_string_basic_mutations ... ok
+test type_document::document_in_column_expanded_embed ... ok
+test type_collection::vec_string_update_replace ... ok
+test type_decimal::ty_decimal_as_text ... ok
+test type_document::struct_embed_crud ... ok
+test type_document::document_field_through_include ... ok
+test type_document::struct_embed_filter ... ok
+test type_document::struct_embed_filter_decimal ... ok
+test type_document::struct_embed_filter_nested ... ok
+test type_document::struct_embed_nested_document_field ... ok
+test type_document::struct_embed_temporal_create_get ... ok
+test type_document::struct_embed_filter_matches_column_case_sensitivity ... ok
+test type_document::struct_embed_zoned_document_rejected ... ok
+test type_decimal::ty_decimal ... ok
+test type_document::struct_embed_whole_value_filter_rejected ... ok
+test type_document::struct_embed_timestamp_truncates_to_micros ... ok
+test type_document::struct_embed_filter_temporal ... ok
+test type_document::struct_embed_update_returning_constantized ... ok
+test type_document::vec_struct_option_field ... ok
+test type_document::vec_struct_without_attr ... ok
+test type_jiff::latest_by_timestamp ... ok
+test type_jiff::order_by_timestamp ... ok
+test type_document::vec_struct_crud ... ok
+test type_jiff::filter_by_timestamp ... ok
+test type_jiff::ty_datetime_as_text ... ok
+test type_jiff::ty_date ... ok
+test type_jiff::ty_datetime ... ok
+test type_jiff::ty_time ... ok
+test type_jiff::ty_date_as_text ... ok
+test type_jiff::ty_time_as_text ... ok
+test type_collection::vec_time_zone_create_get ... ok
+test type_jiff::ty_time_zone_canonicalized ... ok
+test type_document::struct_embed_time_zone ... ok
+test type_collection::vec_zoned_create_get ... ok
+test type_jiff::ty_timestamp::id_u64 ... ok
+test type_jiff::filter_by_time_zone ... ok
+test type_jiff::time_zone_key_optional_and_update ... ok
+test type_jiff::ty_timestamp_as_text::id_u64 ... ok
+test type_jiff::ty_timestamp_as_text::id_uuid ... ok
+test type_jiff::ty_timestamp::id_uuid ... ok
+test type_jiff::ty_time_zone ... ok
+test type_jiff::ty_zoned ... ok
+test type_net::network_address_collection_round_trip ... ok
+test type_primitives::ty_smart_ptrs ... ok
+test type_net::network_address_round_trip ... ok
+test type_primitives::ty_bytes ... ok
+test type_primitives::ty_u64 ... ok
+test type_primitives::ty_i16 ... ok
+test type_primitives::ty_i64 ... ok
+test type_primitives::ty_usize ... ok
+test type_primitives::ty_i32 ... ok
+test type_primitives::ty_u32 ... ok
+test type_primitives::ty_u16 ... ok
+test type_primitives::ty_isize ... ok
+test type_primitives::ty_str ... ok
+test type_primitives::ty_u8 ... ok
+test type_serialize::json_custom_struct::id_u64 ... ok
+test type_primitives::ty_i8 ... ok
+test type_serialize::json_native_nulls ... ok
+test type_serialize::json_custom_struct::id_uuid ... ok
+test type_serialize::json_data_enum_field ... ok
+test type_serialize::json_option_inside_json_null::id_u64 ... ok
+test type_serialize::json_option_inside_json_null::id_uuid ... ok
+test type_primitives::ty_uuid ... ok
+test type_serialize::json_option_outside_sql_null::id_uuid ... ok
+test type_serialize::json_value_native_round_trip ... ok
+test type_serialize::json_native_round_trip ... ok
+test type_serialize::json_value_native_nulls ... ok
+test url_scheme_parsing ... ok
+test type_serialize::json_value_jsonb_native_round_trip ... ok
+test validate_driver_capabilities ... ok
+test type_serialize::json_option_outside_sql_null::id_u64 ... ok
+test type_serialize::json_vec_string::id_u64 ... ok
+test type_serialize::jsonb_native_round_trip ... ok
+test type_serialize::json_vec_string::id_uuid ... ok
+
+test result: ok. 917 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.20s
+

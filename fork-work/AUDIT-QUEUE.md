@@ -27,6 +27,7 @@ Statuses: TODO / CLAIMED / BLOCKED / REVIEW / VERIFIED. Claim in a coordinated u
 | T20 | MVCC/recovery | T00,T01 for final verification | REVIEW |
 | T21 | Observability | T00 | REVIEW |
 | T22 | NedoBot | T00,T01,T11,T12,T20 for production | TODO |
+| T23 | Downstream apps | T00 (integration measured at 8643744a0c) | CLAIMED |
 
 Dependencies are gates for completion, not a ban on early independent research. Re-run affected workloads after integration. T19 and T21 do not block T22.
 
@@ -73,3 +74,5 @@ Coordination log:
 - T09/T15/T18: reviews APPROVE-WITH-FIXES; fixes pushed (t09 debe69bb93, t15 d6a13f2f86, t18 b3c574ad47 + t06 gating 5ddd4f2b43; stable --all-features verified on t06/t18; AVX-512 probe executed PROBE-OK on Zen5+Zen4, NEON qemu PROBE-OK, WASM node PROBE-OK). T07 re-review APPROVE-WITH-FIXES fixes in 34d4636e80. All remain REVIEW.
 - INTEGRATION: merged t06 gating, t18 multi-arch+fixes, t09, t15 (conflicts: core/lib.rs avx512 attr, benches/Cargo.toml — resolved keeping all entries); stable --all-features check PASS; plan_cache 12 PASS + vector slices 18 PASS in integration; pushed 8643744a0c.
 - T10: audit done (new dense index method toy_vector_dense plan; planner recognition exists, no optimizer changes needed; exact-by-default contract + EQP disclosure). Implementation next, stacked on t09 tip.
+- T23: owner=main session (+3 research subagents: Cognee, Readest, Rust consumers), worktree=wt/t23-downstream branch=t23-downstream-apps, base=t00-baseline 908241a5af, measured fork=t integration 8643744a0c vs upstream pin 0a340583ea vs app-pinned; STATUS CLAIMED 2026-12-12; harness fork-work/bench/downstream-apps/run_bench.py.
+- T23 slice 1: Toasty (917/917 both arms; CRUD parity, hashagg arm -5.3%), Burn (69 tests fork PASS; parity at 200k), Readest shapes (fork -8.5% vs upstream-pin, identical DB sizes/checksums; plugin compiles+test PASS on fork), Cognee v1.6.3 stage0 (fork~=pin, both -42% vs pyturso 0.7.2) + stage1 suite 264 PASS fork WAL+MVCC. Spice excluded (no Turso dep), Probe deferred (not dep-only). REVIEW pending independent review; evidence fork-work/reports/T23-downstream-apps.md.

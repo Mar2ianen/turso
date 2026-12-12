@@ -1,0 +1,17 @@
+   Compiling t23-readest-workload v0.1.0 (/tmp/opencode/downstream-apps/workloads-readest/apppinned)
+error[E0277]: `Result<Rows, turso::Error>` is not a future
+   --> src/main.rs:204:18
+    |
+204 |                 .await
+    |                  ^^^^^ `Result<Rows, turso::Error>` is not a future
+    |
+    = help: the trait `Future` is not implemented for `Result<Rows, turso::Error>`
+    = note: Result<Rows, turso::Error> must be a future or must implement `IntoFuture` to be awaited
+    = note: required for `Result<Rows, turso::Error>` to implement `IntoFuture`
+help: remove the `.await`
+    |
+204 -                 .await
+    |
+
+For more information about this error, try `rustc --explain E0277`.
+error: could not compile `t23-readest-workload` (bin "t23-readest-workload") due to 1 previous error

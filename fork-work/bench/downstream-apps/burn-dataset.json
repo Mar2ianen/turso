@@ -1,0 +1,45 @@
+{
+  "name": "burn-dataset-sqlite-200k",
+  "workdir": "/tmp/opencode/downstream-apps/results/burn",
+  "variants": [
+    {
+      "name": "app-pinned",
+      "cwd": "/tmp/opencode/downstream-apps/burn",
+      "turso_dir": "/tmp/opencode/downstream-apps/burn",
+      "env": {
+        "BENCH_DB": "/tmp/opencode/downstream-apps/results/burn/db-apppinned-{rep}.db"
+      },
+      "run": [
+        "/tmp/opencode/downstream-apps/bin/burn-apppinned",
+        "200000"
+      ],
+      "outputs": []
+    },
+    {
+      "name": "upstream-pin",
+      "cwd": "/tmp/opencode/downstream-apps/burn-upstream",
+      "turso_dir": "/home/arch/turso-work/turso",
+      "env": {
+        "BENCH_DB": "/tmp/opencode/downstream-apps/results/burn/db-upstream-{rep}.db"
+      },
+      "run": [
+        "/tmp/opencode/downstream-apps/bin/burn-upstream",
+        "200000"
+      ],
+      "outputs": []
+    },
+    {
+      "name": "fork-integration",
+      "cwd": "/tmp/opencode/downstream-apps/burn-fork",
+      "turso_dir": "/home/arch/turso-work/wt/integration",
+      "env": {
+        "BENCH_DB": "/tmp/opencode/downstream-apps/results/burn/db-fork-{rep}.db"
+      },
+      "run": [
+        "/tmp/opencode/downstream-apps/bin/burn-fork",
+        "200000"
+      ],
+      "outputs": []
+    }
+  ]
+}

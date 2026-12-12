@@ -1,0 +1,39 @@
+{
+  "name": "readest-like-fts-30books",
+  "workdir": "/tmp/opencode/downstream-apps/results/readest",
+  "variants": [
+    {
+      "name": "app-pinned",
+      "cwd": "/tmp/opencode/downstream-apps/tauri-plugin-turso",
+      "turso_dir": "/tmp/opencode/downstream-apps/tauri-plugin-turso",
+      "env": {
+        "BENCH_LIKE_DB": "/tmp/opencode/downstream-apps/results/readest/like-apppinned-{rep}.db",
+        "BENCH_FTS_DB": "/tmp/opencode/downstream-apps/results/readest/fts-apppinned-{rep}.db"
+      },
+      "run": ["/tmp/opencode/downstream-apps/bin/readest-apppinned"],
+      "outputs": []
+    },
+    {
+      "name": "upstream-pin",
+      "cwd": "/tmp/opencode/downstream-apps/tauri-plugin-turso",
+      "turso_dir": "/home/arch/turso-work/turso",
+      "env": {
+        "BENCH_LIKE_DB": "/tmp/opencode/downstream-apps/results/readest/like-upstream-{rep}.db",
+        "BENCH_FTS_DB": "/tmp/opencode/downstream-apps/results/readest/fts-upstream-{rep}.db"
+      },
+      "run": ["/tmp/opencode/downstream-apps/bin/readest-upstream"],
+      "outputs": []
+    },
+    {
+      "name": "fork-integration",
+      "cwd": "/tmp/opencode/downstream-apps/tauri-plugin-turso",
+      "turso_dir": "/home/arch/turso-work/wt/integration",
+      "env": {
+        "BENCH_LIKE_DB": "/tmp/opencode/downstream-apps/results/readest/like-fork-{rep}.db",
+        "BENCH_FTS_DB": "/tmp/opencode/downstream-apps/results/readest/fts-fork-{rep}.db"
+      },
+      "run": ["/tmp/opencode/downstream-apps/bin/readest-fork"],
+      "outputs": []
+    }
+  ]
+}

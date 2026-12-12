@@ -1,0 +1,38 @@
+[bench] app-pinned rep0: exit=0 wall=1.057s rss=31.7MiB
+[bench] upstream-pin rep0: exit=0 wall=1.043s rss=31.9MiB
+[bench] fork-integration rep0: exit=0 wall=1.052s rss=32.1MiB
+[bench] app-pinned rep1: exit=0 wall=1.065s rss=31.6MiB
+[bench] upstream-pin rep1: exit=0 wall=1.043s rss=32.0MiB
+[bench] fork-integration rep1: exit=0 wall=1.033s rss=31.8MiB
+[bench] app-pinned rep2: exit=0 wall=1.046s rss=31.7MiB
+[bench] upstream-pin rep2: exit=0 wall=1.051s rss=32.4MiB
+[bench] fork-integration rep2: exit=0 wall=1.056s rss=32.3MiB
+[bench] app-pinned rep3: exit=0 wall=1.038s rss=31.5MiB
+[bench] upstream-pin rep3: exit=0 wall=1.068s rss=32.1MiB
+[bench] fork-integration rep3: exit=0 wall=1.055s rss=31.8MiB
+[bench] app-pinned rep4: exit=0 wall=1.068s rss=31.4MiB
+[bench] upstream-pin rep4: exit=0 wall=1.055s rss=32.0MiB
+[bench] fork-integration rep4: exit=0 wall=1.068s rss=32.3MiB
+{
+  "app-pinned": {
+    "ok_repeats": 5,
+    "wall_median_s": 1.0573519350000424,
+    "wall_min_s": 1.038047149000704,
+    "wall_max_s": 1.0675293849999434,
+    "child_maxrss_mib_max": 31.73046875
+  },
+  "upstream-pin": {
+    "ok_repeats": 5,
+    "wall_median_s": 1.0513754319999862,
+    "wall_min_s": 1.042592658999638,
+    "wall_max_s": 1.0682672709990584,
+    "child_maxrss_mib_max": 32.38671875
+  },
+  "fork-integration": {
+    "ok_repeats": 5,
+    "wall_median_s": 1.0547007540008053,
+    "wall_min_s": 1.0331055170008767,
+    "wall_max_s": 1.0679528300006496,
+    "child_maxrss_mib_max": 32.3359375
+  }
+}

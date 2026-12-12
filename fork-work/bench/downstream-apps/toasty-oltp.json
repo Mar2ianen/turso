@@ -1,0 +1,59 @@
+{
+  "name": "toasty-oltp-20k",
+  "workdir": "/tmp/opencode/downstream-apps/results/toasty",
+  "variants": [
+    {
+      "name": "app-pinned",
+      "cwd": "/tmp/opencode/downstream-apps/toasty",
+      "turso_dir": "/tmp/opencode/downstream-apps/toasty",
+      "env": {
+        "BENCH_DB": "/tmp/opencode/downstream-apps/results/toasty/db-apppinned-{rep}.db"
+      },
+      "run": [
+        "/tmp/opencode/downstream-apps/bin/toasty-apppinned",
+        "20000"
+      ],
+      "outputs": []
+    },
+    {
+      "name": "upstream-pin",
+      "cwd": "/tmp/opencode/downstream-apps/toasty-upstream",
+      "turso_dir": "/home/arch/turso-work/turso",
+      "env": {
+        "BENCH_DB": "/tmp/opencode/downstream-apps/results/toasty/db-upstream-{rep}.db"
+      },
+      "run": [
+        "/tmp/opencode/downstream-apps/bin/toasty-upstream",
+        "20000"
+      ],
+      "outputs": []
+    },
+    {
+      "name": "fork-integration",
+      "cwd": "/tmp/opencode/downstream-apps/toasty-fork",
+      "turso_dir": "/home/arch/turso-work/wt/integration",
+      "env": {
+        "BENCH_DB": "/tmp/opencode/downstream-apps/results/toasty/db-fork-{rep}.db"
+      },
+      "run": [
+        "/tmp/opencode/downstream-apps/bin/toasty-fork",
+        "20000"
+      ],
+      "outputs": []
+    },
+    {
+      "name": "fork-hashagg",
+      "cwd": "/tmp/opencode/downstream-apps/toasty-fork",
+      "turso_dir": "/home/arch/turso-work/wt/integration",
+      "env": {
+        "BENCH_DB": "/tmp/opencode/downstream-apps/results/toasty/db-forkhash-{rep}.db",
+        "TURSO_HASH_AGG": "1"
+      },
+      "run": [
+        "/tmp/opencode/downstream-apps/bin/toasty-fork",
+        "20000"
+      ],
+      "outputs": []
+    }
+  ]
+}

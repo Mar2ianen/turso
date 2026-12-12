@@ -1,0 +1,146 @@
+warning: methods `move_to_root` and `indexbtree_move_to_unpacked` are never used
+    --> /home/arch/turso-work/turso/core/storage/btree.rs:2024:8
+     |
+1291 | impl BTreeCursor {
+     | ---------------- methods in this implementation
+...
+2024 |     fn move_to_root(&mut self) -> Result<Option<Completion>> {
+     |        ^^^^^^^^^^^^
+...
+2314 |     fn indexbtree_move_to_unpacked(
+     |        ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+     |
+     = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: struct `CursorWorkCounters` is never constructed
+  --> /home/arch/turso-work/turso/core/vdbe/metrics.rs:71:12
+   |
+71 | pub struct CursorWorkCounters {
+   |            ^^^^^^^^^^^^^^^^^^
+
+warning: function pointer comparisons do not produce meaningful results since their addresses are not guaranteed to be unique
+    --> /home/arch/turso-work/turso/core/types.rs:1000:5
+     |
+ 995 | #[derive(Debug, Clone, PartialEq)]
+     |                        --------- in this derive macro expansion
+...
+1000 |     pub step_fn: StepFunction,
+     |     ^^^^^^^^^^^^^^^^^^^^^^^^^
+     |
+     = note: the address of the same function can vary between different codegen units
+     = note: furthermore, different functions could have the same address after being merged together
+     = note: for more information visit <https://doc.rust-lang.org/nightly/core/ptr/fn.fn_addr_eq.html>
+     = note: `#[warn(unpredictable_function_pointer_comparisons)]` on by default
+
+warning: function pointer comparisons do not produce meaningful results since their addresses are not guaranteed to be unique
+    --> /home/arch/turso-work/turso/core/types.rs:1001:5
+     |
+ 995 | #[derive(Debug, Clone, PartialEq)]
+     |                        --------- in this derive macro expansion
+...
+1001 |     pub finalize_fn: FinalizeFunction,
+     |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+     |
+     = note: the address of the same function can vary between different codegen units
+     = note: furthermore, different functions could have the same address after being merged together
+     = note: for more information visit <https://doc.rust-lang.org/nightly/core/ptr/fn.fn_addr_eq.html>
+
+warning: function pointer comparisons do not produce meaningful results since their addresses are not guaranteed to be unique
+    --> /home/arch/turso-work/turso/core/types.rs:1002:5
+     |
+ 995 | #[derive(Debug, Clone, PartialEq)]
+     |                        --------- in this derive macro expansion
+...
+1002 |     pub aggregate_destructor: Option<ContextDestructor>,
+     |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+     |
+     = note: the address of the same function can vary between different codegen units
+     = note: furthermore, different functions could have the same address after being merged together
+     = note: for more information visit <https://doc.rust-lang.org/nightly/core/ptr/fn.fn_addr_eq.html>
+
+warning: function pointer comparisons do not produce meaningful results since their addresses are not guaranteed to be unique
+    --> /home/arch/turso-work/turso/core/types.rs:1003:5
+     |
+ 995 | #[derive(Debug, Clone, PartialEq)]
+     |                        --------- in this derive macro expansion
+...
+1003 |     pub value_destructor: Option<ValueDestructor>,
+     |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+     |
+     = note: the address of the same function can vary between different codegen units
+     = note: furthermore, different functions could have the same address after being merged together
+     = note: for more information visit <https://doc.rust-lang.org/nightly/core/ptr/fn.fn_addr_eq.html>
+
+warning: hiding a lifetime that's elided elsewhere is confusing
+  --> /home/arch/turso-work/turso/core/vector/operations/text.rs:60:56
+   |
+60 | pub fn vector_from_text(vector_type: VectorType, text: &str) -> Result<Vector> {
+   |                                                        ^^^^            ^^^^^^ the same lifetime is hidden here
+   |                                                        |
+   |                                                        the lifetime is elided here
+   |
+   = help: the same lifetime is referred to in inconsistent ways, making the signature confusing
+   = note: `#[warn(mismatched_lifetime_syntaxes)]` on by default
+help: use `'_` for type paths
+   |
+60 | pub fn vector_from_text(vector_type: VectorType, text: &str) -> Result<Vector<'_>> {
+   |                                                                              ++++
+
+warning: `turso_core` (lib) generated 7 warnings (run `cargo fix --lib -p turso_core` to apply 1 suggestion)
+   Compiling turso v0.9.0-pre.8 (/home/arch/turso-work/turso/bindings/rust)
+error[E0308]: mismatched types
+   --> /home/arch/turso-work/turso/bindings/rust/src/lib.rs:348:21
+    |
+348 |                 io: self.io,
+    |                     ^^^^^^^ expected trait `turso_core::io::IO`, found trait `turso_core::IO`
+    |
+note: there are multiple different versions of crate `turso_core` in the dependency graph
+   --> /home/arch/turso-work/wt/integration/core/io/mod.rs:520:1
+    |
+520 | pub trait IO: Clock + Send + Sync {
+    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ this is the expected trait
+    |
+   ::: /home/arch/turso-work/turso/core/io/mod.rs:520:1
+    |
+520 | pub trait IO: Clock + Send + Sync {
+    | --------------------------------- this is the found trait
+    = help: you can use `cargo tree` to explore your dependency tree
+
+error[E0308]: mismatched types
+   --> /home/arch/turso-work/turso/bindings/rust/src/lib.rs:352:21
+    |
+352 |                     turso_core::OpenFlags::ReadOnly
+    |                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected `turso_core::io::OpenFlags`, found `OpenFlags`
+    |
+note: there are multiple different versions of crate `turso_core` in the dependency graph
+   --> /home/arch/turso-work/wt/integration/core/io/mod.rs:499:1
+    |
+499 | pub struct OpenFlags(i32);
+    | ^^^^^^^^^^^^^^^^^^^^ this is the expected type
+    |
+   ::: /home/arch/turso-work/turso/core/io/mod.rs:499:1
+    |
+499 | pub struct OpenFlags(i32);
+    | -------------------- this is the found type
+    = help: you can use `cargo tree` to explore your dependency tree
+
+error[E0308]: mismatched types
+   --> /home/arch/turso-work/turso/bindings/rust/src/lib.rs:354:21
+    |
+354 |                     turso_core::OpenFlags::default()
+    |                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected `turso_core::io::OpenFlags`, found `OpenFlags`
+    |
+note: there are multiple different versions of crate `turso_core` in the dependency graph
+   --> /home/arch/turso-work/wt/integration/core/io/mod.rs:499:1
+    |
+499 | pub struct OpenFlags(i32);
+    | ^^^^^^^^^^^^^^^^^^^^ this is the expected type
+    |
+   ::: /home/arch/turso-work/turso/core/io/mod.rs:499:1
+    |
+499 | pub struct OpenFlags(i32);
+    | -------------------- this is the found type
+    = help: you can use `cargo tree` to explore your dependency tree
+
+For more information about this error, try `rustc --explain E0308`.
+error: could not compile `turso` (lib) due to 3 previous errors

@@ -1,0 +1,58 @@
+[bench] app-pinned rep0: exit=0 wall=1.352s rss=29.1MiB
+[bench] upstream-pin rep0: exit=0 wall=1.334s rss=29.3MiB
+[bench] fork-integration rep0: exit=0 wall=1.381s rss=29.2MiB
+[bench] fork-hashagg rep0: exit=0 wall=1.273s rss=26.1MiB
+[bench] app-pinned rep1: exit=0 wall=1.350s rss=29.2MiB
+[bench] upstream-pin rep1: exit=0 wall=1.372s rss=29.0MiB
+[bench] fork-integration rep1: exit=0 wall=1.335s rss=29.0MiB
+[bench] fork-hashagg rep1: exit=0 wall=1.346s rss=27.9MiB
+[bench] app-pinned rep2: exit=0 wall=1.372s rss=26.8MiB
+[bench] upstream-pin rep2: exit=0 wall=1.428s rss=29.1MiB
+[bench] fork-integration rep2: exit=0 wall=1.372s rss=29.0MiB
+[bench] fork-hashagg rep2: exit=0 wall=1.354s rss=28.1MiB
+[bench] app-pinned rep3: exit=0 wall=1.362s rss=28.7MiB
+[bench] upstream-pin rep3: exit=0 wall=1.406s rss=29.2MiB
+[bench] fork-integration rep3: exit=0 wall=1.337s rss=29.3MiB
+[bench] fork-hashagg rep3: exit=0 wall=1.271s rss=28.2MiB
+[bench] app-pinned rep4: exit=0 wall=1.381s rss=28.9MiB
+[bench] upstream-pin rep4: exit=0 wall=1.386s rss=29.0MiB
+[bench] fork-integration rep4: exit=0 wall=1.358s rss=29.3MiB
+[bench] fork-hashagg rep4: exit=0 wall=1.299s rss=28.2MiB
+[bench] app-pinned rep5: exit=0 wall=1.330s rss=28.0MiB
+[bench] upstream-pin rep5: exit=0 wall=1.308s rss=29.6MiB
+[bench] fork-integration rep5: exit=0 wall=1.320s rss=29.1MiB
+[bench] fork-hashagg rep5: exit=0 wall=1.352s rss=27.6MiB
+[bench] app-pinned rep6: exit=0 wall=1.359s rss=25.4MiB
+[bench] upstream-pin rep6: exit=0 wall=1.346s rss=29.3MiB
+[bench] fork-integration rep6: exit=0 wall=1.368s rss=29.3MiB
+[bench] fork-hashagg rep6: exit=0 wall=1.295s rss=28.0MiB
+{
+  "app-pinned": {
+    "ok_repeats": 7,
+    "wall_median_s": 1.3588265090002096,
+    "wall_min_s": 1.3295435079999152,
+    "wall_max_s": 1.3809378379992268,
+    "child_maxrss_mib_max": 29.171875
+  },
+  "upstream-pin": {
+    "ok_repeats": 7,
+    "wall_median_s": 1.37154694200035,
+    "wall_min_s": 1.3081157200012967,
+    "wall_max_s": 1.428122887000427,
+    "child_maxrss_mib_max": 29.55078125
+  },
+  "fork-integration": {
+    "ok_repeats": 7,
+    "wall_median_s": 1.3581665309993696,
+    "wall_min_s": 1.3198894520010072,
+    "wall_max_s": 1.3805923740001163,
+    "child_maxrss_mib_max": 29.2890625
+  },
+  "fork-hashagg": {
+    "ok_repeats": 7,
+    "wall_median_s": 1.2989946899997449,
+    "wall_min_s": 1.2711310180002329,
+    "wall_max_s": 1.353566726000281,
+    "child_maxrss_mib_max": 28.25
+  }
+}
