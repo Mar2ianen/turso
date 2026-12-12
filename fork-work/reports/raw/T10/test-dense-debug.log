@@ -1,0 +1,31 @@
+   Compiling core_tester v0.9.0-pre.8 (/home/arch/turso-work/wt/t10-ann/tests)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 5.27s
+     Running integration/mod.rs (/home/arch/turso-work/.shared-target/debug/deps/integration_tests-d94f2da2e2f9beca)
+
+running 1 test
+Q: SELECT id FROM vectors ORDER BY vector_distance_cos(embedding, vector32('[-1.000000,-0.117381,-0.037950,-0.922668,-0.764946,-0.989760,0.381548,-0.281601,0.018467,-0.737038,-0.453334,0.507822,-0.264478,0.560987,0.007300,-0.087280]')) LIMIT 5
+PLAN: [[Integer(1), Integer(0), Integer(0), Text("SCAN vectors")], [Integer(22), Integer(0), Integer(0), Text("USE TEMP B-TREE FOR ORDER BY")]]
+Q: SELECT id FROM vectors ORDER BY vector_distance_cos(embedding, vector32('[-1.000000,-0.117381,-0.037950,-0.922668,-0.764946,-0.989760,0.381548,-0.281601,0.018467,-0.737038,-0.453334,0.507822,-0.264478,0.560987,0.007300,-0.087280]')) ASC LIMIT 5
+PLAN: [[Integer(1), Integer(0), Integer(0), Text("SCAN vectors")], [Integer(22), Integer(0), Integer(0), Text("USE TEMP B-TREE FOR ORDER BY")]]
+Q: SELECT vector_distance_cos(embedding, vector32('[-1.000000,-0.117381,-0.037950,-0.922668,-0.764946,-0.989760,0.381548,-0.281601,0.018467,-0.737038,-0.453334,0.507822,-0.264478,0.560987,0.007300,-0.087280]')) AS d FROM vectors ORDER BY d LIMIT 5
+PLAN: [[Integer(1), Integer(0), Integer(0), Text("SCAN vectors")], [Integer(21), Integer(0), Integer(0), Text("USE TEMP B-TREE FOR ORDER BY")]]
+Q: SELECT vector_distance_cos(embedding, vector32('[-1.000000,-0.117381,-0.037950,-0.922668,-0.764946,-0.989760,0.381548,-0.281601,0.018467,-0.737038,-0.453334,0.507822,-0.264478,0.560987,0.007300,-0.087280]')) AS d FROM vectors ORDER BY d ASC LIMIT 5
+PLAN: [[Integer(1), Integer(0), Integer(0), Text("SCAN vectors")], [Integer(21), Integer(0), Integer(0), Text("USE TEMP B-TREE FOR ORDER BY")]]
+Q: SELECT vector_distance_cos(embedding, vector32('[-1.000000,-0.117381,-0.037950,-0.922668,-0.764946,-0.989760,0.381548,-0.281601,0.018467,-0.737038,-0.453334,0.507822,-0.264478,0.560987,0.007300,-0.087280]')) AS distance FROM vectors ORDER BY distance LIMIT 5
+PLAN: [[Integer(1), Integer(0), Integer(0), Text("SCAN vectors")], [Integer(21), Integer(0), Integer(0), Text("USE TEMP B-TREE FOR ORDER BY")]]
+Q: SELECT id FROM vectors ORDER BY vector_distance_cos(embedding, vector32('[1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]')) LIMIT 5
+PLAN: [[Integer(1), Integer(0), Integer(0), Text("SCAN vectors")], [Integer(22), Integer(0), Integer(0), Text("USE TEMP B-TREE FOR ORDER BY")]]
+
+thread 'index_method::test_vector_dense_debug_eqp' panicked at tests/integration/index_method/mod.rs:7803:5:
+debug output above
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test index_method::test_vector_dense_debug_eqp ... FAILED
+
+failures:
+
+failures:
+    index_method::test_vector_dense_debug_eqp
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 2552 filtered out; finished in 0.07s
+
+error: test failed, to rerun pass `-p core_tester --test integration_tests`

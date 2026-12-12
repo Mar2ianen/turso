@@ -1,0 +1,21 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.36s
+     Running integration/mod.rs (/home/arch/turso-work/.shared-target/debug/deps/integration_tests-d94f2da2e2f9beca)
+
+running 14 tests
+test index_method::test_vector_sparse_ivf_insert_query ... ok
+test index_method::test_vector_sparse_ivf_create_destroy ... ok
+test index_method::test_vector_dense_mvcc_sql ... ok
+test index_method::test_vector_dense_ties_null_and_dims_errors ... ok
+test index_method::test_vector_sparse_ivf_mvcc_sql ... ok
+test index_method::test_vector_dense_mvcc_sql_mvcc ... ok
+test index_method::test_vector_sparse_ivf_update ... ok
+test index_method::test_vector_sparse_ivf_mvcc_sql_mvcc ... ok
+test index_method::test_vector_dense_join_eqp ... ok
+test index_method::test_vector_dense_eqp_positive_negative_offset ... ok
+test index_method::test_vector_dense_cache_hit_miss_and_update ... ok
+test index_method::test_vector_dense_exact_matches_scan ... ok
+test index_method::test_vector_dense_approx_disclosure_recall_and_exact_distances ... ok
+test index_method::test_vector_sparse_ivf_fuzz ... ok
+
+test result: ok. 14 passed; 0 failed; 0 ignored; 0 measured; 2539 filtered out; finished in 1.45s
+

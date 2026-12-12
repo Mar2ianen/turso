@@ -1,0 +1,9 @@
+   Compiling turso_benches v0.9.0-pre.8 (/home/arch/turso-work/wt/t10-ann/benches)
+    Finished `bench` profile [optimized + debuginfo] target(s) in 38.23s
+     Running toy_vector_dense_benchmark.rs (/home/arch/turso-work/.shared-target/release/deps/toy_vector_dense_benchmark-e6dc0f61f3dedfa7)
+Gnuplot not found, using plotters backend
+
+thread 'main' panicked at benches/toy_vector_dense_benchmark.rs:48:6:
+called `Result::unwrap()` on an `Err` value: ParseError("index method is an experimental feature. Enable with --experimental-index-method flag")
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+error: bench failed, to rerun pass `-p turso_benches --bench toy_vector_dense_benchmark`

@@ -1,0 +1,17 @@
+   Compiling turso_benches v0.9.0-pre.8 (/home/arch/turso-work/wt/t10-ann/benches)
+    Finished `bench` profile [optimized + debuginfo] target(s) in 37.51s
+     Running toy_vector_dense_benchmark.rs (/home/arch/turso-work/.shared-target/release/deps/toy_vector_dense_benchmark-e6dc0f61f3dedfa7)
+Gnuplot not found, using plotters backend
+Benchmarking toy_vector_dense/exact_indexed/20000x384
+Benchmarking toy_vector_dense/exact_indexed/20000x384: Analyzing
+toy_vector_dense/exact_indexed/20000x384
+                        time:   [16.379 ms 16.473 ms 16.851 ms]
+Benchmarking toy_vector_dense/approx_indexed/20000x384
+Benchmarking toy_vector_dense/approx_indexed/20000x384: Analyzing
+toy_vector_dense/approx_indexed/20000x384
+                        time:   [3.1749 ms 3.1762 ms 3.1765 ms]
+Benchmarking toy_vector_dense/exact_scan/20000x384
+Benchmarking toy_vector_dense/exact_scan/20000x384: Analyzing
+toy_vector_dense/exact_scan/20000x384
+                        time:   [15.198 ms 15.239 ms 15.404 ms]
+

@@ -1,0 +1,46 @@
+    Checking turso_core v0.9.0-pre.8 (/home/arch/turso-work/wt/t10-ann/core)
+error[E0277]: `DensePrefixCache` doesn't implement `std::fmt::Debug`
+  --> core/index_method/toy_vector_dense.rs:62:5
+   |
+58 | #[derive(Debug)]
+   |          ----- in this derive macro expansion
+...
+62 |     cache: Arc<DensePrefixCache>,
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `DensePrefixCache` cannot be formatted using `{:?}`
+   |
+   = help: the trait `std::fmt::Debug` is not implemented for `DensePrefixCache`
+   = note: add `#[derive(Debug)]` to `DensePrefixCache` or manually `impl std::fmt::Debug for DensePrefixCache`
+   = help: the trait `std::fmt::Debug` is implemented for `std::sync::Arc<T, A>`
+
+error[E0308]: `if` and `else` have incompatible types
+   --> core/index_method/toy_vector_dense.rs:309:13
+    |
+305 |           let vector = if data.as_ptr() as usize % 4 == 0 {
+    |  ______________________-
+306 | |             Vector::from_slice(data)?
+    | |             ------------------------- expected because of this
+307 | |         } else {
+308 | |             *owned = Some(Vector::from_slice_owned(data)?);
+309 | |             owned.as_ref().expect("just set")
+    | |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected `Vector<'_>`, found `&Vector<'_>`
+310 | |         };
+    | |_________- `if` and `else` have incompatible types
+
+error[E0277]: the `?` operator can only be used on `Result`s, not `Option`s, in a method that returns `Result`
+   --> core/index_method/toy_vector_dense.rs:511:60
+    |
+431 |     fn query_start(&mut self, values: &[crate::vdbe::Register]) -> IOResultOr<bool> {
+    |     ------------------------------------------------------------------------------- this function returns a `Result`
+...
+511 |                     let rowid = return_if_io!(main.rowid())?.ok_or_else(|| {
+    |                                                            ^ use `.ok_or(...)?` to provide an error compatible with `std::result::Result<IOResult<bool>, std::boxed::Box<error::LimboError>>`
+
+error[E0599]: no method named `ok_or_else` found for type `i64` in the current scope
+   --> core/index_method/toy_vector_dense.rs:511:62
+    |
+511 |                     let rowid = return_if_io!(main.rowid())?.ok_or_else(|| {
+    |                                 -----------------------------^^^^^^^^^^ method not found in `i64`
+
+Some errors have detailed explanations: E0277, E0308, E0599.
+For more information about an error, try `rustc --explain E0277`.
+error: could not compile `turso_core` (lib) due to 4 previous errors

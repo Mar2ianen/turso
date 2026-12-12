@@ -1,0 +1,100 @@
+    Checking turso_core v0.9.0-pre.8 (/home/arch/turso-work/wt/t10-ann/core)
+error[E0502]: cannot borrow `*self` as immutable because it is also borrowed as mutable
+   --> core/index_method/toy_vector_dense.rs:483:53
+    |
+432 |         let Some(main) = &mut self.main_btree else {
+    |                          -------------------- mutable borrow occurs here
+...
+483 |                     let (_snap, _identity, token) = self.token()?;
+    |                                                     ^^^^ immutable borrow occurs here
+...
+498 |                     return_if_io!(main.rewind());
+    |                                   ---- mutable borrow later used here
+
+error[E0502]: cannot borrow `*self` as immutable because it is also borrowed as mutable
+   --> core/index_method/toy_vector_dense.rs:491:25
+    |
+432 |         let Some(main) = &mut self.main_btree else {
+    |                          -------------------- mutable borrow occurs here
+...
+491 |                         self.rank_candidates(search, rows);
+    |                         ^^^^ immutable borrow occurs here
+...
+498 |                     return_if_io!(main.rewind());
+    |                                   ---- mutable borrow later used here
+
+error[E0499]: cannot borrow `**main` as mutable more than once at a time
+   --> core/index_method/toy_vector_dense.rs:511:53
+    |
+506 |                     let record = return_if_io!(main.record());
+    |                                                ---- first mutable borrow occurs here
+...
+511 |                     let Some(rowid) = return_if_io!(main.rowid()) else {
+    |                                                     ^^^^ second mutable borrow occurs here
+...
+518 |                     let vector = self.decode_row_vector(record, &mut owned)?;
+    |                                                         ------ first borrow later used here
+
+error[E0502]: cannot borrow `*self` as immutable because it is also borrowed as mutable
+   --> core/index_method/toy_vector_dense.rs:518:34
+    |
+432 |         let Some(main) = &mut self.main_btree else {
+    |                          -------------------- mutable borrow occurs here
+...
+498 |                     return_if_io!(main.rewind());
+    |                                   ---- mutable borrow later used here
+...
+518 |                     let vector = self.decode_row_vector(record, &mut owned)?;
+    |                                  ^^^^ immutable borrow occurs here
+
+error[E0502]: cannot borrow `*self` as immutable because it is also borrowed as mutable
+   --> core/index_method/toy_vector_dense.rs:543:56
+    |
+432 |         let Some(main) = &mut self.main_btree else {
+    |                          -------------------- mutable borrow occurs here
+...
+498 |                     return_if_io!(main.rewind());
+    |                                   ---- mutable borrow later used here
+...
+543 |                     let (snapshot, identity, _token) = self.token()?;
+    |                                                        ^^^^ immutable borrow occurs here
+
+error[E0502]: cannot borrow `*self` as immutable because it is also borrowed as mutable
+   --> core/index_method/toy_vector_dense.rs:569:21
+    |
+432 |         let Some(main) = &mut self.main_btree else {
+    |                          -------------------- mutable borrow occurs here
+...
+498 |                     return_if_io!(main.rewind());
+    |                                   ---- mutable borrow later used here
+...
+569 |                     self.rank_candidates(search, rows);
+    |                     ^^^^ immutable borrow occurs here
+
+error[E0502]: cannot borrow `*self` as immutable because it is also borrowed as mutable
+   --> core/index_method/toy_vector_dense.rs:600:34
+    |
+432 |         let Some(main) = &mut self.main_btree else {
+    |                          -------------------- mutable borrow occurs here
+...
+498 |                     return_if_io!(main.rewind());
+    |                                   ---- mutable borrow later used here
+...
+600 |                     let vector = self.decode_row_vector(record, &mut owned)?;
+    |                                  ^^^^ immutable borrow occurs here
+
+error[E0502]: cannot borrow `*self` as immutable because it is also borrowed as mutable
+   --> core/index_method/toy_vector_dense.rs:607:36
+    |
+432 |         let Some(main) = &mut self.main_btree else {
+    |                          -------------------- mutable borrow occurs here
+...
+498 |                     return_if_io!(main.rewind());
+    |                                   ---- mutable borrow later used here
+...
+607 |                     let distance = self.exact_distance(search.metric, &vector, &search.query)?;
+    |                                    ^^^^ immutable borrow occurs here
+
+Some errors have detailed explanations: E0499, E0502.
+For more information about an error, try `rustc --explain E0499`.
+error: could not compile `turso_core` (lib) due to 8 previous errors

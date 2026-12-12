@@ -1,0 +1,27 @@
+    Checking turso_core v0.9.0-pre.8 (/home/arch/turso-work/wt/t10-ann/core)
+error[E0502]: cannot borrow `*self` as immutable because it is also borrowed as mutable
+   --> core/index_method/toy_vector_dense.rs:516:62
+    |
+419 |         let Some(main) = &mut self.main_btree else {
+    |                          -------------------- mutable borrow occurs here
+...
+496 |                     return_if_io!(main.rewind());
+    |                                   ---- mutable borrow later used here
+...
+516 |                     let vector = decode_dense_vector(record, self.column_idx(), &mut owned)?;
+    |                                                              ^^^^ immutable borrow occurs here
+
+error[E0502]: cannot borrow `*self` as immutable because it is also borrowed as mutable
+   --> core/index_method/toy_vector_dense.rs:603:62
+    |
+419 |         let Some(main) = &mut self.main_btree else {
+    |                          -------------------- mutable borrow occurs here
+...
+496 |                     return_if_io!(main.rewind());
+    |                                   ---- mutable borrow later used here
+...
+603 |                     let vector = decode_dense_vector(record, self.column_idx(), &mut owned)?;
+    |                                                              ^^^^ immutable borrow occurs here
+
+For more information about this error, try `rustc --explain E0502`.
+error: could not compile `turso_core` (lib) due to 2 previous errors

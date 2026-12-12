@@ -14,7 +14,7 @@ Statuses: TODO / CLAIMED / BLOCKED / REVIEW / VERIFIED. Claim in a coordinated u
 | T07 | TurboQuant | T06 | REVIEW |
 | T08 | Matryoshka | T06,T07 | REVIEW |
 | T09 | Dense cache | T06,T20 (snapshot contract) | REVIEW |
-| T10 | ANN planner | T06,T08,T09 | TODO |
+| T10 | ANN planner | T06,T08,T09 | REVIEW |
 | T11 | Tantivy | T00 | REVIEW |
 | T12 | Hybrid search | T10,T11,T20 | TODO |
 | T13 | Embedding API | T00 | REVIEW |
@@ -75,3 +75,4 @@ Coordination log:
 - INTEGRATION: merged t06 gating, t18 multi-arch+fixes, t09, t15 (conflicts: core/lib.rs avx512 attr, benches/Cargo.toml — resolved keeping all entries); stable --all-features check PASS; plan_cache 12 PASS + vector slices 18 PASS in integration; pushed 8643744a0c.
 - T10: audit done (new dense index method toy_vector_dense plan; planner recognition exists, no optimizer changes needed; exact-by-default contract + EQP disclosure). Implementation next, stacked on t09 tip.
 - T23: slice 1 pushed on t23-downstream-apps (908241a5af base); Toasty/Burn/Readest/Cognee measured fork-vs-upstream-pin-vs-app-pinned (see T23 report); Cheers format-flip gate PASS on fork; review APPROVE-WITH-FIXES applied. Spice excluded (no Turso dep), Probe deferred (API migration). Evidence fork-work/reports/T23-downstream-apps.md.
+- T10: slice 1 51666859cc+841474e103 pushed on t10-ann-planner (stacked on t09); toy_vector_dense index method (exact-by-default, WITH oversample/prefix approx opt-in, EQP disclosure, snapshot-token cache). 8/8 new tests PASS, vector regression 14/14, bench approx 3.18ms vs scan 15.2ms (20kx384 quick), exact indexed 16.5ms parity. REVIEW pending review; evidence fork-work/reports/T10-adaptive-ann.md. T12 audit launched.

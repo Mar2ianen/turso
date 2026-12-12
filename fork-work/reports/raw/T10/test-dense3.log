@@ -1,0 +1,21 @@
+   Compiling turso_core v0.9.0-pre.8 (/home/arch/turso-work/wt/t10-ann/core)
+   Compiling turso_sqlite v0.9.0-pre.8 (/home/arch/turso-work/wt/t10-ann/sqlite/frontend)
+   Compiling sql_generation v0.9.0-pre.8 (/home/arch/turso-work/wt/t10-ann/sql_generation)
+   Compiling turso-dbhash v0.9.0-pre.8 (/home/arch/turso-work/wt/t10-ann/tools/dbhash)
+   Compiling turso_sdk_kit v0.9.0-pre.8 (/home/arch/turso-work/wt/t10-ann/sdk-kit)
+   Compiling turso v0.9.0-pre.8 (/home/arch/turso-work/wt/t10-ann/bindings/rust)
+   Compiling core_tester v0.9.0-pre.8 (/home/arch/turso-work/wt/t10-ann/tests)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 21.34s
+     Running integration/mod.rs (/home/arch/turso-work/.shared-target/debug/deps/integration_tests-d94f2da2e2f9beca)
+
+running 7 tests
+test index_method::test_vector_dense_mvcc_sql ... ok
+test index_method::test_vector_dense_ties_null_and_dims_errors ... ok
+test index_method::test_vector_dense_mvcc_sql_mvcc ... ok
+test index_method::test_vector_dense_eqp_positive_negative_offset ... ok
+test index_method::test_vector_dense_exact_matches_scan ... ok
+test index_method::test_vector_dense_cache_hit_miss_and_update ... ok
+test index_method::test_vector_dense_approx_disclosure_recall_and_exact_distances ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 2545 filtered out; finished in 0.17s
+

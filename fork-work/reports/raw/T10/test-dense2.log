@@ -1,0 +1,49 @@
+   Compiling core_tester v0.9.0-pre.8 (/home/arch/turso-work/wt/t10-ann/tests)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 18.38s
+     Running integration/mod.rs (/home/arch/turso-work/.shared-target/debug/deps/integration_tests-d94f2da2e2f9beca)
+
+running 7 tests
+test index_method::test_vector_dense_mvcc_sql ... FAILED
+test index_method::test_vector_dense_ties_null_and_dims_errors ... FAILED
+test index_method::test_vector_dense_mvcc_sql_mvcc ... FAILED
+test index_method::test_vector_dense_eqp_positive_negative_offset ... FAILED
+test index_method::test_vector_dense_cache_hit_miss_and_update ... ok
+test index_method::test_vector_dense_exact_matches_scan ... ok
+test index_method::test_vector_dense_approx_disclosure_recall_and_exact_distances ... ok
+
+failures:
+
+---- index_method::test_vector_dense_mvcc_sql stdout ----
+
+thread 'index_method::test_vector_dense_mvcc_sql' panicked at tests/integration/common.rs:500:6:
+called `Result::unwrap()` on an `Err` value: InvalidArgument("toy_vector_dense: prefix 128 exceeds vector dimensions 4")
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- index_method::test_vector_dense_ties_null_and_dims_errors stdout ----
+
+thread 'index_method::test_vector_dense_ties_null_and_dims_errors' panicked at tests/integration/common.rs:500:6:
+called `Result::unwrap()` on an `Err` value: InvalidArgument("toy_vector_dense: prefix 128 exceeds vector dimensions 4")
+
+---- index_method::test_vector_dense_mvcc_sql_mvcc stdout ----
+
+thread 'index_method::test_vector_dense_mvcc_sql_mvcc' panicked at tests/integration/common.rs:500:6:
+called `Result::unwrap()` on an `Err` value: InvalidArgument("toy_vector_dense: prefix 128 exceeds vector dimensions 4")
+
+---- index_method::test_vector_dense_eqp_positive_negative_offset stdout ----
+
+thread 'index_method::test_vector_dense_eqp_positive_negative_offset' panicked at /home/arch/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/asserting-0.16.0/src/spec/mod.rs:1203:31:
+expected plan to have a step that contains "QUERY INDEX METHOD toy_vector_dense"
+     plan: SCAN vectors
+            USE TEMP B-TREE FOR ORDER BY
+
+
+
+failures:
+    index_method::test_vector_dense_eqp_positive_negative_offset
+    index_method::test_vector_dense_mvcc_sql
+    index_method::test_vector_dense_mvcc_sql_mvcc
+    index_method::test_vector_dense_ties_null_and_dims_errors
+
+test result: FAILED. 3 passed; 4 failed; 0 ignored; 0 measured; 2545 filtered out; finished in 0.16s
+
+error: test failed, to rerun pass `-p core_tester --test integration_tests`
