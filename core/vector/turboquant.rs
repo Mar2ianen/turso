@@ -797,4 +797,144 @@ mod tests {
         codec.decode_mse(&code, &mut out).unwrap();
         assert!(out.iter().all(|x| *x == 0.0));
     }
+
+    /// Corpus recall evaluation (T07 gate): TurboQuant-estimated
+    /// top-10 vs exact dot-product top-10 on a real embedding dump.
+    /// Ignored by default; run with:
+    ///   TURBOQUANT_CORPUS_DIR=/path/to/dump \
+    ///     cargo test -p turso_core --lib turboquant_corpus_eval -- --ignored --nocapture
+    /// Dump format (same as T08): corpus.bin/query.bin raw f32 LE,
+    /// corpus_ids.tsv, query_ids.tsv, qrels.tsv, meta.json with dims.
+    #[test]
+    #[ignore = "needs external corpus dump via TURBOQUANT_CORPUS_DIR"]
+    fn turboquant_corpus_eval() {
+        let dir = std::env::var_os("TURBOQUANT_CORPUS_DIR").expect("TURBOQUANT_CORPUS_DIR must be set");
+        let read_f32 = |name: &str| -> Vec<f32> {
+            let bytes = std::fs::read(std::path::Path::new(&dir).join(name)).unwrap();
+            bytes
+                .chunks_exact(4)
+                .map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]]))
+                .collect()
+        };
+        let meta = std::fs::read_to_string(std::path::Path::new(&dir).join("meta.json")).unwrap();
+        let dims = {
+            let pos = meta.find("\"dims\":").unwrap();
+            meta[pos + 7..]
+                .chars()
+                .skip_while(|c| !c.is_ascii_digit())
+                .take_while(|c| c.is_ascii_digit())
+                .collect::<String>()
+                .parse::<usize>()
+                .unwrap()
+        };
+        let corpus = read_f32("corpus.bin");
+        let queries = read_f32("query.bin");
+        let rows = corpus.len() / dims;
+        let query_rows = queries.len() / dims;
+        let corpus_ids: Vec<String> = std::fs::read_to_string(
+            std::path::Path::new(&dir).join("corpus_ids.tsv"),
+        )
+        .unwrap()
+        .lines()
+        .map(|s| s.to_owned())
+        .collect();
+        let query_ids: Vec<String> = std::fs::read_to_string(
+            std::path::Path::new(&dir).join("query_ids.tsv"),
+        )
+        .unwrap()
+        .lines()
+        .map(|s| s.to_owned())
+        .collect();
+        assert_eq!(corpus_ids.len(), rows);
+        assert_eq!(query_ids.len(), query_rows);
+        let id_to_idx: std::collections::HashMap<&str, usize> = corpus_ids
+            .iter()
+            .enumerate()
+            .map(|(i, id)| (id.as_str(), i))
+            .collect();
+        // qrels: doc_index -> graded gain, per query index.
+        let mut qrels: std::collections::HashMap<usize, Vec<(usize, f64)>> =
+            std::collections::HashMap::new();
+        let qid_to_idx: std::collections::HashMap<&str, usize> = query_ids
+            .iter()
+            .enumerate()
+            .map(|(i, id)| (id.as_str(), i))
+            .collect();
+        for line in std::fs::read_to_string(std::path::Path::new(&dir).join("qrels.tsv"))
+            .unwrap()
+            .lines()
+        {
+            let mut parts = line.split('\t');
+            let (Some(q), Some(d), Some(s)) = (parts.next(), parts.next(), parts.next()) else {
+                continue;
+            };
+            if let (Some(&qi), Some(&di)) = (qid_to_idx.get(q), id_to_idx.get(d)) {
+                if let Ok(gain) = s.parse::<f64>() {
+                    qrels.entry(qi).or_default().push((di, gain));
+                }
+            }
+        }
+        let eval_queries: Vec<usize> = (0..query_rows)
+            .filter(|qi| qrels.get(qi).is_some_and(|v| !v.is_empty()))
+            .take(30)
+            .collect();
+        assert!(!eval_queries.is_empty(), "no qrel'd queries in dump");
+
+        let exact_top10 = |q: &[f32]| -> Vec<usize> {
+            let mut scored: Vec<(f64, usize)> = (0..rows)
+                .map(|i| {
+                    let d = &corpus[i * dims..(i + 1) * dims];
+                    (
+                        q.iter().zip(d.iter()).map(|(a, b)| (*a as f64) * (*b as f64)).sum(),
+                        i,
+                    )
+                })
+                .collect();
+            scored.sort_by(|a, b| b.0.total_cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
+            scored.truncate(10);
+            scored.into_iter().map(|(_, i)| i).collect()
+        };
+        let recall = |est: &[usize], exact: &[usize]| -> f64 {
+            est.iter().filter(|i| exact.contains(i)).count() as f64 / exact.len() as f64
+        };
+
+        for (bits, mode, label) in [
+            (3u8, TurboQuantMode::InnerProduct, "ip3"),
+            (2u8, TurboQuantMode::InnerProduct, "ip2"),
+            (4u8, TurboQuantMode::InnerProduct, "ip4"),
+            (3u8, TurboQuantMode::Mse, "mse3-decode"),
+        ] {
+            let codec =
+                TurboQuantCodec::new(dims, config(bits, mode, RotationKind::Hadamard)).unwrap();
+            let codes: Vec<_> = (0..rows)
+                .map(|i| codec.encode(&corpus[i * dims..(i + 1) * dims]).unwrap())
+                .collect();
+            let mut total_recall = 0.0;
+            for &qi in &eval_queries {
+                let q = &queries[qi * dims..(qi + 1) * dims];
+                let mut scored: Vec<(f64, usize)> = Vec::with_capacity(rows);
+                let mut decoded = vec![0.0f32; dims];
+                for (i, code) in codes.iter().enumerate() {
+                    let est = match mode {
+                        TurboQuantMode::InnerProduct => codec.estimate_dot(code, q).unwrap(),
+                        TurboQuantMode::Mse => {
+                            codec.decode_mse(code, &mut decoded).unwrap();
+                            q.iter()
+                                .zip(decoded.iter())
+                                .map(|(a, b)| (*a as f64) * (*b as f64))
+                                .sum()
+                        }
+                    };
+                    scored.push((est, i));
+                }
+                scored.sort_by(|a, b| b.0.total_cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
+                scored.truncate(10);
+                let est_top10: Vec<usize> = scored.into_iter().map(|(_, i)| i).collect();
+                total_recall += recall(&est_top10, &exact_top10(q));
+            }
+            let mean_recall = total_recall / eval_queries.len() as f64;
+            eprintln!("turboquant {label}: mean recall@10 = {mean_recall:.4} over {} queries", eval_queries.len());
+            assert!(mean_recall > 0.3, "{label} recall@10 {mean_recall} below sanity floor");
+        }
+    }
 }
