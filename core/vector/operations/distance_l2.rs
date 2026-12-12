@@ -29,14 +29,22 @@ pub fn vector_distance_l2(v1: &Vector, v2: &Vector) -> Result<f64> {
 fn vector_f8_distance_l2(v1: &Vector, v2: &Vector) -> f64 {
     let (data1, alpha1, shift1) = v1.as_f8_data();
     let (data2, alpha2, shift2) = v2.as_f8_data();
-    let mut sum = 0.0f64;
-    for i in 0..v1.dims {
-        let f1 = alpha1 as f64 * data1[i] as f64 + shift1 as f64;
-        let f2 = alpha2 as f64 * data2[i] as f64 + shift2 as f64;
-        let d = f1 - f2;
-        sum += d * d;
+    // Expand the squared distance from the integer statistics:
+    // sum (a1 q1 - a2 q2 + d)^2 with d = shift1 - shift2. Algebraically
+    // the per-element sum; clamp guards tiny negative roundoff.
+    let (sum1, sum2, sumsq1, sumsq2, doti) = super::kernels::f8_stats(data1, data2);
+    let a1 = alpha1 as f64;
+    let a2 = alpha2 as f64;
+    let dlt = shift1 as f64 - shift2 as f64;
+    let ss = a1 * a1 * sumsq1 as f64 + a2 * a2 * sumsq2 as f64 - 2.0 * a1 * a2 * doti as f64
+        + 2.0 * dlt * a1 * sum1 as f64
+        - 2.0 * dlt * a2 * sum2 as f64
+        + v1.dims as f64 * dlt * dlt;
+    if ss.is_nan() {
+        f64::NAN
+    } else {
+        ss.max(0.0).sqrt()
     }
-    sum.sqrt()
 }
 
 fn vector_f32_distance_l2_simsimd(v1: &[f32], v2: &[f32]) -> f64 {
@@ -110,6 +118,18 @@ mod tests {
     };
 
     use super::*;
+
+    #[test]
+    fn test_vector_distance_l2_f8_nonfinite_params_is_nan() {
+        // Hostile Float8 blobs can carry non-finite alpha/shift (parsing
+        // validates lengths only). The distance must stay NaN, not be
+        // clamped to 0 by the expanded-form max(0.0) guard.
+        let quantized = crate::alloc::vec![7u8; 4];
+        let v1 = Vector::from_f8(4, quantized.clone(), f32::NAN, 0.0).unwrap();
+        let v2 = Vector::from_f8(4, quantized, 1.0, 0.0).unwrap();
+        let d = vector_distance_l2(&v1, &v2).unwrap();
+        assert!(d.is_nan(), "expected NaN, got {d}");
+    }
 
     #[test]
     fn test_vector_distance_l2_f32_another() {
