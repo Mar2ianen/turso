@@ -19223,7 +19223,7 @@ pub fn op_hash_agg_next(
                         .insert(data.hash_table_id, emit_state);
                     continue;
                 }
-                let mut merged = merge_hash_agg_partition(entries, data, pager)?;
+                let merged = merge_hash_agg_partition(entries, data, pager)?;
                 let bytes: usize = merged.iter().map(hash_entry_bytes_estimate).sum();
                 if emit_state.global_bytes + bytes <= HASH_AGG_GLOBAL_COLLECT_CAP {
                     emit_state.global_bytes += bytes;
@@ -19233,14 +19233,17 @@ pub fn op_hash_agg_next(
                         .insert(data.hash_table_id, emit_state);
                     continue;
                 }
-                // Cap exceeded: abandon global collection, emit this
-                // partition (sorted) now and the rest per-partition.
+                // Cap exceeded: abandon *further* collection, but the
+                // already-collected entries (plus this partition) must
+                // still be emitted — globally sorted — before falling
+                // back to per-partition order for the remaining
+                // partitions. Dropping them would lose groups.
                 emit_state.global_mode = 1;
-                emit_state.global_entries.clear();
-                emit_state.global_bytes = 0;
-                sort_hash_entries(&mut merged, data);
-                emit_state.entries = merged;
+                emit_state.global_entries.extend(merged);
+                sort_hash_entries(&mut emit_state.global_entries, data);
+                emit_state.entries = std::mem::take(&mut emit_state.global_entries);
                 emit_state.entry_idx = 0;
+                emit_state.global_bytes = 0;
                 state
                     .hash_agg_emit_state
                     .insert(data.hash_table_id, emit_state);
