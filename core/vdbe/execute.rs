@@ -19187,7 +19187,7 @@ fn hash_entry_bytes_estimate(entry: &HashEntry) -> usize {
 /// globally sorter-matching — documented limitation).
 const HASH_AGG_GLOBAL_COLLECT_CAP: usize = 64 * 1024 * 1024;
 
-fn sort_hash_entries(entries: &mut Vec<HashEntry>, data: &crate::vdbe::insn::HashAggNextData) {
+fn sort_hash_entries(entries: &mut [HashEntry], data: &crate::vdbe::insn::HashAggNextData) {
     use crate::types::KeyInfo;
     if entries.len() < 2 || data.key_sort_orders.len() != data.num_keys {
         return;
