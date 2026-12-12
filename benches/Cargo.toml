@@ -185,6 +185,12 @@ harness = false
 required-features = ["bench"]
 
 [[bench]]
+name = "batch_compute_benchmark"
+path = "batch_compute_benchmark.rs"
+harness = false
+required-features = ["bench"]
+
+[[bench]]
 name = "turboquant_benchmark"
 path = "turboquant_benchmark.rs"
 harness = false
