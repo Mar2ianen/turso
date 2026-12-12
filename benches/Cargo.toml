@@ -179,6 +179,12 @@ path = "overflow_scan_benchmark.rs"
 harness = false
 
 [[bench]]
+name = "plan_cache_benchmark"
+path = "plan_cache_benchmark.rs"
+harness = false
+required-features = ["bench"]
+
+[[bench]]
 name = "text_validate_benchmark"
 path = "text_validate_benchmark.rs"
 harness = false

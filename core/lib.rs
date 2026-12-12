@@ -36,6 +36,7 @@ pub mod namespace;
 pub mod native_ext;
 #[cfg(any(feature = "fuzz", feature = "bench"))]
 pub mod numeric;
+pub(crate) mod plan_cache;
 pub mod schema;
 pub mod security;
 pub mod skiplist;
