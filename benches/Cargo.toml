@@ -210,6 +210,7 @@ required-features = ["bench"]
 name = "batch_compute_benchmark"
 path = "batch_compute_benchmark.rs"
 harness = false
+required-features = ["bench"]
 
 [[bench]]
 name = "text_validate_benchmark"
