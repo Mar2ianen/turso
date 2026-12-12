@@ -1245,25 +1245,60 @@ impl Connection {
         Ok(true)
     }
 
-    fn plan_cache_key(&self, cmd: &Cmd) -> crate::plan_cache::PlanCacheKey {
-        crate::plan_cache::PlanCacheKey::new(
+    fn plan_cache_key(
+        &self,
+        cmd: &Cmd,
+    ) -> (crate::plan_cache::PlanCacheKey, u64, Vec<(usize, u32)>) {
+        let generation = self.prepare_context_generation();
+        let cookies = self.plan_cache_cookies();
+        let key = crate::plan_cache::PlanCacheKey::new(
             format!("{cmd:?}"),
-            self.prepare_context_generation(),
-            self.plan_cache_cookies(),
+            generation,
+            cookies.clone(),
             self.dialect().name(),
-        )
+        );
+        (key, generation, cookies)
+    }
+
+    /// Fallible schema-cookie lookup for plan-cache keys. Returns
+    /// `None` for an id that vanished concurrently (e.g. detach
+    /// racing prepare) instead of panicking like `with_schema`;
+    /// the caller simply skips that id (generation also bumps on
+    /// detach, so the key still cannot collide with a stale entry
+    /// in practice, and execution-time cookie checks backstop).
+    fn plan_cache_schema_cookie(&self, database_id: usize) -> Option<u32> {
+        if database_id == MAIN_DB_ID {
+            return Some(self.schema.read().schema_version);
+        }
+        if database_id == TEMP_DB_ID {
+            // Uninitialized temp db has cookie 0; avoid constructing
+            // an empty temp schema on every cacheable prepare.
+            let temp_db = self.temp.database.read();
+            return Some(
+                temp_db
+                    .as_ref()
+                    .map(|d| d.db.schema.lock().schema_version)
+                    .unwrap_or(0),
+            );
+        }
+        if let Some(schema) = self.database_schemas.read().get(&database_id) {
+            return Some(schema.schema_version);
+        }
+        let catalog = self.attached_databases.read();
+        catalog
+            .index_to_data
+            .get(&database_id)
+            .map(|entry| entry.db.schema.lock().schema_version)
     }
 
     fn plan_cache_cookies(&self) -> Vec<(usize, u32)> {
-        let mut ids: Vec<usize> = self.database_schemas.read().keys().copied().collect();
-        for id in [MAIN_DB_ID, TEMP_DB_ID] {
-            if !ids.contains(&id) {
-                ids.push(id);
-            }
-        }
+        let mut ids: Vec<usize> = vec![MAIN_DB_ID, TEMP_DB_ID];
+        ids.extend(self.database_schemas.read().keys().copied());
+        ids.extend(self.attached_databases.read().index_to_data.keys().copied());
         ids.sort_unstable();
+        ids.dedup();
         ids.into_iter()
-            .map(|id| (id, self.with_schema(id, |s| s.schema_version)))
+            .filter_map(|id| self.plan_cache_schema_cookie(id).map(|cookie| (id, cookie)))
             .collect()
     }
 
@@ -1305,13 +1340,14 @@ impl Connection {
                         | ast::Stmt::Delete { .. }
                 )
             );
-        let cache_key = if cacheable {
-            Some(self.plan_cache_key(&cmd))
+        let (cache_key, cache_generation, cache_cookies) = if cacheable {
+            let (key, generation, cookies) = self.plan_cache_key(&cmd);
+            (Some(key), Some(generation), Some(cookies))
         } else {
             if self.plan_cache.enabled() {
                 self.plan_cache.note_bypass();
             }
-            None
+            (None, None, None)
         };
         if let Some(key) = &cache_key {
             if let Some(program) = self.plan_cache.lookup(key, self) {
@@ -1337,8 +1373,19 @@ impl Connection {
             origin,
         ) {
             Ok(program) => {
-                if let Some(key) = &cache_key {
-                    self.plan_cache.insert(key.clone(), &program, mode);
+                if let (Some(key), Some(gen), Some(cookies)) =
+                    (&cache_key, &cache_generation, &cache_cookies)
+                {
+                    // Recheck generation+cookies right before insert:
+                    // if either moved during translate (concurrent
+                    // setter/DDL on this connection), the program may
+                    // reflect newer state than the key describes.
+                    // Dropping the insert closes that race class.
+                    if self.prepare_context_generation() == *gen
+                        && self.plan_cache_cookies() == *cookies
+                    {
+                        self.plan_cache.insert(key.clone(), &program, mode);
+                    }
                 }
                 Ok((program, pager, mode))
             }
