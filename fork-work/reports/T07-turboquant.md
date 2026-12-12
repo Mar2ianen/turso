@@ -103,3 +103,52 @@ FP32 reference is 2048 B/doc. Precision head beats uniform TQ at comparable budg
 - **Mixed f8×f32 dot kernel**: `vector_distance_dot` accepts Float8×Float32Dense with exact dequantized dot under the same negated-dot convention; quickcheck `prop_vector_distance_dot_f8_f32_vs_dequantized` proves parity with the dequantized reference. (Earlier rerank measurements used a manual fallback — values identical, now kernel-backed.)
 
 Remeasured on Gemma-512 (30 queries): fp16/fp8/tq4/tq2 **0.9467** @528 B, fp8/tq4/tq3/tq2 0.8833 @312 B, tq4/tq3/tq3/tq2 0.8567 @232 B, uniform tq3 0.8300 @216 B. Honest FP16 + prefix cosine slightly *improves* recall vs the previous raw-dot/unrounded run. TQ2-vs-TQ4 tail difference remains untested (no 4th block at 512d). Logical read volume for tq4/tq3/tq3 funnel ≈ 4.03 MiB/query vs 111 MiB fp32 scan (27.5×, unmeasured I/O).
+
+## MIRACL large-corpus embedding (in progress, 2026-12-12)
+
+Station only (Ryzen 5600X, GT 1030 2 GiB). Model unchanged:
+EmbeddingGemma-2 Q4_K_XL GGUF (unsloth) via llama.cpp built with
+CUDA 12.9 / sm_61 (`build-cuda`), plus a CPU-only instance of the same
+binary. Research artifacts moved from root to `/srv/storage/research`
+(root free restored to 23 GiB; downstream venvs/toolchains replaced by
+symlinks, nothing deleted). Existing 60k ONNX experiment preserved
+untouched in `miracl-ru60k` (1,888 ids) and is NOT mixed with GGUF dumps.
+
+Inference tuning measured on real MIRACL-RU texts (first 256 docs
+unless noted; dims verified 768 on every batch):
+
+| Mode | docs/s |
+|---|---|
+| CUDA full text (4000 char cap), batch16, 4 clients | 4.91 |
+| CUDA 1200 char cap, batch16/32, 4 clients | 5.38–5.40 |
+| CUDA 1200 cap, length-grouped batches | 5.44 |
+| CPU 6 threads, 1200 cap (128 docs) | 5.58 |
+| CPU 10 threads, 1200 cap (128 docs) | 5.44 |
+| CPU+CUDA concurrent, same 256-doc set, even/odd split | 5.31 |
+
+All modes plateau at ~5.4 docs/s; concurrent CPU+CUDA does not beat
+either alone, so gains are not available from device parallelism on
+this station (measured, not assumed). Token counts (32-doc sample):
+1200-char cap mean 209 / max 353 tokens vs full mean 240 / max 901 —
+the 1200 cap is the production truncation, identical for both workers.
+CPU↔CUDA parity on 32 docs: cosine mean 0.99988, min 0.99979.
+
+Production run (`embed_parallel.py`): bounded dynamic queue — 4 CUDA
+client threads + 1 CPU client thread pull the next length-grouped
+batch of 16 when free (no static split); single writer appends f32
+rows + ids, flush per batch, fsync when queue drains. Resume:
+ids file is truth, bin truncated to `min(ids, bin_rows)` rows before
+continuing (verified on a 96-doc test dump: bin rows == ids == 96,
+dims 768). Batch failures shrink the batch and retry; disk <10 GiB
+free stops workers. Corpora: MIRACL-RU 261,280 docs / 1,252 queries /
+13,100 qrels and MIRACL-EN 257,891 docs / 799 queries, all qrel docs
+inside; queries use the lab prefix `task: search result | query: `;
+output full 768-d L2-normalized f32 (Matryoshka prefixes and PBQ
+quants derive from these dumps without re-inference). RU queries
+finished first (1,252/1,252); corpus embeds RU then EN in one
+resumable chain. Sorted-by-length order means early per-minute rates
+(shortest docs) are not representative of the long tail.
+
+Pending: PBQ release run on both dumps (all qrel'd queries: recall,
+NDCG, per-stage survival, bytes/doc, latency, RSS) once embedding
+completes; results appended here with raw logs.

@@ -1,0 +1,5 @@
+query: total=1252 done=0 pending=1252 batches=79
+query: 1252/1252 rate=20.87/s eta=0.0h free=440G
+query: DONE written_total=1252 errors=[]
+corpus: total=261280 done=0 pending=261280 batches=16330
+corpus: 5104/261280 rate=85.07/s eta=0.8h free=440G
