@@ -113,6 +113,12 @@ impl Segment {
         ))
     }
 
+    /// Ordered prefix slices in row order (for full scans; random
+    /// access by rowid is [Segment::get]).
+    pub fn iter_prefixes(&self) -> impl Iterator<Item = &[f32]> {
+        self.prefixes.chunks_exact(self.prefix_len)
+    }
+
     pub fn bytes(&self) -> usize {
         self.prefixes.len() * std::mem::size_of::<f32>()
             + self.rowids.len() * (std::mem::size_of::<i64>() + 2 * std::mem::size_of::<f32>())

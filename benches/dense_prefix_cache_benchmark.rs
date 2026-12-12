@@ -79,8 +79,7 @@ fn bench_dense_prefix_cache(criterion: &mut Criterion) {
         b.iter(|| {
             let mut acc = 0.0f64;
             for segment in &segments {
-                for rowid in 0..rows as i64 {
-                    let (p, _, _) = segment.get(rowid).unwrap();
+                for p in segment.iter_prefixes() {
                     acc += prefix_cosine_f32(&query[..prefix], p);
                 }
             }
