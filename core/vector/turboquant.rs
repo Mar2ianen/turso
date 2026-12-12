@@ -877,7 +877,6 @@ mod tests {
         }
         let eval_queries: Vec<usize> = (0..query_rows)
             .filter(|qi| qrels.get(qi).is_some_and(|v| !v.is_empty()))
-            .take(30)
             .collect();
         assert!(!eval_queries.is_empty(), "no qrel'd queries in dump");
 
@@ -1425,7 +1424,6 @@ mod tests {
         }
         let eval_queries: Vec<usize> = (0..query_rows)
             .filter(|qi| qrels.get(qi).is_some_and(|v| !v.is_empty()))
-            .take(30)
             .collect();
         assert!(!eval_queries.is_empty(), "no qrel'd queries in dump");
 
@@ -1581,8 +1579,60 @@ mod tests {
             est.iter().filter(|i| exact.contains(i)).count() as f64 / exact.len() as f64
         };
 
+        // Exact top-10 per eval query, computed once and shared by all
+        // presets (plus qrel NDCG@10 of the exact ranking as reference).
+        let ndcg_of = |ranked: &[usize], qi: usize| -> f64 {
+            let Some(gains) = qrels.get(&qi) else {
+                return 0.0;
+            };
+            let gain_of = |d: usize| {
+                gains
+                    .iter()
+                    .find(|(doc, _)| *doc == d)
+                    .map(|(_, g)| *g)
+                    .unwrap_or(0.0)
+            };
+            let dcg: f64 = ranked
+                .iter()
+                .take(10)
+                .enumerate()
+                .map(|(r, &d)| gain_of(d) / ((r + 2) as f64).log2())
+                .sum();
+            let mut ideal: Vec<f64> = gains.iter().map(|(_, g)| *g).collect();
+            ideal.sort_by(|a, b| b.total_cmp(a));
+            let idcg: f64 = ideal
+                .iter()
+                .take(10)
+                .enumerate()
+                .map(|(r, g)| g / ((r + 2) as f64).log2())
+                .sum();
+            if idcg > 0.0 {
+                dcg / idcg
+            } else {
+                0.0
+            }
+        };
+        let exact_tops: Vec<Vec<usize>> = eval_queries
+            .iter()
+            .map(|&qi| exact_top10(&queries[qi * dims..(qi + 1) * dims]))
+            .collect();
+        let exact_ndcg: f64 = eval_queries
+            .iter()
+            .enumerate()
+            .map(|(pos, &qi)| ndcg_of(&exact_tops[pos], qi))
+            .sum::<f64>()
+            / eval_queries.len() as f64;
+        eprintln!(
+            "PBQ exact reference: ndcg@10 = {exact_ndcg:.4} over {} queries",
+            eval_queries.len()
+        );
+
         // Funnel evaluation for one preset.
-        let eval_preset = |label: &str, preset: &[Repr], shortlists: &[usize]| -> (f64, usize) {
+        let eval_preset = |label: &str,
+                           preset: &[Repr],
+                           shortlists: &[usize],
+                           exact_tops: &[Vec<usize>]|
+         -> (f64, usize) {
             let reprs = reprs_for(preset);
             let codecs = build_codecs(&reprs);
             let encoded: Vec<Vec<Encoded>> = (0..rows)
@@ -1623,7 +1673,11 @@ mod tests {
                 })
                 .collect();
             let mut total_recall = 0.0f64;
-            for &qi in &eval_queries {
+            let mut total_ndcg = 0.0f64;
+            let mut survival = vec![0.0f64; blocks.len()];
+            let mut lat_ms: Vec<f64> = Vec::with_capacity(eval_queries.len());
+            for (qpos, &qi) in eval_queries.iter().enumerate() {
+                let funnel_t0 = std::time::Instant::now();
                 let q = &queries[qi * dims..(qi + 1) * dims];
                 // Funnel with prefix-cosine scoring: at every stage the
                 // score is raw_partial_dot / (||doc prefix|| * ||q prefix||)
@@ -1663,14 +1717,20 @@ mod tests {
                         0.0
                     }
                 };
+                let qn0 = q_prefix_norm(0);
                 candidates.sort_by(|a, b| {
-                    score_of(b.0, b.1, q_prefix_norm(0))
-                        .total_cmp(&score_of(a.0, a.1, q_prefix_norm(0)))
+                    score_of(b.0, b.1, qn0)
+                        .total_cmp(&score_of(a.0, a.1, qn0))
                         .then_with(|| a.2.cmp(&b.2))
                 });
                 if blocks.len() > 1 {
                     candidates.truncate(*shortlists.first().unwrap_or(&2000));
                 }
+                survival[0] += exact_tops[qpos]
+                    .iter()
+                    .filter(|i| candidates.iter().any(|c| c.2 == **i))
+                    .count() as f64
+                    / exact_tops[qpos].len().max(1) as f64;
                 for b in 1..blocks.len() {
                     let qn = q_prefix_norm(b);
                     let mut next: Vec<(f64, f64, usize)> = Vec::with_capacity(candidates.len());
@@ -1689,15 +1749,43 @@ mod tests {
                     } else {
                         next.truncate(10);
                     }
+                    survival[b] += exact_tops[qpos]
+                        .iter()
+                        .filter(|i| next.iter().any(|c| c.2 == **i))
+                        .count() as f64
+                        / exact_tops[qpos].len().max(1) as f64;
                     candidates = next;
                 }
 
                 let est: Vec<usize> = candidates.iter().map(|(_, _, i)| *i).collect();
-                total_recall += recall(&est, &exact_top10(q));
+                total_recall += recall(&est, &exact_tops[qpos]);
+                total_ndcg += ndcg_of(&est, qi);
+                lat_ms.push(funnel_t0.elapsed().as_secs_f64() * 1000.0);
             }
             let mean = total_recall / eval_queries.len() as f64;
+            let mean_ndcg = total_ndcg / eval_queries.len() as f64;
+            for s in survival.iter_mut() {
+                *s /= eval_queries.len() as f64;
+            }
+            lat_ms.sort_by(|a, b| a.total_cmp(b));
+            let p50_ms = lat_ms[lat_ms.len() / 2];
+            let mean_ms = lat_ms.iter().sum::<f64>() / lat_ms.len() as f64;
+            let rss_mb = std::fs::read_to_string("/proc/self/status")
+                .ok()
+                .and_then(|s| {
+                    s.lines()
+                        .find(|l| l.starts_with("VmHWM:"))
+                        .and_then(|l| l.split_whitespace().nth(1))
+                        .and_then(|v| v.parse::<f64>().ok())
+                        .map(|kb| kb / 1024.0)
+                })
+                .unwrap_or(0.0);
+            let survival_str: Vec<String> = survival.iter().map(|s| format!("{s:.3}")).collect();
             eprintln!(
-                "PBQ {label}: mean recall@10 = {mean:.4} over {} queries, {bytes_per_doc} B/doc",
+                "PBQ {label}: mean recall@10 = {mean:.4} ndcg@10 = {mean_ndcg:.4} (exact {exact_ndcg:.4}) \
+                 survival/stage = [{}] funnel p50 = {p50_ms:.1} ms mean = {mean_ms:.1} ms \
+                 over {} queries, {bytes_per_doc} B/doc, RSS = {rss_mb:.0} MiB",
+                survival_str.join(", "),
                 eval_queries.len()
             );
             (mean, bytes_per_doc)
@@ -1708,26 +1796,31 @@ mod tests {
             "fp16/fp8/tq4/tq2 (owner example)",
             &[Repr::Fp16, Repr::Fp8, Repr::Tq(4), Repr::Tq(2)],
             &[2000, 200],
+            &exact_tops,
         );
         eval_preset(
             "fp16/fp8/tq4/tq4",
             &[Repr::Fp16, Repr::Fp8, Repr::Tq(4), Repr::Tq(4)],
             &[2000, 200],
+            &exact_tops,
         );
         eval_preset(
             "fp8/tq4/tq3/tq2",
             &[Repr::Fp8, Repr::Tq(4), Repr::Tq(3), Repr::Tq(2)],
             &[2000, 200],
+            &exact_tops,
         );
         eval_preset(
             "tq4/tq3/tq3/tq2",
             &[Repr::Tq(4), Repr::Tq(3), Repr::Tq(3), Repr::Tq(2)],
             &[2000, 200],
+            &exact_tops,
         );
         eval_preset(
             "uniform tq3",
             &[Repr::Tq(3), Repr::Tq(3), Repr::Tq(3), Repr::Tq(3)],
             &[2000, 200],
+            &exact_tops,
         );
         let _ = rows;
     }
