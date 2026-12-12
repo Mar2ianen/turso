@@ -56,7 +56,11 @@ baseline() {
 }
 
 instrument() {
-  build_stage instrument env CARGO_ENCODED_RUSTFLAGS="$BASE_FLAGS"$'\x1f'"-Cprofile-generate=$OUT/train" \
+  # NOTE: -Cprofile-generate binaries segfault in compiler-rt profile
+  # flush at exit on this codebase (1.88 and 1.95, +/-LTO/mimalloc);
+  # -Cinstrument-coverage writes mergeable profraw and is used instead.
+  # The merge/use stages consume the same LLVM profdata format.
+  build_stage instrument env CARGO_ENCODED_RUSTFLAGS="$BASE_FLAGS"$'\x1f'"-Cinstrument-coverage" \
     cargo +1.88 build --release -p turso_cli --locked
   copy_binary "$OUT/instrument"
 }
