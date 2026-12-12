@@ -95,3 +95,11 @@ Ignored test `progressive_blockwise_eval` (env `PBQ_CORPUS_DIR`): Matryoshka lad
 | Uniform TQ3 (control) | 0.8167 | 216 |
 
 FP32 reference is 2048 B/doc. Precision head beats uniform TQ at comparable budgets; the blockwise mixed-precision format (per-block codecs, separate block storage so early funnel stages don't read the tail) is the persistent shape to build next. Raw: `reports/raw/T07/T07-pbq-gemma.log`.
+
+## PBQ corrections (owner review)
+
+- **Real FP16**: head blocks now round f32→f16→f32 (bit helpers, no new dependency) instead of storing f32 at FP16 prices.
+- **Prefix-cosine funnel**: stage scores renormalize partial dots by accumulated encoded prefix norms (doc and query), replacing raw-dot accumulation.
+- **Mixed f8×f32 dot kernel**: `vector_distance_dot` accepts Float8×Float32Dense with exact dequantized dot under the same negated-dot convention; quickcheck `prop_vector_distance_dot_f8_f32_vs_dequantized` proves parity with the dequantized reference. (Earlier rerank measurements used a manual fallback — values identical, now kernel-backed.)
+
+Remeasured on Gemma-512 (30 queries): fp16/fp8/tq4/tq2 **0.9467** @528 B, fp8/tq4/tq3/tq2 0.8833 @312 B, tq4/tq3/tq3/tq2 0.8567 @232 B, uniform tq3 0.8300 @216 B. Honest FP16 + prefix cosine slightly *improves* recall vs the previous raw-dot/unrounded run. TQ2-vs-TQ4 tail difference remains untested (no 4th block at 512d). Logical read volume for tq4/tq3/tq3 funnel ≈ 4.03 MiB/query vs 111 MiB fp32 scan (27.5×, unmeasured I/O).

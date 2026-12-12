@@ -1,0 +1,16 @@
+   Compiling turso_core v0.9.0-pre.8 (/home/arch/turso-work/wt/t07-turboquant/core)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 7.47s
+     Running unittests lib.rs (/home/arch/turso-work/.shared-target/debug/deps/turso_core-9aed88cfac10577d)
+
+running 1 test
+PBQ ladder blocks (start,len): [(0, 128), (128, 128), (256, 256)] dims=512
+test vector::turboquant::tests::progressive_blockwise_eval has been running for over 60 seconds
+PBQ fp16/fp8/tq4/tq2 (owner example): mean recall@10 = 0.9467 over 30 queries, 528 B/doc
+PBQ fp16/fp8/tq4/tq4: mean recall@10 = 0.9467 over 30 queries, 528 B/doc
+PBQ fp8/tq4/tq3/tq2: mean recall@10 = 0.8833 over 30 queries, 312 B/doc
+PBQ tq4/tq3/tq3/tq2: mean recall@10 = 0.8567 over 30 queries, 232 B/doc
+PBQ uniform tq3: mean recall@10 = 0.8300 over 30 queries, 216 B/doc
+test vector::turboquant::tests::progressive_blockwise_eval ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1970 filtered out; finished in 569.82s
+
