@@ -1,0 +1,28 @@
+$ VACUUM INTO backup/restore smoke (WAL + MVCC) with pin tursodb=/home/arch/turso-work/.shared-target/debug/tursodb
+--- reopen backup ---
+┌──────────┬────────┐
+│ count(*) │ sum(x) │
+├──────────┼────────┤
+│        3 │      6 │
+└──────────┴────────┘
+┌─────────────────┐
+│ integrity_check │
+├─────────────────┤
+│ ok              │
+└─────────────────┘
+┌──────────────┐
+│ journal_mode │
+├──────────────┤
+│ mvcc         │
+└──────────────┘
+--- reopen mvcc backup ---
+┌──────────┬────────┐
+│ count(*) │ sum(x) │
+├──────────┼────────┤
+│        2 │      9 │
+└──────────┴────────┘
+┌─────────────────┐
+│ integrity_check │
+├─────────────────┤
+│ ok              │
+└─────────────────┘
