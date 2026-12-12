@@ -1,0 +1,58 @@
+@database :memory:
+@skip-file-if sqlite "sqlite does not support index method syntax, fts_match() or vector_distance_cos()"
+@skip-file-if mvcc "index methods not supported in mvcc mode"
+
+@requires index_method "uses CREATE INDEX ... USING"
+test hybrid-rrf-basic {
+    CREATE TABLE docs(id INTEGER PRIMARY KEY, body TEXT, emb);
+    CREATE INDEX docs_fts ON docs USING fts(body);
+    CREATE INDEX docs_dense ON docs USING toy_vector_dense (emb);
+    INSERT INTO docs VALUES
+        (1, 'turso turso turso database', vector32('[1,0,0,0]')),
+        (2, 'turso database', vector32('[0,1,0,0]')),
+        (3, 'other words here', vector32('[1,0,0,0]')),
+        (4, 'nothing relevant', vector32('[0,0,1,0]'));
+    WITH fused AS (
+      SELECT id, SUM(1.0/(60+rank)) AS rrf FROM (
+        SELECT id, ROW_NUMBER() OVER (ORDER BY score DESC, id ASC) AS rank FROM (
+          SELECT id, fts_score(body, 'turso') AS score FROM docs
+          WHERE fts_match(body, 'turso') ORDER BY score DESC, id ASC LIMIT 20)
+        UNION ALL
+        SELECT id, ROW_NUMBER() OVER (ORDER BY d ASC, id ASC) AS rank FROM (
+          SELECT id, vector_distance_cos(emb, vector32('[1,0,0,0]')) AS d FROM docs
+          ORDER BY d ASC LIMIT 20)
+      ) GROUP BY id)
+    SELECT f.id FROM fused f JOIN docs d ON d.id = f.id
+    ORDER BY f.rrf DESC, f.id ASC LIMIT 3;
+}
+expect {
+    1
+    2
+    3
+}
+
+@requires index_method "uses CREATE INDEX ... USING"
+test hybrid-rrf-updated-row-wins {
+    CREATE TABLE docs(id INTEGER PRIMARY KEY, body TEXT, emb);
+    CREATE INDEX docs_fts ON docs USING fts(body);
+    CREATE INDEX docs_dense ON docs USING toy_vector_dense (emb);
+    INSERT INTO docs VALUES
+        (1, 'turso database', vector32('[0,1,0,0]')),
+        (2, 'turso turso turso database', vector32('[0,0,1,0]'));
+    UPDATE docs SET body = 'turso turso turso turso turso', emb = vector32('[1,0,0,0]') WHERE id = 1;
+    WITH fused AS (
+      SELECT id, SUM(1.0/(60+rank)) AS rrf FROM (
+        SELECT id, ROW_NUMBER() OVER (ORDER BY score DESC, id ASC) AS rank FROM (
+          SELECT id, fts_score(body, 'turso') AS score FROM docs
+          WHERE fts_match(body, 'turso') ORDER BY score DESC, id ASC LIMIT 20)
+        UNION ALL
+        SELECT id, ROW_NUMBER() OVER (ORDER BY d ASC, id ASC) AS rank FROM (
+          SELECT id, vector_distance_cos(emb, vector32('[1,0,0,0]')) AS d FROM docs
+          ORDER BY d ASC LIMIT 20)
+      ) GROUP BY id)
+    SELECT f.id FROM fused f JOIN docs d ON d.id = f.id
+    ORDER BY f.rrf DESC, f.id ASC LIMIT 1;
+}
+expect {
+    1
+}
