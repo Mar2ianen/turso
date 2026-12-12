@@ -614,6 +614,8 @@ pub struct Connection {
     /// Prepared IVM bytecode keyed by schema epoch and physical view layout.
     pub(crate) maintenance_program_cache:
         crate::incremental::vdbe_maintenance::MaintenanceProgramCache,
+    /// Bounded per-connection plan cache (T15 slice 1, opt-in).
+    pub(crate) plan_cache: Arc<crate::plan_cache::PlanCache>,
     /// Connection-level metrics aggregation
     pub metrics: RwLock<ConnectionMetrics>,
     /// Greater than zero if connection executes a program within a program
@@ -923,6 +925,7 @@ impl Connection {
             session_role: role,
             current_role: RwLock::new(role),
             sequence_currvals: RwLock::new(HashMap::default()),
+            plan_cache: Arc::new(crate::plan_cache::PlanCache::new(false)),
         });
         // Close and drop of the connection lower this count.
         db.n_connections.fetch_add(1, Ordering::SeqCst);
@@ -1242,6 +1245,41 @@ impl Connection {
         Ok(true)
     }
 
+    fn plan_cache_key(&self, cmd: &Cmd) -> crate::plan_cache::PlanCacheKey {
+        crate::plan_cache::PlanCacheKey::new(
+            format!("{cmd:?}"),
+            self.prepare_context_generation(),
+            self.plan_cache_cookies(),
+            self.dialect().name(),
+        )
+    }
+
+    fn plan_cache_cookies(&self) -> Vec<(usize, u32)> {
+        let mut ids: Vec<usize> = self.database_schemas.read().keys().copied().collect();
+        for id in [MAIN_DB_ID, TEMP_DB_ID] {
+            if !ids.contains(&id) {
+                ids.push(id);
+            }
+        }
+        ids.sort_unstable();
+        ids.into_iter()
+            .map(|id| (id, self.with_schema(id, |s| s.schema_version)))
+            .collect()
+    }
+
+    /// Enable or disable the per-connection plan cache.
+    pub fn set_plan_cache_enabled(&self, enabled: bool) {
+        self.plan_cache.set_enabled(enabled);
+    }
+
+    pub fn plan_cache_enabled(&self) -> bool {
+        self.plan_cache.enabled()
+    }
+
+    pub fn plan_cache_stats(&self) -> crate::plan_cache::PlanCacheStats {
+        self.plan_cache.stats()
+    }
+
     #[turso_macros::trace_stack]
     fn compile_cmd(
         self: &Arc<Connection>,
@@ -1250,6 +1288,38 @@ impl Connection {
         origin: StatementOrigin,
     ) -> Result<(Program, Arc<Pager>, QueryMode)> {
         self.maybe_update_schema();
+
+        // Plan cache (T15 slice 1): exact-AST lookup for plain
+        // SELECT/INSERT/UPDATE/DELETE root statements when enabled.
+        // The key includes the prepare-context generation and per-DB
+        // schema cookies; the generation is snapshotted before lookup
+        // and rechecked implicitly via is_compatible_with on hits.
+        let cacheable = self.plan_cache.enabled()
+            && origin == StatementOrigin::Root
+            && matches!(
+                &cmd,
+                Cmd::Stmt(
+                    ast::Stmt::Select(_)
+                        | ast::Stmt::Insert { .. }
+                        | ast::Stmt::Update(_)
+                        | ast::Stmt::Delete { .. }
+                )
+            );
+        let cache_key = if cacheable {
+            Some(self.plan_cache_key(&cmd))
+        } else {
+            if self.plan_cache.enabled() {
+                self.plan_cache.note_bypass();
+            }
+            None
+        };
+        if let Some(key) = &cache_key {
+            if let Some(program) = self.plan_cache.lookup(key, self) {
+                let pager = self.pager.load().clone();
+                let mode = QueryMode::new(&cmd);
+                return Ok((program, pager, mode));
+            }
+        }
 
         let syms = self.syms.read();
         let pager = self.pager.load().clone();
@@ -1266,7 +1336,12 @@ impl Connection {
             input,
             origin,
         ) {
-            Ok(program) => Ok((program, pager, mode)),
+            Ok(program) => {
+                if let Some(key) = &cache_key {
+                    self.plan_cache.insert(key.clone(), &program, mode);
+                }
+                Ok((program, pager, mode))
+            }
             Err(err) if self.should_retry_cross_process_schema_lookup(&err)? => {
                 // Cold path: re-parse the SQL from scratch after schema refresh rather
                 // than cloning the original AST, which can overflow the stack

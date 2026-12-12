@@ -36,6 +36,7 @@ mod memory_yield;
 mod multiprocess;
 mod mvcc;
 mod native_extension;
+mod plan_cache;
 mod pragma;
 mod query_processing;
 mod query_timeout;

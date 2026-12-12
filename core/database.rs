@@ -77,6 +77,8 @@ pub struct DatabaseOpts {
     /// yet has its journal mode switched during open; read-only opens cannot
     /// write the conversion and keep the current mode.
     pub enable_mvcc: bool,
+    /// Enable the per-connection plan cache (T15 slice 1, opt-in).
+    pub enable_plan_cache: bool,
     pub enable_experimental_mvcc_passive_checkpoint: bool,
     pub unsafe_testing: bool,
     pub(crate) enable_load_extension: bool,
@@ -125,6 +127,11 @@ impl DatabaseOpts {
 
     pub fn with_mvcc(mut self, enable: bool) -> Self {
         self.enable_mvcc = enable;
+        self
+    }
+
+    pub fn with_plan_cache(mut self, enable: bool) -> Self {
+        self.enable_plan_cache = enable;
         self
     }
 
