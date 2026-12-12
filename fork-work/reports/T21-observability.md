@@ -1,6 +1,6 @@
 # T21 — Observability workload: report
 
-Status: REVIEW (slice 1 suite + baseline runs; no independent review yet).
+Status: REVIEW (slice 1 suite + baseline runs; review APPROVE-WITH-FIXES applied in rerun `55cb835958`).
 Branch: `t21-observability` (suite commits on pinned base
 `0a340583ea`), pushed to fork. Worktree `wt/t21-observability`.
 Suite code lives at `fork-work/bench/t21/` on that branch; raw JSONL
@@ -34,16 +34,25 @@ contract shape. Retention (Q6) not yet implemented in runner.
 ## Results (raw JSONL on t21 branch; logs reports/raw/T21/)
 
 Smoke 10k, all variants (events/s debug): Turso A 1649 / B 1367 /
-C 1287 / D 1147. Main 100k, variants A/C, 3 query reps:
-- Turso A: 1656 rows/s ingest, 16,166,912 B, peak VmHWM 95,264 KiB.
-- Turso C: 1220 rows/s, 22,544,384 B, peak 131,736 KiB. Q2 FTS 117 ms.
-- SQLite A: 855,213 rows/s (release C library — not comparable
-  directly to Turso debug CLI), 16,166,912 B (identical size).
-- SQLite C: 292,351 rows/s, 21,401,600 B. Q2 10,267 ms at 100k vs
-  244 ms at 10k — superlinear anomaly flagged for investigation
-  (external-content FTS5 + IN-subquery + ORDER BY rank shape).
-- Q3 GROUP BY service: Turso debug ~1102 ms vs SQLite ~65 ms;
+C 1287 / D 1147. Main 100k, variants A/C, 3 query reps, post-fix rerun
+(counts verified 100000 both engines; per-query row counts identical
+across engines: Q1 100, Q2 100, Q3 50, Q4 10, Q5 1):
+- Turso A: 1661 rows/s ingest, 16,166,912 B, peak VmHWM 100,804 KiB.
+- Turso C: 1233 rows/s, 22,544,384 B, peak 137,092 KiB. Q2 FTS 100 ms.
+- SQLite A: 831,664 rows/s (release C library — not comparable
+  directly to Turso debug CLI), 16,166,912 B (identical page count).
+- SQLite C: 290,461 rows/s, 21,401,600 B. Q2 10,686 ms at 100k vs
+  244 ms at 10k — superlinear anomaly reproduced; the SQLite Q2 shape
+  (MATCH + IN-subquery + ORDER BY rank) is not like-for-like with the
+  Turso shape (fts_match + ts range + fts_score), recorded in output.
+- Q3 GROUP BY service: Turso debug ~1103-1136 ms vs SQLite ~63 ms;
   Q4 high-card user GROUP BY: ~317 ms vs ~24 ms (debug vs release).
+  Turso Q1 values are flagged below startup uncertainty in the JSONL
+  (calibrated startup 50.2 ms).
+- Review fixes applied: COUNT(*) verification with valid=false records,
+  calibrated startup subtraction, provenance fields (argv, hashes,
+  binary sha256, versions, pragmas, WAL bytes, timestamp), B->C FTS
+  attribution (idx_level_ts is variant B; FTS delta is B->C).
 
 All cross-engine numbers carry the debug-vs-release caveat; they are
 baseline quantification, not performance claims.

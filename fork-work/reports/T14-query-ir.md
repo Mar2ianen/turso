@@ -1,7 +1,6 @@
 # T14 — Query IR / optimizer passes: report
 
-Status: REVIEW (slice 1 bind-time integer constant folding;
-independent review pending at time of writing).
+Status: REVIEW (slice 1; review APPROVE-WITH-FIXES applied: stored-schema folding symmetry + reopen test, edge-case unit tests, FIXME/comment updates).
 Branch: `t14-query-ir` on pinned base `0a340583ea`, pushed to fork.
 Worktree `wt/t14-query-ir`.
 
@@ -49,7 +48,7 @@ New `core/translate/expr/const_fold.rs`, called from `bind_names`
 
 ## Open before T14 VERIFIED
 
-- Independent review (pending).
+- Independent review done (APPROVE-WITH-FIXES); F1/F2/F3 applied.
 - Schema-expression equivalence decision: query `3` vs stored
   `(1+2)` index expressions will not match (safe-side perf miss);
   deliberate tested decision needed before folding stored schema.
