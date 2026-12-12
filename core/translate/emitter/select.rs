@@ -12,7 +12,10 @@ use crate::{
             OperationMode, ResultSetColumn, TableMask, TranslateCtx,
         },
         expr::expr_references_subquery_id,
-        group_by::{group_by_agg_phase, group_by_emit_row_phase, EmitGroupBy, GroupByRowSource},
+        group_by::{
+            group_by_agg_phase, group_by_emit_hash_agg_phase, group_by_emit_row_phase, EmitGroupBy,
+            GroupByRowSource,
+        },
         main_loop::{init_distinct, CloseLoop, InitLoop, LoopBodyEmitter, OpenLoop},
         optimizer::{constraints::partial_index, mark_partial_index_predicate_terms_consumed},
         order_by::EmitOrderBy,
@@ -389,10 +392,14 @@ fn emit_query_loops<'a>(
             .as_ref()
             .expect("group by metadata not found")
             .row_source;
-        if matches!(row_source, GroupByRowSource::Sorter { .. }) {
-            group_by_agg_phase(program, t_ctx, plan)?;
+        if matches!(row_source, GroupByRowSource::HashAgg(_)) {
+            group_by_emit_hash_agg_phase(program, t_ctx, plan)?;
+        } else {
+            if matches!(row_source, GroupByRowSource::Sorter { .. }) {
+                group_by_agg_phase(program, t_ctx, plan)?;
+            }
+            group_by_emit_row_phase(program, t_ctx, plan, &mut grouped_output_subqueries)?;
         }
-        group_by_emit_row_phase(program, t_ctx, plan, &mut grouped_output_subqueries)?;
     } else if !plan.aggregates.is_empty() {
         // Handle aggregation without GROUP BY (or HAVING without GROUP BY)
         emit_ungrouped_aggregation(program, t_ctx, plan, &mut grouped_output_subqueries)?;

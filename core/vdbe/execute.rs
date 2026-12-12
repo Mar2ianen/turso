@@ -50,7 +50,8 @@ use crate::vdbe::affinity::{
     apply_numeric_affinity, real_to_i64, try_for_float, Affinity, NumericParseResult, ParsedNumber,
 };
 use crate::vdbe::hash_table::{
-    HashEntry, HashInsertResult, HashTable, HashTableConfig, PendingHashInsert, DEFAULT_MEM_BUDGET,
+    hash_join_key, HashEntry, HashInsertResult, HashTable, HashTableConfig, PendingHashInsert,
+    DEFAULT_MEM_BUDGET,
 };
 use crate::vdbe::insn::{AlterColumnData, ConstraintInfo, InsertFlags, TypeText};
 use crate::vdbe::metrics::HashJoinMetrics;
@@ -155,7 +156,7 @@ use super::{
         AddSequenceData, AggStepData, ArrayEncodeData, ArrayEncodeTarget, ClearBtreeCount, Cookie,
         IntegrityCkData, IvmSumKind, RegisterOrLiteral, SorterOpenData,
     },
-    CommitState,
+    CommitState, HashAggEmitState,
 };
 use crate::ast::{self, ForeignKeyClause, Name, QualifiedName, ResolveType};
 use crate::sync::RwLock;
@@ -8641,6 +8642,225 @@ fn finalize_agg_payload(
     };
 
     Ok(val)
+}
+
+/// Merge `src` (a finished partial aggregate payload, e.g. one spilled
+/// hash partition) into `dest` (the running payload for the same group),
+/// following the semantics of replaying `src`'s rows through
+/// `update_agg_payload` as closely as payloads allow: KBN compensation
+/// carries across the merge, integer overflow promotes to float and is
+/// reported by `finalize` (not here), a float input clears the overflow
+/// flag, and a NaN (NULL) accumulator — in either payload — makes the
+/// result NULL. Two deliberate decisions where payloads cannot reproduce
+/// replay exactly:
+///
+/// - Overflow propagation: `src`'s overflow flag is OR-ed in only when
+///   `dest` was not already a float (replayed integer rows onto a float
+///   accumulator never set it). A cancellation across the partition
+///   boundary (dest `-MAX`, src `MAX, 1`) therefore still reports
+///   overflow where sequential replay would succeed; fixing that needs
+///   an exact wider total, deferred to the hash-aggregation slice.
+/// - Integer slots (counts, flags) are validated strictly; float slots
+///   read leniently, matching `update_agg_payload`.
+///
+/// Payload layouts are the `[init_agg_payload]` layouts for the pinned
+/// widths: Count `[count]`, Avg `[sum, r_err, count, pos_inf, neg_inf]`,
+/// Sum/Total `[acc, r_err, approx, ovrfl, count, pos_inf, neg_inf]`,
+/// Min/Max `[extreme]`. Other aggregates cannot be merged from their
+/// payloads and are refused.
+fn merge_agg_payload(
+    func: &AggFunc,
+    dest: &mut [Value],
+    src: &[Value],
+    collation: &CollationSeq,
+) -> Result<()> {
+    fn int_slot(value: &Value, what: &str) -> Result<i64> {
+        let Value::Numeric(Numeric::Integer(i)) = value else {
+            return Err(LimboError::InternalError(format!(
+                "{what} merge: slot is not an integer"
+            )));
+        };
+        Ok(*i)
+    }
+    fn add_slot(slot: &mut Value, add: i64, what: &str) -> Result<()> {
+        let current = int_slot(slot, what)?;
+        *slot = Value::from_i64(current.checked_add(add).or_overflow()?);
+        Ok(())
+    }
+    match func {
+        AggFunc::Count | AggFunc::Count0 => {
+            if dest.is_empty() || src.is_empty() {
+                return Err(LimboError::InternalError(
+                    "Count merge: payload too short".to_string(),
+                ));
+            }
+            let add = int_slot(&src[0], "Count")?;
+            add_slot(&mut dest[0], add, "Count")
+        }
+        AggFunc::Avg => {
+            if dest.len() < 5 || src.len() < 5 {
+                return Err(LimboError::InternalError(
+                    "Avg merge: payload too short".to_string(),
+                ));
+            }
+            let count_add = int_slot(&src[2], "Avg")?;
+            let pos_add = int_slot(&src[3], "Avg")?;
+            let neg_add = int_slot(&src[4], "Avg")?;
+            add_slot(&mut dest[2], count_add, "Avg")?;
+            add_slot(&mut dest[3], pos_add, "Avg")?;
+            add_slot(&mut dest[4], neg_add, "Avg")?;
+            if matches!(dest[0], Value::Null) || matches!(src[0], Value::Null) {
+                dest[0] = Value::Null;
+                return Ok(());
+            }
+            let sum_d = dest[0].to_float_or_zero();
+            let sum_s = src[0].to_float_or_zero();
+            let t = sum_d + sum_s;
+            if t.is_nan() {
+                dest[0] = Value::Null;
+                return Ok(());
+            }
+            let correction = if t.is_finite() {
+                kbn_correction(sum_d, sum_s, t)
+            } else {
+                0.0
+            };
+            let r_err = dest[1].to_float_or_zero() + correction + src[1].to_float_or_zero();
+            dest[0] = Value::from_f64(t);
+            dest[1] = Value::from_f64(r_err);
+            Ok(())
+        }
+        AggFunc::Sum | AggFunc::Total => {
+            if dest.len() < 7 || src.len() < 7 {
+                return Err(LimboError::InternalError(
+                    "Sum/Total merge: payload too short".to_string(),
+                ));
+            }
+            let count_add = int_slot(&src[4], "Sum/Total")?;
+            let pos_add = int_slot(&src[5], "Sum/Total")?;
+            let neg_add = int_slot(&src[6], "Sum/Total")?;
+            add_slot(&mut dest[4], count_add, "Sum/Total")?;
+            add_slot(&mut dest[5], pos_add, "Sum/Total")?;
+            add_slot(&mut dest[6], neg_add, "Sum/Total")?;
+            let dest_was_float = matches!(dest[0], Value::Numeric(Numeric::Float(_)));
+            let [acc, r_err_val, approx_val, ovrfl_val, ..] = &mut dest[..] else {
+                return Err(LimboError::InternalError(
+                    "Sum/Total merge: dest too short".to_string(),
+                ));
+            };
+            let src_approx = int_slot(&src[2], "Sum/Total")? != 0;
+            let src_ovrfl = int_slot(&src[3], "Sum/Total")? != 0;
+            let dest_approx = int_slot(approx_val, "Sum/Total")? != 0;
+            // A NULL accumulator with the approx flag set is the sticky
+            // NaN state (e.g. Inf + -Inf): replaying more inputs keeps it.
+            if matches!(acc, Value::Null) && dest_approx {
+                return Ok(());
+            }
+            // Propagate a NaN `src`: replaying its rows (Inf then -Inf)
+            // would drive any dest accumulator to NULL. The overflow
+            // flag clears, as the float steps that caused the NaN do.
+            // (`count_add > 0` distinguishes a NaN partition from an
+            // empty one, whose accumulator is also NULL.)
+            if matches!(&src[0], Value::Null) && src_approx && count_add > 0 {
+                *acc = Value::Null;
+                *approx_val = Value::from_i64(1);
+                *ovrfl_val = Value::from_i64(0);
+                return Ok(());
+            }
+            let mut sum_state = SumAggState {
+                r_err: r_err_val.to_float_or_zero(),
+                approx: dest_approx,
+                ovrfl: int_slot(ovrfl_val, "Sum/Total")? != 0,
+            };
+            match &src[0] {
+                Value::Null => {}
+                Value::Numeric(Numeric::Integer(i)) => match acc {
+                    Value::Null => {
+                        *acc = Value::from_i64(*i);
+                    }
+                    Value::Numeric(Numeric::Integer(acc_i)) => match acc_i.checked_add(*i) {
+                        Some(sum) => *acc_i = sum,
+                        None => {
+                            let prev = *acc_i;
+                            sum_state.approx = true;
+                            sum_state.ovrfl = true;
+                            kbn_init_from_int(acc, prev, &mut sum_state);
+                            apply_kbn_step_int(acc, *i, &mut sum_state);
+                        }
+                    },
+                    Value::Numeric(Numeric::Float(_)) => {
+                        apply_kbn_step_int(acc, *i, &mut sum_state);
+                    }
+                    _ => {
+                        return Err(LimboError::InternalError(
+                            "Sum/Total merge: accumulator is not Null/Integer/Float".to_string(),
+                        ));
+                    }
+                },
+                Value::Numeric(Numeric::Float(f)) => match acc {
+                    Value::Null => {
+                        *acc = Value::from_f64(f64::from(*f));
+                        sum_state.approx = true;
+                    }
+                    Value::Numeric(Numeric::Integer(i)) => {
+                        let prev = *i;
+                        sum_state.approx = true;
+                        kbn_init_from_int(acc, prev, &mut sum_state);
+                        apply_kbn_step(acc, f64::from(*f), &mut sum_state);
+                    }
+                    Value::Numeric(Numeric::Float(_)) => {
+                        sum_state.approx = true;
+                        sum_state.ovrfl = false;
+                        apply_kbn_step(acc, f64::from(*f), &mut sum_state);
+                    }
+                    _ => {
+                        return Err(LimboError::InternalError(
+                            "Sum/Total merge: accumulator is not Null/Integer/Float".to_string(),
+                        ));
+                    }
+                },
+                _ => {
+                    return Err(LimboError::InternalError(
+                        "Sum/Total merge: partial accumulator is not Null/Integer/Float"
+                            .to_string(),
+                    ));
+                }
+            }
+            let src_r_err = src[1].to_float_or_zero();
+            if src_r_err != 0.0 {
+                apply_kbn_step(acc, src_r_err, &mut sum_state);
+            }
+            sum_state.approx |= src_approx;
+            // Replayed integer rows onto an already-float accumulator
+            // never set the overflow flag, so a float `dest` does not
+            // inherit `src`'s. Integer/NULL dests keep the propagation;
+            // see the cancellation note on this function.
+            if !dest_was_float {
+                sum_state.ovrfl |= src_ovrfl;
+            }
+            *r_err_val = Value::from_f64(sum_state.r_err);
+            *approx_val = Value::from_i64(sum_state.approx as i64);
+            *ovrfl_val = Value::from_i64(sum_state.ovrfl as i64);
+            Ok(())
+        }
+        AggFunc::Min | AggFunc::Max => {
+            if dest.is_empty() || src.is_empty() {
+                return Err(LimboError::InternalError(
+                    "Min/Max merge: payload too short".to_string(),
+                ));
+            }
+            step_min_max(
+                matches!(func, AggFunc::Max),
+                &src[0],
+                &mut dest[0],
+                collation,
+            )?;
+            Ok(())
+        }
+        other => Err(LimboError::InternalError(format!(
+            "{other:?} merge: aggregate cannot be merged from its payload"
+        ))),
+    }
 }
 
 /// The first value of an aggregate payload: moved out of the payload when
@@ -18539,6 +18759,398 @@ pub fn op_hash_distinct(
     }
 }
 
+fn hash_agg_payload_len(func: &AggFunc) -> Result<usize> {
+    agg_payload_width(func)
+        .or(match func {
+            AggFunc::Min | AggFunc::Max => Some(1),
+            _ => None,
+        })
+        .ok_or_else(|| {
+            LimboError::InternalError(format!("{func:?} does not support hash aggregation"))
+        })
+}
+
+fn step_hash_agg_segment(
+    func: &AggFunc,
+    registers: &[Register],
+    arg_start_reg: usize,
+    arg_count: usize,
+    seg: &mut crate::alloc::Vec<Value>,
+    collation: &CollationSeq,
+    connection: &Connection,
+) -> Result<()> {
+    let arg = if arg_count == 0 {
+        &Value::Null
+    } else {
+        registers[arg_start_reg].get_value()
+    };
+    let arg2 = if arg_count > 1 {
+        Some(registers[arg_start_reg + 1].get_value())
+    } else {
+        None
+    };
+    update_agg_payload(
+        func,
+        arg,
+        arg2,
+        seg,
+        collation,
+        matches!(func, AggFunc::Sum | AggFunc::Total | AggFunc::Avg)
+            && connection.dialect_ref().sum_counts_infinite_inputs(),
+    )
+}
+
+fn step_hash_agg_entry_payload(
+    registers: &[Register],
+    data: &crate::vdbe::insn::HashAggStepData,
+    entry: &mut HashEntry,
+    connection: &Connection,
+) -> Result<()> {
+    let old = std::mem::take(&mut entry.payload_values);
+    let mut new_payload = crate::alloc::Vec::with_capacity(old.len());
+    let mut iter = old.into_iter();
+    for (agg_idx, agg) in data.aggs.iter().enumerate() {
+        let len = hash_agg_payload_len(agg)?;
+        let mut seg: crate::alloc::Vec<Value> = iter.by_ref().take(len).try_collect()?;
+        if seg.len() != len {
+            return Err(LimboError::InternalError(
+                "HashAggStep: entry payload shorter than aggregate width".to_string(),
+            ));
+        }
+        step_hash_agg_segment(
+            agg,
+            registers,
+            data.agg_arg_start_regs[agg_idx],
+            data.agg_arg_counts[agg_idx],
+            &mut seg,
+            &data.agg_collations[agg_idx],
+            connection,
+        )?;
+        new_payload.extend(seg);
+    }
+    new_payload.extend(iter);
+    entry.payload_values = new_payload;
+    Ok(())
+}
+
+pub fn op_hash_agg_step(
+    _program: &Program,
+    state: &mut ProgramState,
+    insn: &Insn,
+    connection: &Arc<Connection>,
+    pager: &Arc<Pager>,
+) -> InsnResult {
+    load_insn!(HashAggStep { data }, insn);
+
+    let temp_store = connection.get_temp_store();
+    let mem_budget = if matches!(temp_store, crate::TempStore::Memory) {
+        usize::MAX
+    } else {
+        DEFAULT_MEM_BUDGET
+    };
+    if let std::collections::hash_map::Entry::Vacant(e) =
+        state.hash_tables.entry(data.hash_table_id)
+    {
+        let config = HashTableConfig {
+            initial_buckets: 1024,
+            mem_budget,
+            num_keys: data.num_keys,
+            collations: data.collations.try_to_vec()?,
+            temp_store,
+            track_matched: false,
+            partition_count: None,
+        };
+        e.insert(HashTable::new(config, pager.io.clone())?);
+    }
+
+    let key_values = &mut state.distinct_key_values;
+    key_values.truncate(data.num_keys);
+    for (i, dst) in key_values.iter_mut().enumerate() {
+        dst.try_clone_from(state.registers[data.key_start_reg + i].get_value())?;
+    }
+    if key_values.len() < data.num_keys {
+        key_values.try_reserve(data.num_keys)?;
+        for i in key_values.len()..data.num_keys {
+            key_values
+                .push_within_capacity(
+                    state.registers[data.key_start_reg + i]
+                        .get_value()
+                        .try_clone()?,
+                )
+                .unwrap();
+        }
+    }
+    let mut key_refs: SmallVec<[ValueRef; 2]> = SmallVec::with_capacity(data.num_keys);
+    key_refs.extend(key_values.iter().map(|v| v.as_ref()));
+    let hash = hash_join_key(&key_refs, &data.collations);
+
+    // Update in place when the group already has an entry. Re-entry
+    // after an IO yield in the insert path below re-runs this whole op;
+    // with no update applied yet on that path, recomputing is safe.
+    {
+        let hash_table = state
+            .hash_tables
+            .get_mut(&data.hash_table_id)
+            .expect("hash table exists");
+        if let Some(entry) = hash_table.find_entry_mut(hash, &key_refs) {
+            step_hash_agg_entry_payload(&state.registers, data, entry, connection)?;
+            state.pc += 1;
+            return Ok(InsnFunctionStepResult::Step);
+        }
+    }
+
+    drop(key_refs);
+    let mut payload = crate::alloc::Vec::new();
+    for (agg_idx, agg) in data.aggs.iter().enumerate() {
+        let mut seg = crate::alloc::Vec::new();
+        init_agg_payload(agg, &mut seg)?;
+        step_hash_agg_segment(
+            agg,
+            &state.registers,
+            data.agg_arg_start_regs[agg_idx],
+            data.agg_arg_counts[agg_idx],
+            &mut seg,
+            &data.agg_collations[agg_idx],
+            connection,
+        )?;
+        payload.extend(seg);
+    }
+
+    let hash_table = state
+        .hash_tables
+        .get_mut(&data.hash_table_id)
+        .expect("hash table exists");
+    match hash_table.insert_group_entry(hash, key_values.clone(), payload)? {
+        IOResult::Done(()) => {
+            state.pc += 1;
+            Ok(InsnFunctionStepResult::Step)
+        }
+        IOResult::IO(io) => Ok(state.suspend_on_io(io)),
+    }
+}
+
+pub fn op_hash_agg_init(
+    _program: &Program,
+    state: &mut ProgramState,
+    insn: &Insn,
+    _connection: &Arc<Connection>,
+    _pager: &Arc<Pager>,
+) -> InsnResult {
+    load_insn!(HashAggInit { hash_table_id }, insn);
+    if let Some(table) = state.hash_tables.get_mut(hash_table_id) {
+        match table.finalize_build(Some(&mut state.metrics.hash_join))? {
+            IOResult::Done(()) => {}
+            IOResult::IO(io) => {
+                return Ok(state.suspend_on_io(io));
+            }
+        }
+        table.reset_agg_iter();
+    }
+    state.hash_agg_emit_state.remove(hash_table_id);
+    state.pc += 1;
+    Ok(InsnFunctionStepResult::Step)
+}
+
+fn emit_hash_agg_entry(
+    state: &mut ProgramState,
+    data: &crate::vdbe::insn::HashAggNextData,
+    mut entry: HashEntry,
+) -> Result<()> {
+    if entry.key_values.len() != data.num_keys {
+        return Err(LimboError::InternalError(
+            "HashAggNext: entry key count mismatch".to_string(),
+        ));
+    }
+    for i in 0..data.num_keys {
+        state
+            .registers
+            .set_value(data.key_dest_reg + i, entry.key_values[i].clone());
+    }
+    let mut payload_offset = 0;
+    for (agg_idx, agg) in data.aggs.iter().enumerate() {
+        let len = hash_agg_payload_len(agg)?;
+        if len != data.agg_payload_values_count[agg_idx] {
+            return Err(LimboError::InternalError(
+                "HashAggNext: payload width mismatch".to_string(),
+            ));
+        }
+        if payload_offset + len > entry.payload_values.len() {
+            return Err(LimboError::InternalError(
+                "HashAggNext: entry payload shorter than aggregate width".to_string(),
+            ));
+        }
+        let value = finalize_agg_payload(
+            agg,
+            &mut entry.payload_values[payload_offset..payload_offset + len],
+            false,
+            None,
+        )?;
+        state
+            .registers
+            .set_value(data.agg_dest_reg + agg_idx, value);
+        payload_offset += len;
+    }
+    Ok(())
+}
+
+fn merge_hash_agg_partition(
+    entries: Vec<HashEntry>,
+    data: &crate::vdbe::insn::HashAggNextData,
+    pager: &Arc<Pager>,
+) -> Result<crate::alloc::Vec<HashEntry>> {
+    // Temporary table with effectively unlimited budget: merging one
+    // already-spilled partition must not spill recursively.
+    let mut agg_table = HashTable::new(
+        HashTableConfig {
+            initial_buckets: 1024,
+            mem_budget: usize::MAX / 4,
+            num_keys: data.num_keys,
+            collations: data.key_collations.clone(),
+            temp_store: crate::TempStore::Memory,
+            track_matched: false,
+            partition_count: None,
+        },
+        pager.io.clone(),
+    )?;
+    for entry in entries {
+        let mut total_width = 0usize;
+        for agg in data.aggs.iter() {
+            total_width += hash_agg_payload_len(agg)?;
+        }
+        if entry.payload_values.len() < total_width {
+            return Err(LimboError::InternalError(
+                "HashAgg merge: entry payload shorter than aggregate width".to_string(),
+            ));
+        }
+        let key_refs: Vec<ValueRef> = entry.key_values.iter().map(|v| v.as_ref()).collect();
+        if let Some(existing) = agg_table.find_entry_mut(entry.hash, &key_refs) {
+            if existing.payload_values.len() < total_width {
+                return Err(LimboError::InternalError(
+                    "HashAgg merge: existing payload shorter than aggregate width".to_string(),
+                ));
+            }
+            let mut payload_offset = 0;
+            for (agg_idx, agg) in data.aggs.iter().enumerate() {
+                let len = hash_agg_payload_len(agg)?;
+                if len != data.agg_payload_values_count[agg_idx] {
+                    return Err(LimboError::InternalError(
+                        "HashAgg merge: payload width mismatch".to_string(),
+                    ));
+                }
+                if len > 0 {
+                    merge_agg_payload(
+                        agg,
+                        &mut existing.payload_values[payload_offset..payload_offset + len],
+                        &entry.payload_values[payload_offset..payload_offset + len],
+                        &data.agg_collations[agg_idx],
+                    )?;
+                }
+                payload_offset += len;
+            }
+        } else {
+            match agg_table.insert_group_entry(
+                entry.hash,
+                entry.key_values.clone(),
+                entry.payload_values.clone(),
+            )? {
+                IOResult::Done(()) => {}
+                IOResult::IO(_) => {
+                    return Err(LimboError::InternalError(
+                        "HashAgg flush: merge table spilled unexpectedly".to_string(),
+                    ));
+                }
+            }
+        }
+    }
+    Ok(agg_table.drain_entries())
+}
+
+pub fn op_hash_agg_next(
+    _program: &Program,
+    state: &mut ProgramState,
+    insn: &Insn,
+    _connection: &Arc<Connection>,
+    pager: &Arc<Pager>,
+) -> InsnResult {
+    load_insn!(HashAggNext { data }, insn);
+    let Some(table) = state.hash_tables.get_mut(&data.hash_table_id) else {
+        state.pc = data.target_pc.as_offset_int();
+        return Ok(InsnFunctionStepResult::Step);
+    };
+
+    if !table.has_spilled() {
+        let entry = match table.next_agg_entry()? {
+            IOResult::IO(io) => {
+                return Ok(state.suspend_on_io(io));
+            }
+            IOResult::Done(entry) => entry,
+        };
+        let _ = table;
+        return match entry {
+            None => {
+                state.pc = data.target_pc.as_offset_int();
+                Ok(InsnFunctionStepResult::Step)
+            }
+            Some(entry) => {
+                emit_hash_agg_entry(state, data, entry)?;
+                state.pc += 1;
+                Ok(InsnFunctionStepResult::Step)
+            }
+        };
+    }
+
+    loop {
+        let mut emit_state = state
+            .hash_agg_emit_state
+            .remove(&data.hash_table_id)
+            .unwrap_or_default();
+        if emit_state.hash_table_id != data.hash_table_id {
+            emit_state = HashAggEmitState {
+                hash_table_id: data.hash_table_id,
+                ..Default::default()
+            };
+        }
+        if emit_state.entry_idx < emit_state.entries.len() {
+            let entry = emit_state.entries[emit_state.entry_idx].clone();
+            emit_state.entry_idx += 1;
+            state
+                .hash_agg_emit_state
+                .insert(data.hash_table_id, emit_state);
+            emit_hash_agg_entry(state, data, entry)?;
+            state.pc += 1;
+            return Ok(InsnFunctionStepResult::Step);
+        }
+        let partition_count = table.agg_partition_count();
+        if emit_state.partition_idx >= partition_count {
+            state.pc = data.target_pc.as_offset_int();
+            return Ok(InsnFunctionStepResult::Step);
+        }
+        let partition_idx = emit_state.partition_idx;
+        let entries = match table.load_partition_entries(partition_idx)? {
+            IOResult::IO(io) => {
+                state
+                    .hash_agg_emit_state
+                    .insert(data.hash_table_id, emit_state);
+                return Ok(state.suspend_on_io(io));
+            }
+            IOResult::Done(entries) => entries,
+        };
+        emit_state.partition_idx += 1;
+        if entries.is_empty() {
+            state
+                .hash_agg_emit_state
+                .insert(data.hash_table_id, emit_state);
+            continue;
+        }
+        let merged = merge_hash_agg_partition(entries, data, pager)?;
+        emit_state.entries = merged;
+        emit_state.entry_idx = 0;
+        state
+            .hash_agg_emit_state
+            .insert(data.hash_table_id, emit_state);
+    }
+}
+
 pub fn op_hash_build_finalize(
     _program: &Program,
     state: &mut ProgramState,
@@ -20894,6 +21506,394 @@ mod tests {
         assert_eq!(payload[2], Value::from_i64(0)); // count
         assert_eq!(payload[3], Value::from_i64(0)); // pos_inf
         assert_eq!(payload[4], Value::from_i64(0)); // neg_inf
+    }
+
+    fn payload_of(
+        func: &AggFunc,
+        rows: &[Value],
+        collation: &CollationSeq,
+        counts_infinite_inputs: bool,
+    ) -> Result<crate::alloc::Vec<Value>> {
+        let mut payload = crate::alloc::vec![];
+        init_agg_payload(func, &mut payload)?;
+        for value in rows {
+            update_agg_payload(
+                func,
+                value,
+                None,
+                &mut payload,
+                collation,
+                counts_infinite_inputs,
+            )?;
+        }
+        Ok(payload)
+    }
+
+    fn merged_payload(
+        func: &AggFunc,
+        left: &[Value],
+        right: &[Value],
+        collation: &CollationSeq,
+        counts_infinite_inputs: bool,
+    ) -> Result<crate::alloc::Vec<Value>> {
+        let mut dest = payload_of(func, left, collation, counts_infinite_inputs)?;
+        let src = payload_of(func, right, collation, counts_infinite_inputs)?;
+        merge_agg_payload(func, &mut dest, &src, collation)?;
+        Ok(dest)
+    }
+
+    fn merged_final_with(
+        func: &AggFunc,
+        left: &[Value],
+        right: &[Value],
+        collation: &CollationSeq,
+        counts_infinite_inputs: bool,
+    ) -> Result<Value> {
+        let mut dest = merged_payload(func, left, right, collation, counts_infinite_inputs)?;
+        finalize_agg_payload(func, &mut dest, false, None)
+    }
+
+    fn merged_final(func: &AggFunc, left: &[Value], right: &[Value]) -> Result<Value> {
+        merged_final_with(func, left, right, &CollationSeq::BINARY, false)
+    }
+
+    fn sequential_final_with(
+        func: &AggFunc,
+        rows: &[Value],
+        collation: &CollationSeq,
+        counts_infinite_inputs: bool,
+    ) -> Result<Value> {
+        let mut payload = payload_of(func, rows, collation, counts_infinite_inputs)?;
+        finalize_agg_payload(func, &mut payload, false, None)
+    }
+
+    fn sequential_final(func: &AggFunc, rows: &[Value]) -> Result<Value> {
+        sequential_final_with(func, rows, &CollationSeq::BINARY, false)
+    }
+
+    #[test]
+    fn test_merge_agg_payload_count_sum_avg_min_max() {
+        assert_eq!(
+            merged_final(
+                &AggFunc::Count,
+                &[Value::from_i64(1), Value::Null],
+                &[Value::from_i64(2)],
+            )
+            .unwrap(),
+            Value::from_i64(2)
+        );
+        for (func, left, right) in [
+            (
+                AggFunc::Sum,
+                vec![Value::from_i64(1), Value::from_i64(2)],
+                vec![Value::from_i64(3)],
+            ),
+            (
+                AggFunc::Total,
+                vec![Value::from_i64(1), Value::from_i64(2)],
+                vec![Value::from_i64(3)],
+            ),
+            (
+                AggFunc::Avg,
+                vec![Value::from_f64(1.5), Value::from_f64(2.5)],
+                vec![Value::from_i64(5)],
+            ),
+            (
+                AggFunc::Min,
+                vec![Value::build_text("b".to_owned()), Value::from_i64(7)],
+                vec![Value::build_text("a".to_owned())],
+            ),
+            (
+                AggFunc::Max,
+                vec![Value::from_i64(7)],
+                vec![Value::from_i64(9), Value::from_i64(1)],
+            ),
+        ] {
+            let mut all = left.clone();
+            all.extend(right.iter().cloned());
+            assert_eq!(
+                merged_final(&func, &left, &right).unwrap(),
+                sequential_final(&func, &all).unwrap(),
+                "{func:?}"
+            );
+        }
+        assert_eq!(
+            merged_final(
+                &AggFunc::Sum,
+                &[Value::from_f64(1.5)],
+                &[Value::from_i64(2)],
+            )
+            .unwrap(),
+            Value::from_f64(3.5)
+        );
+        // Integer overflow across the merge is reported at finalize,
+        // exactly as in the sequential path.
+        assert!(matches!(
+            merged_final(
+                &AggFunc::Sum,
+                &[Value::from_i64(i64::MAX)],
+                &[Value::from_i64(1)],
+            ),
+            Err(LimboError::IntegerOverflow)
+        ));
+        assert!(matches!(
+            sequential_final(
+                &AggFunc::Sum,
+                &[Value::from_i64(i64::MAX), Value::from_i64(1)],
+            ),
+            Err(LimboError::IntegerOverflow)
+        ));
+        // Aggregates without a payload merge are refused at merge time.
+        assert!(matches!(
+            merged_payload(
+                &AggFunc::GroupConcat,
+                &[Value::build_text("a".to_owned())],
+                &[Value::build_text("b".to_owned())],
+                &CollationSeq::BINARY,
+                false,
+            ),
+            Err(LimboError::InternalError(_))
+        ));
+    }
+
+    #[test]
+    fn test_merge_agg_payload_nan_propagates() {
+        for func in [AggFunc::Sum, AggFunc::Total] {
+            // A NaN partition (Inf + -Inf) poisons any dest, and a NaN
+            // dest stays NaN; both match sequential replay.
+            for (left, right) in [
+                (
+                    vec![Value::from_f64(1.5)],
+                    vec![
+                        Value::from_f64(f64::INFINITY),
+                        Value::from_f64(f64::NEG_INFINITY),
+                    ],
+                ),
+                (
+                    vec![
+                        Value::from_f64(f64::INFINITY),
+                        Value::from_f64(f64::NEG_INFINITY),
+                    ],
+                    vec![Value::from_f64(1.5)],
+                ),
+                (
+                    vec![],
+                    vec![
+                        Value::from_f64(f64::INFINITY),
+                        Value::from_f64(f64::NEG_INFINITY),
+                    ],
+                ),
+            ] {
+                let mut all = left.clone();
+                all.extend(right.iter().cloned());
+                assert_eq!(
+                    merged_final(&func, &left, &right).unwrap(),
+                    sequential_final(&func, &all).unwrap(),
+                    "{func:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn test_merge_agg_payload_overflow_semantics() {
+        // Merge itself succeeds; the overflow error surfaces at finalize.
+        let mut dest = merged_payload(
+            &AggFunc::Sum,
+            &[Value::from_i64(i64::MAX)],
+            &[Value::from_i64(1)],
+            &CollationSeq::BINARY,
+            false,
+        )
+        .unwrap();
+        assert!(matches!(
+            finalize_agg_payload(&AggFunc::Sum, &mut dest, false, None),
+            Err(LimboError::IntegerOverflow)
+        ));
+        // An overflowed integer partition merged into a float dest does
+        // not resurrect the overflow error (replayed integer rows onto a
+        // float accumulator never set it).
+        let merged = merged_final(
+            &AggFunc::Sum,
+            &[Value::from_f64(1.5)],
+            &[Value::from_i64(i64::MAX), Value::from_i64(1)],
+        )
+        .unwrap();
+        let sequential = sequential_final(
+            &AggFunc::Sum,
+            &[
+                Value::from_f64(1.5),
+                Value::from_i64(i64::MAX),
+                Value::from_i64(1),
+            ],
+        )
+        .unwrap();
+        let (merged_f, sequential_f) = (merged.to_float_or_zero(), sequential.to_float_or_zero());
+        assert!(
+            (merged_f - sequential_f).abs() <= sequential_f.abs() * 1e-12,
+            "merged {merged_f} vs sequential {sequential_f}"
+        );
+        // Documented deviation: cancellation across the partition
+        // boundary reports overflow where sequential replay succeeds.
+        assert!(matches!(
+            merged_final(
+                &AggFunc::Sum,
+                &[Value::from_i64(-i64::MAX)],
+                &[Value::from_i64(i64::MAX), Value::from_i64(1)],
+            ),
+            Err(LimboError::IntegerOverflow)
+        ));
+        assert_eq!(
+            sequential_final(
+                &AggFunc::Sum,
+                &[
+                    Value::from_i64(-i64::MAX),
+                    Value::from_i64(i64::MAX),
+                    Value::from_i64(1),
+                ],
+            )
+            .unwrap(),
+            Value::from_i64(1)
+        );
+    }
+
+    #[test]
+    fn test_merge_agg_payload_pg_infinite_counts() {
+        for (left, right) in [
+            (
+                vec![Value::from_f64(1.0)],
+                vec![Value::from_f64(f64::INFINITY)],
+            ),
+            (
+                vec![Value::from_f64(f64::INFINITY)],
+                vec![Value::from_f64(f64::NEG_INFINITY)],
+            ),
+        ] {
+            let mut all = left.clone();
+            all.extend(right.iter().cloned());
+            assert_eq!(
+                merged_final_with(&AggFunc::Sum, &left, &right, &CollationSeq::BINARY, true)
+                    .unwrap(),
+                sequential_final_with(&AggFunc::Sum, &all, &CollationSeq::BINARY, true).unwrap()
+            );
+        }
+    }
+
+    #[test]
+    fn test_merge_agg_payload_empty_and_null_partitions() {
+        for func in [AggFunc::Sum, AggFunc::Avg] {
+            assert_eq!(
+                merged_final(&func, &[], &[Value::from_i64(1), Value::from_i64(2)]).unwrap(),
+                sequential_final(&func, &[Value::from_i64(1), Value::from_i64(2)]).unwrap(),
+                "{func:?} empty dest"
+            );
+            assert_eq!(
+                merged_final(&func, &[Value::from_i64(1), Value::from_i64(2)], &[]).unwrap(),
+                sequential_final(&func, &[Value::from_i64(1), Value::from_i64(2)]).unwrap(),
+                "{func:?} empty src"
+            );
+        }
+        assert_eq!(
+            merged_final(
+                &AggFunc::Sum,
+                &[Value::Null, Value::Null],
+                &[Value::from_i64(1)],
+            )
+            .unwrap(),
+            Value::from_i64(1)
+        );
+        assert_eq!(
+            merged_final(&AggFunc::Min, &[], &[Value::build_text("a".to_owned())],).unwrap(),
+            Value::build_text("a".to_owned())
+        );
+        // Chained merges match sequential replay.
+        let mut dest = payload_of(
+            &AggFunc::Sum,
+            &[Value::from_i64(1)],
+            &CollationSeq::BINARY,
+            false,
+        )
+        .unwrap();
+        for rows in [&[Value::from_i64(2)][..], &[Value::from_i64(3)][..]] {
+            let src = payload_of(&AggFunc::Sum, rows, &CollationSeq::BINARY, false).unwrap();
+            merge_agg_payload(&AggFunc::Sum, &mut dest, &src, &CollationSeq::BINARY).unwrap();
+        }
+        assert_eq!(
+            finalize_agg_payload(&AggFunc::Sum, &mut dest, false, None).unwrap(),
+            Value::from_i64(6)
+        );
+        // Large float merge takes the identical KBN steps as sequential.
+        assert_eq!(
+            merged_final(
+                &AggFunc::Sum,
+                &[Value::from_f64(1e16)],
+                &[Value::from_f64(1.0)],
+            )
+            .unwrap(),
+            sequential_final(
+                &AggFunc::Sum,
+                &[Value::from_f64(1e16), Value::from_f64(1.0)]
+            )
+            .unwrap()
+        );
+    }
+
+    #[test]
+    fn test_merge_agg_payload_collation_and_validation() {
+        assert_eq!(
+            merged_final_with(
+                &AggFunc::Min,
+                &[Value::build_text("B".to_owned())],
+                &[Value::build_text("a".to_owned())],
+                &CollationSeq::NOCASE,
+                false,
+            )
+            .unwrap(),
+            Value::build_text("a".to_owned())
+        );
+        assert_eq!(
+            merged_final_with(
+                &AggFunc::Max,
+                &[Value::build_text("a".to_owned())],
+                &[Value::build_text("B".to_owned())],
+                &CollationSeq::NOCASE,
+                false,
+            )
+            .unwrap(),
+            Value::build_text("B".to_owned())
+        );
+        // Short dest payloads and non-integer count slots are refused.
+        let mut short_dest = crate::alloc::vec![Value::from_i64(1)];
+        let src = payload_of(
+            &AggFunc::Sum,
+            &[Value::from_i64(1)],
+            &CollationSeq::BINARY,
+            false,
+        )
+        .unwrap();
+        assert!(matches!(
+            merge_agg_payload(&AggFunc::Sum, &mut short_dest, &src, &CollationSeq::BINARY),
+            Err(LimboError::InternalError(_))
+        ));
+        let mut dest = payload_of(
+            &AggFunc::Sum,
+            &[Value::from_i64(1)],
+            &CollationSeq::BINARY,
+            false,
+        )
+        .unwrap();
+        let mut bad_src = payload_of(
+            &AggFunc::Sum,
+            &[Value::from_i64(1)],
+            &CollationSeq::BINARY,
+            false,
+        )
+        .unwrap();
+        bad_src[4] = Value::build_text("x".to_owned());
+        assert!(matches!(
+            merge_agg_payload(&AggFunc::Sum, &mut dest, &bad_src, &CollationSeq::BINARY),
+            Err(LimboError::InternalError(_))
+        ));
     }
 
     #[test]

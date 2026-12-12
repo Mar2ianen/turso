@@ -2251,6 +2251,7 @@ impl ProgramBuilder {
                 }
                 Insn::HashNext { target_pc, .. } => resolve(target_pc, "HashNext")?,
                 Insn::HashDistinct { data } => resolve(&mut data.target_pc, "HashDistinct")?,
+                Insn::HashAggNext { data } => resolve(&mut data.target_pc, "HashAggNext")?,
                 Insn::HashScanUnmatched { target_pc, .. } => {
                     resolve(target_pc, "HashScanUnmatched")?
                 }

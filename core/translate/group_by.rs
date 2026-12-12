@@ -1,5 +1,6 @@
 use crate::alloc::TursoIteratorExt;
 use crate::ast::{self, SortOrder};
+use crate::function::AggFunc;
 use crate::translate::expr_context::ExprContext;
 
 use super::{
@@ -29,7 +30,7 @@ use crate::{
     util::exprs_are_equivalent,
     vdbe::{
         builder::{CursorType, ProgramBuilder},
-        insn::{Insn, SorterOpenData},
+        insn::{HashAggNextData, Insn, SorterOpenData},
         BranchOffset,
     },
     Result,
@@ -142,7 +143,107 @@ impl EmitGroupBy {
         // END BLOCK
 
         let reg_sorter_key = program.alloc_register();
-        let column_count = if !group_by.sort_elided {
+        // Opt-in hash aggregation (`TURSO_HASH_AGG=1` at prepare time).
+        // The gate is deliberately narrow: only aggregates whose payloads
+        // can be merged across spill partitions, no DISTINCT/FILTER/
+        // ordered-set aggregates, no grouped-output subqueries, and the
+        // non-aggregate expressions must be exactly the GROUP BY keys so
+        // the key registers line up with the key collations.
+        let can_use_hash_aggregation = 'hash_agg: {
+            if std::env::var("TURSO_HASH_AGG").as_deref() != Ok("1") {
+                break 'hash_agg false;
+            }
+            if group_by.sort_elided || group_by.exprs.is_empty() {
+                break 'hash_agg false;
+            }
+            // Hash emit order is arbitrary. Only use it when an ORDER BY
+            // remains for the sorter above the emit phase to provide the
+            // output order deterministically. This also excludes queries
+            // whose ORDER BY was eliminated in favour of GROUP BY sorter
+            // order (plan.order_by is empty by translate time then) and
+            // queries with no ORDER BY at all, whose sorter-sorted group
+            // output order we preserve.
+            if plan.order_by.is_empty() {
+                break 'hash_agg false;
+            }
+            if plan.aggregates.is_empty() {
+                break 'hash_agg false;
+            }
+            if !group_by.columns_read_by_group_subqueries.is_empty() {
+                break 'hash_agg false;
+            }
+            // SELECT DISTINCT dedup emits HashDistinct against a label
+            // only the sorter output subroutine defines; the hash emit
+            // phase must not be selected for DISTINCT queries.
+            if !matches!(plan.distinctness, Distinctness::NonDistinct) {
+                break 'hash_agg false;
+            }
+            // Grouped-output subqueries are emitted by the sorter output
+            // subroutine, which the hash phase bypasses. This also covers
+            // subqueries reading only an aggregate (no table columns).
+            if plan
+                .non_from_clause_subqueries
+                .iter()
+                .any(|q| q.eval_phase == SubqueryEvalPhase::GroupedOutput)
+            {
+                break 'hash_agg false;
+            }
+            if let Some(having) = &group_by.having {
+                for expr in having.iter() {
+                    let mut has_subquery = false;
+                    walk_expr(expr, &mut |e: &ast::Expr| {
+                        if matches!(
+                            e,
+                            ast::Expr::Subquery(_)
+                                | ast::Expr::InSelect { .. }
+                                | ast::Expr::Exists(_)
+                                | ast::Expr::SubqueryResult { .. }
+                        ) {
+                            has_subquery = true;
+                        }
+                        Ok(WalkControl::Continue)
+                    })
+                    .expect("walking a HAVING expression cannot fail");
+                    if has_subquery {
+                        break 'hash_agg false;
+                    }
+                }
+            }
+            let all_non_aggs_in_group_by = t_ctx
+                .non_aggregate_expressions
+                .iter()
+                .all(|(expr, _)| group_by.exprs.iter().any(|g| exprs_are_equivalent(expr, g)));
+            let all_group_by_in_non_aggs = group_by.exprs.iter().all(|g| {
+                t_ctx
+                    .non_aggregate_expressions
+                    .iter()
+                    .any(|(expr, _)| exprs_are_equivalent(expr, g))
+            });
+            if !all_non_aggs_in_group_by || !all_group_by_in_non_aggs {
+                break 'hash_agg false;
+            }
+            if plan.aggregates.iter().any(|agg| {
+                agg.filter_expr.is_some()
+                    || agg.order_cursor.is_some()
+                    || agg.fraction_reg.is_some()
+                    || !agg.order_by().is_empty()
+                    || !matches!(agg.distinctness, Distinctness::NonDistinct)
+                    || !matches!(
+                        agg.func,
+                        AggFunc::Count
+                            | AggFunc::Count0
+                            | AggFunc::Sum
+                            | AggFunc::Total
+                            | AggFunc::Avg
+                            | AggFunc::Min
+                            | AggFunc::Max
+                    )
+            }) {
+                break 'hash_agg false;
+            }
+            true
+        };
+        let column_count = if !group_by.sort_elided && !can_use_hash_aggregation {
             // Sorter path: store only unique leaf columns from aggregate args
             // instead of pre-computed expression results.
             t_ctx.agg_leaf_columns = collect_agg_leaf_columns(&plan.aggregates, plan)?;
@@ -152,7 +253,75 @@ impl EmitGroupBy {
         };
         let reg_group_by_source_cols_start = program.alloc_registers(column_count);
 
-        let row_source = if !group_by.sort_elided {
+        let row_source = if can_use_hash_aggregation {
+            let hash_table_id = program.alloc_hash_table_id();
+            let key_start_reg = reg_group_by_source_cols_start;
+            let key_count = group_by.exprs.len();
+            let key_collations: Vec<CollationSeq> = group_by
+                .exprs
+                .iter()
+                .map(|expr| {
+                    ExprContext::new(Some(&plan.table_references), &t_ctx.resolver)
+                        .expr_collation(expr)
+                })
+                .collect::<Result<Vec<_>>>()?;
+            let agg_args_start =
+                reg_group_by_source_cols_start + t_ctx.non_aggregate_expressions.len();
+            let mut agg_arg_start_regs = Vec::new();
+            let mut agg_arg_counts = Vec::new();
+            let mut agg_collations = Vec::new();
+            let mut agg_payload_values_count = Vec::new();
+            let mut cur_reg = agg_args_start;
+            for agg in &plan.aggregates {
+                agg_arg_start_regs.push(cur_reg);
+                agg_arg_counts.push(agg.args.len());
+                cur_reg += agg.args.len();
+                let collation = if matches!(agg.func, AggFunc::Min | AggFunc::Max) {
+                    if let Some(expr) = agg.args.first() {
+                        ExprContext::new(Some(&plan.table_references), &t_ctx.resolver)
+                            .expr_collation(expr)?
+                    } else {
+                        CollationSeq::BINARY
+                    }
+                } else {
+                    CollationSeq::BINARY
+                };
+                agg_collations.push(collation);
+                agg_payload_values_count.push(hash_agg_payload_len(&agg.func)?);
+            }
+            let mut result_key_indices = Vec::new();
+            for (expr, in_result) in t_ctx.non_aggregate_expressions.iter() {
+                if *in_result {
+                    let idx = group_by
+                        .exprs
+                        .iter()
+                        .position(|g| exprs_are_equivalent(expr, g))
+                        .ok_or_else(|| {
+                            crate::LimboError::InternalError(
+                                "non-aggregate expression must be in GROUP BY keys (checked in hash aggregation gate)"
+                                    .to_string(),
+                            )
+                        })?;
+                    result_key_indices.push(idx);
+                }
+            }
+            GroupByRowSource::HashAgg(Box::new(HashAggData {
+                hash_table_id,
+                key_start_reg,
+                key_count,
+                key_collations,
+                agg_arg_start_regs,
+                agg_arg_counts,
+                agg_funcs: plan.aggregates.iter().map(|agg| agg.func.clone()).collect(),
+                agg_collations,
+                agg_payload_values_count,
+                result_key_indices,
+                non_agg_start_reg: reg_non_aggregate_exprs_acc,
+                agg_start_reg: t_ctx
+                    .reg_agg_start
+                    .expect("aggregate registers must be initialized"),
+            }))
+        } else if !group_by.sort_elided {
             let sort_order = &group_by.sort_order;
             let sort_cursor = program.alloc_cursor_id(CursorType::Sorter);
             // Should work the same way as Order By
@@ -227,13 +396,14 @@ impl EmitGroupBy {
             },
         });
 
-        program.add_comment(program.offset(), "go to clear accumulator subroutine");
-
         let reg_subrtn_acc_clear_return_offset = program.alloc_register();
-        program.emit_insn(Insn::Gosub {
-            target_pc: label_subrtn_acc_clear,
-            return_reg: reg_subrtn_acc_clear_return_offset,
-        });
+        if !matches!(row_source, GroupByRowSource::HashAgg(_)) {
+            program.add_comment(program.offset(), "go to clear accumulator subroutine");
+            program.emit_insn(Insn::Gosub {
+                target_pc: label_subrtn_acc_clear,
+                return_reg: reg_subrtn_acc_clear_return_offset,
+            });
+        }
 
         t_ctx.meta_group_by = Some(GroupByMetadata {
             row_source,
@@ -686,6 +856,39 @@ pub enum GroupByRowSource {
         /// is processed.
         start_reg_dest: usize,
     },
+    HashAgg(Box<HashAggData>),
+}
+
+/// Metadata and registers for hash-based GROUP BY aggregation. Keys are
+/// stored at `key_start_reg` in GROUP BY expression order (the main loop
+/// writes non-aggregate expressions in that order first); aggregate
+/// arguments follow in the source register block.
+#[derive(Debug)]
+pub struct HashAggData {
+    pub hash_table_id: usize,
+    pub key_start_reg: usize,
+    pub key_count: usize,
+    pub key_collations: Vec<CollationSeq>,
+    pub agg_arg_start_regs: Vec<usize>,
+    pub agg_arg_counts: Vec<usize>,
+    pub agg_funcs: Vec<AggFunc>,
+    pub agg_collations: Vec<CollationSeq>,
+    pub agg_payload_values_count: Vec<usize>,
+    /// Maps each in-result non-aggregate expression to its GROUP BY key index.
+    pub result_key_indices: Vec<usize>,
+    pub non_agg_start_reg: usize,
+    pub agg_start_reg: usize,
+}
+
+fn hash_agg_payload_len(func: &AggFunc) -> Result<usize> {
+    crate::vdbe::execute::agg_payload_width(func)
+        .or(match func {
+            AggFunc::Min | AggFunc::Max => Some(1),
+            _ => None,
+        })
+        .ok_or_else(|| {
+            crate::LimboError::InternalError(format!("{func:?} does not support hash aggregation"))
+        })
 }
 
 /// Emits bytecode for processing a single GROUP BY group.
@@ -729,6 +932,9 @@ pub fn group_by_process_single_group(
         }
 
         GroupByRowSource::MainLoop { start_reg_src, .. } => *start_reg_src,
+        GroupByRowSource::HashAgg(_) => {
+            unreachable!("hash aggregation does not use group_by_process_single_group")
+        }
     };
 
     let compare_key_info = group_by
@@ -804,6 +1010,9 @@ pub fn group_by_process_single_group(
     );
 
     match &row_source {
+        GroupByRowSource::HashAgg(_) => {
+            unreachable!("hash aggregation does not use group_by_process_single_group")
+        }
         GroupByRowSource::Sorter { pseudo_cursor, .. } => {
             // Read leaf columns from the pseudo cursor and cache them so that
             // translate_expr can resolve column references during expression evaluation.
@@ -951,6 +1160,9 @@ pub fn group_by_process_single_group(
 
     // Read non-aggregate columns from the current row
     match row_source {
+        GroupByRowSource::HashAgg(_) => {
+            unreachable!("hash aggregation does not use group_by_process_single_group")
+        }
         GroupByRowSource::Sorter {
             pseudo_cursor,
             start_reg_dest,
@@ -1042,6 +1254,138 @@ pub fn group_by_agg_phase(
             label_sort_loop_end,
         );
     }
+    Ok(())
+}
+
+/// Emit phase for hash aggregation: finalize the build, then loop over
+/// emitted groups, applying HAVING and the usual result/ORDER BY sorter
+/// emission per group.
+pub fn group_by_emit_hash_agg_phase<'a>(
+    program: &mut ProgramBuilder,
+    t_ctx: &mut TranslateCtx<'a>,
+    plan: &'a SelectPlan,
+) -> Result<()> {
+    let group_by = plan.group_by.as_ref().expect("group by not found");
+    let GroupByMetadata { row_source, .. } = t_ctx
+        .meta_group_by
+        .as_ref()
+        .expect("group by metadata not found");
+    let GroupByRowSource::HashAgg(data) = row_source else {
+        unreachable!("hash aggregation row source not set");
+    };
+    let HashAggData {
+        hash_table_id,
+        key_start_reg,
+        key_count,
+        key_collations,
+        agg_payload_values_count,
+        agg_funcs,
+        agg_collations,
+        result_key_indices,
+        non_agg_start_reg,
+        agg_start_reg,
+        ..
+    } = data.as_ref();
+
+    program.emit_insn(Insn::HashAggInit {
+        hash_table_id: *hash_table_id,
+    });
+
+    let label_loop_start = program.allocate_label();
+    let label_loop_end = program.allocate_label();
+    program.preassign_label_to_next_insn(label_loop_start);
+
+    program.emit_insn(Insn::HashAggNext {
+        data: Box::new(HashAggNextData {
+            hash_table_id: *hash_table_id,
+            key_dest_reg: *key_start_reg,
+            num_keys: *key_count,
+            key_collations: key_collations.clone(),
+            agg_dest_reg: *agg_start_reg,
+            agg_payload_values_count: agg_payload_values_count.clone(),
+            aggs: agg_funcs.clone(),
+            agg_collations: agg_collations.clone(),
+            target_pc: label_loop_end,
+        }),
+    });
+
+    let mut result_reg_idx = 0;
+    for (expr, in_result) in t_ctx.non_aggregate_expressions.iter() {
+        if !*in_result {
+            continue;
+        }
+        let key_idx = result_key_indices[result_reg_idx];
+        program.emit_insn(Insn::Copy {
+            src_reg: *key_start_reg + key_idx,
+            dst_reg: *non_agg_start_reg + result_reg_idx,
+            extra_amount: 0,
+        });
+        t_ctx.resolver.cache_expr_reg(
+            std::borrow::Cow::Borrowed(expr),
+            *non_agg_start_reg + result_reg_idx,
+        );
+        result_reg_idx += 1;
+    }
+
+    for (i, agg) in plan.aggregates.iter().enumerate() {
+        t_ctx.resolver.cache_expr_reg(
+            std::borrow::Cow::Borrowed(&agg.original_expr),
+            *agg_start_reg + i,
+        );
+    }
+    t_ctx.resolver.enable_expr_to_reg_cache();
+
+    if let Some(having) = &group_by.having {
+        for expr in having.iter() {
+            let if_true_target = program.allocate_label();
+            translate_condition_expr(
+                program,
+                &plan.table_references,
+                expr,
+                ConditionMetadata {
+                    jump_if_condition_is_true: false,
+                    jump_target_when_false: label_loop_start,
+                    jump_target_when_true: if_true_target,
+                    jump_target_when_null: label_loop_start,
+                },
+                &t_ctx.resolver,
+            )?;
+            program.preassign_label_to_next_insn(if_true_target);
+        }
+    }
+
+    match plan.order_by.is_empty() {
+        true => {
+            emit_select_result(
+                program,
+                &t_ctx.resolver,
+                plan,
+                Some(label_loop_end),
+                Some(label_loop_start),
+                t_ctx.reg_nonagg_emit_once_flag,
+                t_ctx.reg_offset,
+                t_ctx
+                    .reg_result_cols_start
+                    .expect("result column registers must be initialized"),
+                t_ctx.limit_ctx,
+            )?;
+            program.emit_insn(Insn::Goto {
+                target_pc: label_loop_start,
+            });
+        }
+        false => {
+            EmitOrderBy::sorter_insert(program, t_ctx, plan)?;
+            program.emit_insn(Insn::Goto {
+                target_pc: label_loop_start,
+            });
+        }
+    }
+
+    program.preassign_label_to_next_insn(label_loop_end);
+    program.emit_insn(Insn::HashClose {
+        hash_table_id: *hash_table_id,
+    });
+
     Ok(())
 }
 
