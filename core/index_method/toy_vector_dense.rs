@@ -150,6 +150,9 @@ impl IndexMethodAttachment for VectorDenseIndexMethodAttachment {
             patterns: self.patterns.as_slice(),
             backing_btree: false,
             results_materialized: true,
+            // No backing store: all persistent state is the table itself,
+            // and the RAM cache is invalidated on every write, so there
+            // are no transactional conflicts to declare (sparse precedent).
             mvcc_support: super::IndexMethodMvccSupport::TransactionalBackingStore,
         }
     }
@@ -169,10 +172,7 @@ impl IndexMethodAttachment for VectorDenseIndexMethodAttachment {
     }
 
     fn eqp_suffix(&self) -> &str {
-        // SAFETY of contract: approximate cache ranked candidates only.
-        // The suffix is a static literal per mode; leaks are avoided by
-        // returning different literals through a thread-local is overkill
-        // here — instead the attachment stores the suffix string.
+        // Static literals only; approx mode is disclosed in EQP.
         match self.oversample {
             Some(_) => " (approx)",
             None => "",
@@ -232,6 +232,12 @@ pub struct VectorDenseIndexMethodCursor {
     prefix_explicit: bool,
     /// Effective prefix for the in-flight search (default clamped to dims).
     effective_prefix: usize,
+    /// Transaction mode captured at open_read. Cache publishes are
+    /// only allowed in Read mode: publishing a segment built from a
+    /// write transaction's uncommitted rows under the last-committed
+    /// WAL position (or an MVCC begin_ts that survives savepoint
+    /// rollback) would poison later readers after rollback.
+    tx_mode: Option<super::IndexMethodTransactionMode>,
     main_btree: Option<Box<dyn CursorTrait>>,
     snapshot: Option<PrefixCacheSnapshot>,
     identity: Option<CacheIdentity>,
@@ -264,6 +270,7 @@ impl VectorDenseIndexMethodCursor {
             prefix,
             prefix_explicit,
             effective_prefix: prefix,
+            tx_mode: None,
             main_btree: None,
             snapshot: None,
             identity: None,
@@ -377,6 +384,9 @@ impl IndexMethodCursor for VectorDenseIndexMethodCursor {
     }
 
     fn open_read(&mut self, context: &IndexMethodContext) -> IOResultOr<()> {
+        self.tx_mode = Some(context.transaction_mode());
+        self.search_state = None;
+        self.search_result.clear();
         self.main_btree = Some(context.open_table_cursor(&self.configuration.table_name)?);
         self.snapshot = Some(match context.snapshot() {
             IndexMethodSnapshotIdentity::Wal {
@@ -415,8 +425,23 @@ impl IndexMethodCursor for VectorDenseIndexMethodCursor {
         Ok(IOResult::Done(()))
     }
 
+    fn on_transaction_rolled_back(&mut self, _context: &IndexMethodContext) {
+        self.cache.invalidate_all();
+    }
+
+    fn on_savepoint_rolled_back(&mut self, _context: &IndexMethodContext) {
+        self.cache.invalidate_all();
+    }
+
+    fn abort_statement(&mut self, _context: &IndexMethodContext) {
+        self.cache.invalidate_all();
+    }
+
     fn close(&mut self, _context: &IndexMethodContext) {
         self.main_btree = None;
+        self.search_state = None;
+        self.search_result.clear();
+        self.tx_mode = None;
     }
 
     fn query_start(&mut self, values: &[crate::vdbe::Register]) -> IOResultOr<bool> {
@@ -512,8 +537,10 @@ impl IndexMethodCursor for VectorDenseIndexMethodCursor {
                     };
                     let record = return_if_io!(main.record());
                     let Some(record) = record else {
-                        search.step = SearchStep::BuildFinish;
-                        continue;
+                        return Err(LimboError::Corrupt(
+                            "toy_vector_dense corrupted: row missing during build scan".to_string(),
+                        )
+                        .into());
                     };
                     let mut owned = None;
                     let vector = decode_dense_vector(
@@ -560,13 +587,21 @@ impl IndexMethodCursor for VectorDenseIndexMethodCursor {
                             total_norm: r.total_norm,
                         })
                         .collect();
+                    // Never publish rows built from a write
+                    // transaction: its snapshot token is the last
+                    // committed position, so rolled-back writes
+                    // would poison post-rollback readers (B1).
+                    // The current query still ranks from build_rows.
+                    let publishable = self.tx_mode == Some(super::IndexMethodTransactionMode::Read);
                     match self.cache.stage(self.effective_prefix, &staged_rows) {
-                        Ok(staged) => {
+                        Ok(staged) if publishable => {
                             let _ = self.cache.publish(staged, snapshot, identity);
                         }
-                        Err(e) => {
+                        Ok(_) => {}
+                        Err(e) if publishable => {
                             return Err(LimboError::ConversionError(e.to_string()).into());
                         }
+                        Err(_) => {}
                     }
                     let rows: Vec<(i64, Vec<f32>, f32, f32)> = search
                         .build_rows

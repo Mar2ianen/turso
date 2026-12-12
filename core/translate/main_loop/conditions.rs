@@ -196,14 +196,14 @@ fn emit_index_method_predicate(
         program,
         false,
         crate::translate::eqp::EqpDetail::IndexMethod {
-            method: query
-                .index
-                .index_method
-                .as_ref()
-                .unwrap()
-                .definition()
-                .method_name
-                .to_string(),
+            method: {
+                let attachment = query.index.index_method.as_ref().unwrap();
+                format!(
+                    "{}{}",
+                    attachment.definition().method_name,
+                    attachment.eqp_suffix()
+                )
+            },
             estimate: None,
         }
     );
