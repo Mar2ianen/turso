@@ -1,4 +1,4 @@
-//! Scalar oracles and AVX2 kernels for batch f32 operations.
+//! Scalar oracles and SIMD kernels (AVX2, AVX-512, NEON, WASM-SIMD128) for batch f32 operations.
 //!
 //! Dispatch mirrors the Float8 kernel pattern: runtime feature
 //! detection cached in a `OnceLock`, unaligned loads, scalar tails.
@@ -7,9 +7,12 @@
 
 #[cfg(any(
     all(target_arch = "x86_64", feature = "simd"),
-    all(target_arch = "x86_64", feature = "avx512"),
-    target_arch = "aarch64",
-    all(target_arch = "wasm32", target_feature = "simd128")
+    all(
+        target_arch = "x86_64",
+        feature = "avx512",
+        any(nightly, avx512_unstable)
+    ),
+    all(target_arch = "aarch64", feature = "simd")
 ))]
 use std::sync::OnceLock;
 
@@ -38,7 +41,11 @@ fn avx2_available() -> bool {
     *AVAILABLE.get_or_init(|| std::is_x86_feature_detected!("avx2"))
 }
 
-#[cfg(all(target_arch = "x86_64", feature = "avx512"))]
+#[cfg(all(
+    target_arch = "x86_64",
+    feature = "avx512",
+    any(nightly, avx512_unstable)
+))]
 fn avx512_available() -> bool {
     static AVAILABLE: OnceLock<bool> = OnceLock::new();
     *AVAILABLE.get_or_init(|| {
@@ -52,13 +59,19 @@ fn neon_available() -> bool {
     *AVAILABLE.get_or_init(|| std::arch::is_aarch64_feature_detected!("neon"))
 }
 
+// Compile-time guarantee: this path only exists when the target really
+// has SIMD128; non-SIMD WASM engines reject the module at validation.
 #[cfg(all(target_arch = "wasm32", target_feature = "simd128"))]
 fn simd128_available() -> bool {
     true
 }
 
 pub(crate) fn sum(data: &[f32]) -> f32 {
-    #[cfg(all(target_arch = "x86_64", feature = "avx512"))]
+    #[cfg(all(
+        target_arch = "x86_64",
+        feature = "avx512",
+        any(nightly, avx512_unstable)
+    ))]
     {
         // SAFETY: availability checked above; kernel reads within
         // `data` using unaligned loads and a scalar tail.
@@ -68,18 +81,21 @@ pub(crate) fn sum(data: &[f32]) -> f32 {
     }
     #[cfg(all(target_arch = "x86_64", feature = "simd"))]
     {
+        // SAFETY: availability checked above.
         if avx2_available() {
             return unsafe { sum_avx2(data) };
         }
     }
     #[cfg(all(target_arch = "aarch64", feature = "simd"))]
     {
+        // SAFETY: availability checked above.
         if neon_available() {
             return unsafe { sum_neon(data) };
         }
     }
     #[cfg(all(target_arch = "wasm32", target_feature = "simd128"))]
     {
+        // SAFETY: compile-time target-feature guarantee (see simd128_available).
         if simd128_available() {
             return unsafe { sum_wasm(data) };
         }
@@ -88,7 +104,11 @@ pub(crate) fn sum(data: &[f32]) -> f32 {
 }
 
 pub(crate) fn count_gt(data: &[f32], threshold: f32) -> usize {
-    #[cfg(all(target_arch = "x86_64", feature = "avx512"))]
+    #[cfg(all(
+        target_arch = "x86_64",
+        feature = "avx512",
+        any(nightly, avx512_unstable)
+    ))]
     {
         if avx512_available() {
             // SAFETY: availability checked above.
@@ -97,18 +117,21 @@ pub(crate) fn count_gt(data: &[f32], threshold: f32) -> usize {
     }
     #[cfg(all(target_arch = "x86_64", feature = "simd"))]
     {
+        // SAFETY: availability checked above.
         if avx2_available() {
             return unsafe { count_gt_avx2(data, threshold) };
         }
     }
     #[cfg(all(target_arch = "aarch64", feature = "simd"))]
     {
+        // SAFETY: availability checked above.
         if neon_available() {
             return unsafe { count_gt_neon(data, threshold) };
         }
     }
     #[cfg(all(target_arch = "wasm32", target_feature = "simd128"))]
     {
+        // SAFETY: compile-time target-feature guarantee (see simd128_available).
         if simd128_available() {
             return unsafe { count_gt_wasm(data, threshold) };
         }
@@ -175,7 +198,11 @@ unsafe fn count_gt_avx2(data: &[f32], threshold: f32) -> usize {
     count
 }
 
-#[cfg(all(target_arch = "x86_64", feature = "avx512"))]
+#[cfg(all(
+    target_arch = "x86_64",
+    feature = "avx512",
+    any(nightly, avx512_unstable)
+))]
 #[target_feature(enable = "avx512f,avx512bw")]
 unsafe fn sum_avx512(data: &[f32]) -> f32 {
     use std::arch::x86_64::*;
@@ -205,7 +232,11 @@ unsafe fn sum_avx512(data: &[f32]) -> f32 {
     total
 }
 
-#[cfg(all(target_arch = "x86_64", feature = "avx512"))]
+#[cfg(all(
+    target_arch = "x86_64",
+    feature = "avx512",
+    any(nightly, avx512_unstable)
+))]
 #[target_feature(enable = "avx512f,avx512bw")]
 unsafe fn count_gt_avx512(data: &[f32], threshold: f32) -> usize {
     use std::arch::x86_64::*;

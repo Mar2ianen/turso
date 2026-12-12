@@ -144,7 +144,7 @@ pub fn distance_batch(
 }
 
 /// Naive f32 reduction (NOT SQL SUM: no KBN compensation, NULL or
-/// overflow semantics). Dispatch may reassociate via AVX2 lanes.
+/// overflow semantics). Dispatch may reassociate via SIMD lanes.
 pub fn reduce_sum(data: &[f32]) -> f32 {
     kernels::sum(data)
 }
