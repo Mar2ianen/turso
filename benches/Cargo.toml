@@ -196,6 +196,12 @@ harness = false
 required-features = ["bench"]
 
 [[bench]]
+name = "toy_vector_dense_benchmark"
+path = "toy_vector_dense_benchmark.rs"
+harness = false
+required-features = ["bench"]
+
+[[bench]]
 name = "text_validate_benchmark"
 path = "text_validate_benchmark.rs"
 harness = false
