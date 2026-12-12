@@ -556,6 +556,9 @@ fn bind_names(
         return Err(error);
     }
     read_literal_operands(top_level_expr, binding.tables.as_deref(), resolver)?;
+    if !scope.stored_schema {
+        crate::translate::expr::const_fold::fold_int_constant_exprs(top_level_expr);
+    }
     check_custom_types(top_level_expr, binding.tables.as_deref(), resolver)
 }
 

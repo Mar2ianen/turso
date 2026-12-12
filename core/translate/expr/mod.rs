@@ -49,6 +49,7 @@ pub(crate) use binding::{
 pub(crate) use binding::{pure_call_place, validate_function_tail};
 mod columns;
 mod condition;
+pub(crate) mod const_fold;
 mod custom_type_operators;
 mod custom_types;
 mod emission;
