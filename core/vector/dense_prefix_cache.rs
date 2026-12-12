@@ -190,6 +190,16 @@ struct Inner {
     total_bytes: usize,
 }
 
+impl std::fmt::Debug for DensePrefixCache {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("DensePrefixCache")
+            .field("budget_bytes", &self.budget_bytes)
+            .field("generation", &self.generation())
+            .field("total_bytes", &self.total_bytes())
+            .finish_non_exhaustive()
+    }
+}
+
 pub struct DensePrefixCache {
     budget_bytes: usize,
     inner: RwLock<Inner>,
