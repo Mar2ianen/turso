@@ -1688,10 +1688,11 @@ fn bind_window_clause(
 
 /// Whether a LIMIT is the constant 0, or is not a constant: it reads a
 /// subquery or calls a function such as random() that is not deterministic.
-// FIXME(pg-const-fold): PostgreSQL folds a constant LIMIT before it decides
-// (eval_const_expressions in simplify_EXISTS_query), so `LIMIT 1 - 1` counts
-// as 0. Turso does not fold LIMIT, so only the literal 0 counts. Constant
-// folding in the planner would replace this check.
+// Bind-time integer constant folding (expr::const_fold) folds arithmetic
+// LIMIT expressions such as `1 - 1` to literals before this check runs,
+// for both dialects. PostgreSQL additionally folds function calls and
+// other constant forms here; those still do not count as constant for
+// this shortcut on the SQLite side.
 fn limit_is_not_positive_constant(limit: &Expr, resolver: &Resolver<'_>) -> bool {
     if let Expr::Literal(ast::Literal::Numeric(value))
     | Expr::TypedConst {

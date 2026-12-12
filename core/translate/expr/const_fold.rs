@@ -217,6 +217,38 @@ mod tests {
     }
 
     #[test]
+    fn decline_edge_cases() {
+        // Shift counts outside 0..64 decline to the VDBE.
+        let mut expr = binary(num(1), Operator::LeftShift, num(64));
+        fold_int_constant_exprs(&mut expr);
+        assert!(matches!(expr, Expr::Binary(..)));
+        // 1 << 63 produces i64::MIN, which has no parser-shape encoding.
+        let mut expr = binary(num(1), Operator::LeftShift, num(63));
+        fold_int_constant_exprs(&mut expr);
+        assert!(matches!(expr, Expr::Binary(..)));
+        // Underscore separators parse through the literal parser.
+        let mut expr = Expr::Binary(
+            Box::new(Expr::Literal(Literal::Numeric("1_000".to_owned()))),
+            Operator::Add,
+            Box::new(num(1)),
+        );
+        fold_int_constant_exprs(&mut expr);
+        assert_eq!(int_literal_value(&expr), Some(1001));
+        // Parenthesized operands unwrap syntactically.
+        let mut expr = binary(
+            Expr::Parenthesized(vec![Box::new(num(2))]),
+            Operator::Multiply,
+            num(3),
+        );
+        fold_int_constant_exprs(&mut expr);
+        assert_eq!(int_literal_value(&expr), Some(6));
+        // Unary plus is left alone (and terminates).
+        let mut expr = Expr::Unary(UnaryOperator::Positive, Box::new(num(5)));
+        fold_int_constant_exprs(&mut expr);
+        assert!(matches!(expr, Expr::Unary(UnaryOperator::Positive, _)));
+    }
+
+    #[test]
     fn hex_literals_fold() {
         let mut expr = Expr::Binary(
             Box::new(Expr::Literal(Literal::Numeric("0x10".to_owned()))),
