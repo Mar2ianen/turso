@@ -50,7 +50,7 @@ fn bench_dense_prefix_cache(criterion: &mut Criterion) {
         })
         .collect();
     let staged = cache.stage(prefix, &staged_rows).unwrap();
-    let token = cache.publish(
+    let (token, admitted) = cache.publish(
         staged,
         PrefixCacheSnapshot::Mvcc { begin_ts: 1 },
         CacheIdentity {
@@ -59,6 +59,7 @@ fn bench_dense_prefix_cache(criterion: &mut Criterion) {
             schema_generation: 1,
         },
     );
+    assert!(admitted);
     let segments = cache.segments_for_token(&token);
     assert_eq!(segments.len(), 1);
 

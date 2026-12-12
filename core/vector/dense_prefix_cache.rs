@@ -11,7 +11,29 @@
 //! exactly. Anything else is a miss (caller falls back to the
 //! storage path), never a stale serve. Snapshot here mirrors
 //! `IndexMethodSnapshotIdentity` without importing index-method types
-//! (dependency direction stays vector -> nothing).
+//! (dependency direction stays vector -> nothing); the MVCC arm
+//! drops `transaction_id` because committed-snapshot content is
+//! identified by `begin_ts` alone (strictly monotonic).
+//!
+//! Epoch semantics (slice 1): every admitted publish bumps the
+//! generation, so at most one generation is reachable at a time —
+//! publishing replaces the epoch for lookup purposes. Older
+//! generations may linger physically (counted in `total_bytes`) and
+//! are removed FIFO (oldest first) under byte-budget pressure or by
+//! `invalidate_all`; that eviction is FIFO, not LRU (`get_prefix`
+//! does not update recency). Accounting is payload-only (excludes
+//! Vec capacity slack and Arc/deque overhead).
+//!
+//! Publisher contract: stage only committed rows visible at the
+//! token's snapshot, with unique rowids per segment; never publish
+//! tx-private/uncommitted writes under a bare `begin_ts`.
+//!
+//! Arc-holder contract: a cloned `Arc<Segment>` stays readable
+//! forever (segments are immutable). Holders must revalidate their
+//! token (`validate` or a fresh `segments_for_token` call) before
+//! each query/batch; supersession mid-scan is linearized at that
+//! validation point, i.e. a scan may serve the snapshot it
+//! validated against even if invalidated right after.
 
 use crate::alloc::Vec;
 use crate::sync::{Arc, RwLock};
@@ -119,6 +141,22 @@ impl Segment {
         self.prefixes.chunks_exact(self.prefix_len)
     }
 
+    /// `(rowid, prefix, prefix_norm_sq, total_norm)` per row, in
+    /// staging order. Lengths are equal by construction (`stage`).
+    pub fn iter_rows(&self) -> impl Iterator<Item = (i64, &[f32], f32, f32)> {
+        self.rowids
+            .iter()
+            .copied()
+            .zip(
+                self.prefixes
+                    .chunks_exact(self.prefix_len)
+                    .zip(self.prefix_norm_sq.iter().copied())
+                    .zip(self.total_norms.iter().copied())
+                    .map(|((prefix, pn2), tn)| (prefix, pn2, tn)),
+            )
+            .map(|(rowid, (prefix, pn2, tn))| (rowid, prefix, pn2, tn))
+    }
+
     pub fn bytes(&self) -> usize {
         self.prefixes.len() * std::mem::size_of::<f32>()
             + self.rowids.len() * (std::mem::size_of::<i64>() + 2 * std::mem::size_of::<f32>())
@@ -129,6 +167,19 @@ fn round_up_f32(x: f64) -> f32 {
     let f = x as f32;
     if (f as f64) < x {
         f32::from_bits(f.to_bits() + 1)
+    } else {
+        f
+    }
+}
+
+/// Round toward zero in f32. Used for `prefix_norm_sq`: the T08
+/// suffix bound is `total^2 - pn2`, so overestimating `pn2` would
+/// underestimate the bound and could prune a true winner; rounding
+/// down keeps the bound conservative.
+fn round_down_f32(x: f64) -> f32 {
+    let f = x as f32;
+    if (f as f64) > x {
+        f32::from_bits(f.to_bits() - 1)
     } else {
         f
     }
@@ -191,9 +242,12 @@ impl DensePrefixCache {
         }
     }
 
-    /// Build a tx-private staged segment from rows. Norms are validated
-    /// (finite, non-negative); total norms are rounded UP to f32 so
-    /// suffix-bound consumers (T08) stay conservative.
+    /// Build a tx-private staged segment from rows. Validates:
+    /// prefix length, unique rowids, finite prefix coordinates,
+    /// finite non-negative total norm, and `prefix_norm_sq <=
+    /// total_norm^2` (1e-6 relative slack). Total norms are rounded
+    /// UP to f32 and prefix norm squares DOWN, so suffix-bound
+    /// consumers (T08) stay conservative in both directions.
     pub fn stage(
         &self,
         prefix_len: usize,
@@ -206,22 +260,39 @@ impl DensePrefixCache {
         let mut prefixes = Vec::with_capacity(rows.len() * prefix_len);
         let mut prefix_norm_sq = Vec::with_capacity(rows.len());
         let mut total_norms = Vec::with_capacity(rows.len());
+        let mut seen_rowids = std::collections::HashSet::with_capacity(rows.len());
         for row in rows {
             if row.prefix.len() != prefix_len {
+                return Err(PrefixCacheError::DimensionMismatch);
+            }
+            if !seen_rowids.insert(row.rowid) {
                 return Err(PrefixCacheError::DimensionMismatch);
             }
             if !row.total_norm.is_finite() || row.total_norm < 0.0 {
                 return Err(PrefixCacheError::InvalidNorm);
             }
+            // Prefix coordinates must be finite, and the prefix norm
+            // must not exceed the claimed total norm (small relative
+            // slack for float summation noise in caller-computed norms).
+            let mut pn2 = 0.0f64;
+            for v in row.prefix {
+                if !v.is_finite() {
+                    return Err(PrefixCacheError::InvalidNorm);
+                }
+                pn2 += (*v as f64) * (*v as f64);
+            }
+            let total_sq = row.total_norm * row.total_norm;
+            if pn2 > total_sq * (1.0 + 1e-6) + 1e-12 {
+                return Err(PrefixCacheError::InvalidNorm);
+            }
+            let total_f32 = round_up_f32(row.total_norm);
+            if !total_f32.is_finite() {
+                return Err(PrefixCacheError::InvalidNorm);
+            }
             rowids.push(row.rowid);
             prefixes.extend_from_slice(row.prefix);
-            prefix_norm_sq.push(
-                row.prefix
-                    .iter()
-                    .map(|v| (*v as f64) * (*v as f64))
-                    .sum::<f64>() as f32,
-            );
-            total_norms.push(round_up_f32(row.total_norm));
+            prefix_norm_sq.push(round_down_f32(pn2));
+            total_norms.push(total_f32);
         }
         let bytes = prefixes.len() * std::mem::size_of::<f32>()
             + rowids.len() * (std::mem::size_of::<i64>() + 2 * std::mem::size_of::<f32>());
@@ -235,25 +306,29 @@ impl DensePrefixCache {
         })
     }
 
-    /// Publish a staged segment under `snapshot`/`identity`, bumping
-    /// the generation and returning its token. A segment larger than
-    /// the whole budget is rejected (not admitted, no eviction of
-    /// others); the returned token still identifies the generation.
+    /// Publish a staged segment under `snapshot`/`identity`.
+    /// Returns `(token, admitted)`. An admitted publish bumps the
+    /// generation (previous-generation tokens become stale; see the
+    /// module epoch semantics) and returns `admitted == true`. A
+    /// segment larger than the whole budget is rejected *without*
+    /// bumping the generation or evicting anything; the returned
+    /// current-generation token has `admitted == false` so callers
+    /// can distinguish rejection from admission.
     pub fn publish(
         &self,
         staged: StagedSegment,
         snapshot: PrefixCacheSnapshot,
         identity: CacheIdentity,
-    ) -> CacheToken {
+    ) -> (CacheToken, bool) {
+        if staged.bytes > self.budget_bytes {
+            return (self.current_token(snapshot, identity), false);
+        }
         let generation = self.generation.fetch_add(1, Ordering::SeqCst) + 1;
         let token = CacheToken {
             generation,
             snapshot,
             identity,
         };
-        if staged.bytes > self.budget_bytes {
-            return token;
-        }
         let segment = Arc::new(Segment {
             token,
             prefix_len: staged.prefix_len,
@@ -276,17 +351,18 @@ impl DensePrefixCache {
             }
         }
         self.admissions.fetch_add(1, Ordering::SeqCst);
-        token
+        (token, true)
     }
 
     /// Discard a staged segment (rollback path): staged data was never
     /// visible, so dropping it is the complete discard.
     pub fn discard_staged(&self, _staged: StagedSegment) {}
 
-    /// Invalidate everything published so far (generation bump makes
-    /// all outstanding tokens stale). Segments are dropped lazily on
-    /// next publish eviction sweep if still within budget; readers
-    /// holding `Arc<Segment>` clones validate by token first.
+    /// Invalidate everything published so far: generation bump
+    /// (outstanding tokens go stale) and all physically retained
+    /// segments are dropped immediately (counted as evictions).
+    /// Holders of `Arc<Segment>` clones are governed by the
+    /// module Arc-holder contract.
     pub fn invalidate_all(&self) {
         self.generation.fetch_add(1, Ordering::SeqCst);
         let mut inner = self.inner.write();
@@ -316,6 +392,14 @@ impl DensePrefixCache {
             return None;
         }
         let inner = self.inner.read();
+        // Recheck under the lock: publish/invalidate bump the
+        // generation before taking the write lock, so a bump that
+        // raced the first check is visible here and the reader
+        // linearizes after it (miss) instead of serving stale.
+        if token.generation != self.generation() {
+            self.misses.fetch_add(1, Ordering::SeqCst);
+            return None;
+        }
         for segment in inner.segments.iter() {
             if segment.token == *token {
                 if let Some((prefix, pn2, tn)) = segment.get(rowid) {
@@ -333,8 +417,12 @@ impl DensePrefixCache {
         if token.generation != self.generation() {
             return Vec::new();
         }
-        self.inner
-            .read()
+        let inner = self.inner.read();
+        // Recheck under the lock (see get_prefix).
+        if token.generation != self.generation() {
+            return Vec::new();
+        }
+        inner
             .segments
             .iter()
             .filter(|s| s.token == *token)
@@ -385,7 +473,8 @@ mod tests {
         };
         let data = [1.0f32, 2.0];
         let seg = staged(&cache, vec![(7, &data[..], 3.0)]);
-        let token = cache.publish(seg, snap, identity(1));
+        let (token, admitted) = cache.publish(seg, snap, identity(1));
+        assert!(admitted);
         assert!(cache.validate(&token, snap, identity(1)));
         assert!(cache.get_prefix(&token, 7).is_some());
         // Wrong snapshot / identity / generation all miss.
@@ -394,6 +483,12 @@ mod tests {
             max_frame: 100,
         };
         assert!(!cache.validate(&token, other_snap, identity(1)));
+        assert!(!cache.validate(&token, snap, identity(2)));
+        let wrong_identity = CacheToken {
+            identity: identity(2),
+            ..token
+        };
+        assert!(cache.get_prefix(&wrong_identity, 7).is_none());
         assert!(cache.get_prefix(&token, 999).is_none());
         let mvcc_token = CacheToken {
             generation: token.generation,
@@ -413,7 +508,9 @@ mod tests {
         let cache = DensePrefixCache::new(1_000_000);
         let snap = PrefixCacheSnapshot::Mvcc { begin_ts: 5 };
         let a = [1.0f32, 0.0];
-        let token = cache.publish(staged(&cache, vec![(1, &a[..], 1.0)]), snap, identity(9));
+        let (token, admitted) =
+            cache.publish(staged(&cache, vec![(1, &a[..], 1.0)]), snap, identity(9));
+        assert!(admitted);
         let gen_before = cache.generation();
         cache.discard_staged(staged(&cache, vec![(2, &a[..], 1.0)]));
         assert_eq!(cache.generation(), gen_before);
@@ -422,18 +519,30 @@ mod tests {
     }
 
     #[test]
-    fn byte_budget_evicts_lru_and_rejects_oversize() {
-        let cache = DensePrefixCache::new(64);
+    fn byte_budget_fifo_eviction_and_oversize_preserves_prior() {
+        // One row at prefix_len 2 = 8 B prefix + 16 B side arrays = 24 B.
+        let cache = DensePrefixCache::new(32);
         let snap = PrefixCacheSnapshot::Mvcc { begin_ts: 1 };
         let data = [1.0f32, 2.0];
-        let t1 = cache.publish(staged(&cache, vec![(1, &data[..], 1.0)]), snap, identity(1));
-        let _ = cache.get_prefix(&t1, 1);
-        let t2 = cache.publish(staged(&cache, vec![(2, &data[..], 1.0)]), snap, identity(1));
+        let (t1, admitted) =
+            cache.publish(staged(&cache, vec![(1, &data[..], 3.0)]), snap, identity(1));
+        assert!(admitted);
+        let (prefix, pn2, tn) = cache.get_prefix(&t1, 1).expect("row 1 present");
+        assert_eq!(&*prefix, &[1.0, 2.0]);
+        assert_eq!(pn2, 5.0);
+        assert_eq!(tn, 3.0);
+        let (t2, admitted) =
+            cache.publish(staged(&cache, vec![(2, &data[..], 3.0)]), snap, identity(1));
+        assert!(admitted);
         // Previous generation tokens are stale after the next publish.
         assert!(cache.get_prefix(&t1, 1).is_none());
         assert!(cache.get_prefix(&t2, 2).is_some());
-        assert!(cache.total_bytes() <= 64);
-        // Oversize single segment is rejected without evicting others.
+        // FIFO eviction of the physically retained dead generation
+        // actually happened: 24 + 24 > 32, oldest popped.
+        assert_eq!(cache.stats().3, 1, "one FIFO eviction expected");
+        assert_eq!(cache.total_bytes(), 24);
+        // Oversize single segment: rejected without generation bump,
+        // eviction, or invalidation of the current token.
         let big: Vec<f32> = vec![0.0; 64];
         let big_rows = vec![StagedRow {
             rowid: 3,
@@ -441,51 +550,188 @@ mod tests {
             total_norm: 1.0,
         }];
         let big_seg = cache.stage(64, &big_rows).unwrap();
-        let before = cache.total_bytes();
-        let _ = cache.publish(big_seg, snap, identity(1));
-        assert_eq!(cache.total_bytes(), before);
+        let gen_before = cache.generation();
+        let (_token, admitted) = cache.publish(big_seg, snap, identity(1));
+        assert!(!admitted);
+        assert_eq!(cache.generation(), gen_before);
+        assert_eq!(cache.total_bytes(), 24);
+        assert!(
+            cache.get_prefix(&t2, 2).is_some(),
+            "rejected oversize publish must not invalidate the prior token"
+        );
     }
 
     #[test]
-    fn concurrent_readers_see_consistent_segment() {
+    fn stage_rejects_invalid_rows_and_rounds_norms_conservatively() {
+        let cache = DensePrefixCache::new(1_000_000);
+        let nan_prefix = [f32::NAN, 0.0];
+        assert!(matches!(
+            cache.stage(
+                2,
+                &[StagedRow {
+                    rowid: 1,
+                    prefix: &nan_prefix,
+                    total_norm: 1.0,
+                }]
+            ),
+            Err(PrefixCacheError::InvalidNorm)
+        ));
+        assert!(matches!(
+            cache.stage(
+                2,
+                &[StagedRow {
+                    rowid: 1,
+                    prefix: &[f32::INFINITY, 0.0],
+                    total_norm: 1.0,
+                }]
+            ),
+            Err(PrefixCacheError::InvalidNorm)
+        ));
+        // prefix norm exceeds claimed total norm.
+        assert!(matches!(
+            cache.stage(
+                2,
+                &[StagedRow {
+                    rowid: 1,
+                    prefix: &[3.0, 4.0],
+                    total_norm: 1.0,
+                }]
+            ),
+            Err(PrefixCacheError::InvalidNorm)
+        ));
+        // Finite f64 norm that overflows f32 on round-up.
+        assert!(matches!(
+            cache.stage(
+                2,
+                &[StagedRow {
+                    rowid: 1,
+                    prefix: &[0.0, 0.0],
+                    total_norm: 1e300,
+                }]
+            ),
+            Err(PrefixCacheError::InvalidNorm)
+        ));
+        assert!(matches!(
+            cache.stage(
+                2,
+                &[StagedRow {
+                    rowid: 1,
+                    prefix: &[0.0, 0.0],
+                    total_norm: -1.0,
+                }]
+            ),
+            Err(PrefixCacheError::InvalidNorm)
+        ));
+        // Duplicate rowids rejected.
+        assert!(matches!(
+            cache.stage(
+                2,
+                &[
+                    StagedRow {
+                        rowid: 1,
+                        prefix: &[0.0, 0.0],
+                        total_norm: 0.0,
+                    },
+                    StagedRow {
+                        rowid: 1,
+                        prefix: &[0.0, 0.0],
+                        total_norm: 0.0,
+                    },
+                ]
+            ),
+            Err(PrefixCacheError::DimensionMismatch)
+        ));
+        // Stored norms: pn2 rounded down (<= f64 sum), total exact here.
+        let rows_data = [0.1f32, 0.2f32];
+        let seg = cache
+            .stage(
+                2,
+                &[StagedRow {
+                    rowid: 9,
+                    prefix: &rows_data,
+                    total_norm: 1.0,
+                }],
+            )
+            .unwrap();
+        let snap = PrefixCacheSnapshot::Mvcc { begin_ts: 3 };
+        let (token, admitted) = cache.publish(seg, snap, identity(1));
+        assert!(admitted);
+        let (_prefix, pn2, tn) = cache.get_prefix(&token, 9).unwrap();
+        let exact = (rows_data[0] as f64) * (rows_data[0] as f64)
+            + (rows_data[1] as f64) * (rows_data[1] as f64);
+        assert!(
+            (pn2 as f64) <= exact,
+            "pn2 must round down: {pn2} vs {exact}"
+        );
+        assert_eq!(tn, 1.0);
+    }
+
+    #[test]
+    fn concurrent_publish_and_readers_never_serve_wrong_row() {
         let cache = Arc::new(DensePrefixCache::new(1_000_000));
         let snap = PrefixCacheSnapshot::Mvcc { begin_ts: 7 };
         let rows: Vec<Vec<f32>> = (0..16).map(|i| vec![i as f32, 1.0]).collect();
-        let staged_rows: Vec<StagedRow<'_>> = rows
-            .iter()
-            .enumerate()
-            .map(|(i, p)| StagedRow {
-                rowid: i as i64,
-                prefix: p,
-                total_norm: 1.0,
-            })
-            .collect();
-        let seg = cache.stage(2, &staged_rows).unwrap();
-        let token = cache.publish(seg, snap, identity(4));
-        let segments = cache.segments_for_token(&token);
+        let make_seg = |cache: &DensePrefixCache| {
+            let staged_rows: Vec<StagedRow<'_>> = rows
+                .iter()
+                .enumerate()
+                .map(|(i, p)| StagedRow {
+                    rowid: i as i64,
+                    prefix: p,
+                    total_norm: 16.0,
+                })
+                .collect();
+            cache.stage(2, &staged_rows).unwrap()
+        };
+        let (token0, admitted) = cache.publish(make_seg(&cache), snap, identity(4));
+        assert!(admitted);
+        // Cloned-segment readers (Arc-holder contract): rows must
+        // match their rowids exactly.
+        let segments = cache.segments_for_token(&token0);
         assert_eq!(segments.len(), 1);
         let seg = segments[0].clone();
         std::thread::scope(|scope| {
+            // Writer: repeated publishes bump generations.
+            let writer_cache = cache.clone();
+            let writer_rows = &rows;
+            scope.spawn(move || {
+                for _ in 0..50 {
+                    let staged_rows: Vec<StagedRow<'_>> = writer_rows
+                        .iter()
+                        .enumerate()
+                        .map(|(i, p)| StagedRow {
+                            rowid: i as i64,
+                            prefix: p,
+                            total_norm: 16.0,
+                        })
+                        .collect();
+                    let seg = writer_cache.stage(2, &staged_rows).unwrap();
+                    let (_t, admitted) = writer_cache.publish(seg, snap, identity(4));
+                    assert!(admitted);
+                }
+            });
+            // Readers through get_prefix with the original token:
+            // any Some must carry exactly the requested row's data.
             for _ in 0..4 {
-                let seg = seg.clone();
+                let reader_cache = cache.clone();
                 scope.spawn(move || {
-                    for rowid in 0..16 {
-                        let (prefix, _, _) = seg.get(rowid).expect("row present");
-                        assert_eq!(prefix[1], 1.0);
+                    for iter in 0..200i64 {
+                        let rowid = iter % 16;
+                        if let Some((prefix, pn2, tn)) = reader_cache.get_prefix(&token0, rowid) {
+                            assert_eq!(prefix[0], rowid as f32);
+                            assert_eq!(prefix[1], 1.0);
+                            assert!((pn2 as f64) <= (rowid * rowid + 1) as f64);
+                            assert_eq!(tn, 16.0);
+                        }
                     }
-                    assert!(seg.get(9999).is_none());
                 });
             }
+            for rowid in 0..16i64 {
+                let (prefix, _, _) = seg.get(rowid).expect("row present");
+                assert_eq!(prefix[0], rowid as f32);
+                assert_eq!(prefix[1], 1.0);
+            }
+            assert!(seg.get(9999).is_none());
         });
-        // NaN / negative norms rejected at stage time.
-        let bad = cache.stage(
-            2,
-            &[StagedRow {
-                rowid: 1,
-                prefix: &[0.0, 0.0],
-                total_norm: f64::NAN,
-            }],
-        );
-        assert!(matches!(bad, Err(PrefixCacheError::InvalidNorm)));
     }
 }
