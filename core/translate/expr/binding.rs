@@ -556,9 +556,12 @@ fn bind_names(
         return Err(error);
     }
     read_literal_operands(top_level_expr, binding.tables.as_deref(), resolver)?;
-    if !scope.stored_schema {
-        crate::translate::expr::const_fold::fold_int_constant_exprs(top_level_expr);
-    }
+    // Fold in stored-schema binds too: bound copies are never persisted
+    // (schema SQL text is separate), the pass is total and declining,
+    // and folding only query-side copies would break expression-index
+    // and UPSERT arbiter matching against stored expressions after a
+    // reopen. See const_fold module docs.
+    crate::translate::expr::const_fold::fold_int_constant_exprs(top_level_expr);
     check_custom_types(top_level_expr, binding.tables.as_deref(), resolver)
 }
 

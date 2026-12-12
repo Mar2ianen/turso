@@ -484,3 +484,43 @@ fn test_quoted_integer_primary_key_with_automatic_index_reopen() {
         conn.close().unwrap();
     }
 }
+
+#[test]
+fn test_const_folded_unique_expression_index_upsert_after_reopen() {
+    // Bind-time folding must be symmetric for stored schema expressions:
+    // a unique index on `(x+(1+2))` created in one session must still
+    // match `ON CONFLICT (x+3)` and `ON CONFLICT (x+(1+2))` targets after
+    // reopen (schema reload binds with stored_schema=true).
+    let temp_dir = TempDir::new().unwrap();
+    let path = temp_dir.path().join("const_fold_expr_index_reopen.db");
+
+    {
+        let db = TempDatabase::new_with_existent(&path);
+        let conn = db.connect_limbo();
+        conn.execute("CREATE TABLE t(x INTEGER)").unwrap();
+        conn.execute("CREATE UNIQUE INDEX ux ON t((x+(1+2)))")
+            .unwrap();
+        conn.execute("INSERT INTO t VALUES (1)").unwrap();
+        conn.execute("INSERT INTO t VALUES (1) ON CONFLICT(x+3) DO NOTHING")
+            .unwrap();
+        let rows: Vec<(i64,)> = conn.exec_rows("SELECT count(*) FROM t");
+        assert_eq!(rows, vec![(1,)], "same-session folded arbiter match");
+        conn.close().unwrap();
+    }
+
+    {
+        let db = TempDatabase::new_with_existent(&path);
+        let conn = db.connect_limbo();
+        conn.execute("INSERT INTO t VALUES (1) ON CONFLICT(x+3) DO NOTHING")
+            .unwrap();
+        conn.execute("INSERT INTO t VALUES (1) ON CONFLICT(x+(1+2)) DO NOTHING")
+            .unwrap();
+        let rows: Vec<(i64,)> = conn.exec_rows("SELECT count(*) FROM t");
+        assert_eq!(rows, vec![(1,)], "post-reopen folded arbiter match");
+        assert!(
+            conn.execute("INSERT INTO t VALUES (1)").is_err(),
+            "unique expression index still enforced after reopen"
+        );
+        conn.close().unwrap();
+    }
+}
