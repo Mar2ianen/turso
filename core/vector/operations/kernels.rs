@@ -10,6 +10,7 @@
 //! flushed to u64 after every 32-element chunk (chunk maxima are far
 //! below i32 overflow), so no rounding or overflow behaviour can differ.
 
+#[cfg(all(target_arch = "x86_64", feature = "simd"))]
 use std::sync::OnceLock;
 
 /// `(sum1, sum2, sumsq1, sumsq2, dot)` over quantized bytes.
@@ -150,6 +151,15 @@ mod tests {
                 255 * 255 * 100
             )
         );
+    }
+
+    #[test]
+    fn f8_stats_huge_dims_exact() {
+        for dims in [4096usize, 65536] {
+            let q1 = vec![255u8; dims];
+            let q2 = pseudo_random_bytes(dims, 7);
+            assert_eq!(f8_stats(&q1, &q2), f8_stats_scalar(&q1, &q2), "dims={dims}");
+        }
     }
 
     #[test]

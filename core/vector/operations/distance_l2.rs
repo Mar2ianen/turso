@@ -40,7 +40,11 @@ fn vector_f8_distance_l2(v1: &Vector, v2: &Vector) -> f64 {
         + 2.0 * dlt * a1 * sum1 as f64
         - 2.0 * dlt * a2 * sum2 as f64
         + v1.dims as f64 * dlt * dlt;
-    ss.max(0.0).sqrt()
+    if ss.is_nan() {
+        f64::NAN
+    } else {
+        ss.max(0.0).sqrt()
+    }
 }
 
 fn vector_f32_distance_l2_simsimd(v1: &[f32], v2: &[f32]) -> f64 {
@@ -114,6 +118,18 @@ mod tests {
     };
 
     use super::*;
+
+    #[test]
+    fn test_vector_distance_l2_f8_nonfinite_params_is_nan() {
+        // Hostile Float8 blobs can carry non-finite alpha/shift (parsing
+        // validates lengths only). The distance must stay NaN, not be
+        // clamped to 0 by the expanded-form max(0.0) guard.
+        let quantized = crate::alloc::vec![7u8; 4];
+        let v1 = Vector::from_f8(4, quantized.clone(), f32::NAN, 0.0).unwrap();
+        let v2 = Vector::from_f8(4, quantized, 1.0, 0.0).unwrap();
+        let d = vector_distance_l2(&v1, &v2).unwrap();
+        assert!(d.is_nan(), "expected NaN, got {d}");
+    }
 
     #[test]
     fn test_vector_distance_l2_f32_another() {
