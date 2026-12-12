@@ -57,6 +57,7 @@ pub mod types;
 #[cfg(any(feature = "fuzz", feature = "bench"))]
 pub mod vdbe;
 pub mod vector;
+pub mod workload_linter;
 
 #[cfg(feature = "cli_only")]
 pub(crate) mod btree_dump;
