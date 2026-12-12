@@ -1,0 +1,35 @@
+    Checking turso_core v0.9.0-pre.8 (/home/arch/turso-work/wt/t13-embedding/core)
+error: very complex type used. Consider factoring parts into `type` definitions
+   --> core/embedding/mod.rs:208:31
+    |
+208 |                      results: &mut Vec<Option<Result<Arc<Vec<f32>>, EmbeddingError>>>|
+    |                               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/master/index.html#type_complexity
+    = note: `-D clippy::type-complexity` implied by `-D warnings`
+    = help: to override `-D warnings` add `#[allow(clippy::type_complexity)]`
+
+error: you seem to be trying to use `match` for destructuring a single pattern. Consider using `if let`
+   --> core/embedding/mod.rs:253:17
+    |
+253 | /                 match &validated {
+254 | |                     Ok(vector) => {
+255 | |                         let key = ContentKey::new(&info, kind, text);
+256 | |                         self.cache.insert(key, vector.clone());
+257 | |                     }
+258 | |                     Err(_) => {}
+259 | |                 }
+    | |_________________^
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/master/index.html#single_match
+    = note: `-D clippy::single-match` implied by `-D warnings`
+    = help: to override `-D warnings` add `#[allow(clippy::single_match)]`
+help: try
+    |
+253 ~                 if let Ok(vector) = &validated {
+254 +                     let key = ContentKey::new(&info, kind, text);
+255 +                     self.cache.insert(key, vector.clone());
+256 +                 }
+    |
+
+error: could not compile `turso_core` (lib) due to 2 previous errors

@@ -1,0 +1,12 @@
+    Checking turso_core v0.9.0-pre.8 (/home/arch/turso-work/wt/t13-embedding/core)
+error: very complex type used. Consider factoring parts into `type` definitions
+   --> core/embedding/mod.rs:209:31
+    |
+209 |                      results: &mut Vec<Option<Result<Arc<Vec<f32>>, EmbeddingError>>>|
+    |                               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/master/index.html#type_complexity
+    = note: `-D clippy::type-complexity` implied by `-D warnings`
+    = help: to override `-D warnings` add `#[allow(clippy::type_complexity)]`
+
+error: could not compile `turso_core` (lib) due to 1 previous error

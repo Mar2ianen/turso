@@ -1,0 +1,75 @@
+======================================================================
+DHAT HEAP ANALYSIS REPORT
+======================================================================
+Command:         /home/arch/turso-work/.shared-target/debug/mvcc-row-memory --statement insert --rows 100000 --payload-bytes 100 --mode mvcc --dhat-file /home/arch/turso-work/reports-raw/T05/mvcc-dhat-heap.json
+Allocation sites: 243
+Total runtime:   7.69s
+Global peak at:  6.74s
+
+Total allocated:        118.85 MB in 708,445 blocks
+At global peak (t-gmax): 40.42 MB in 300,020 blocks
+At exit (t-end):         24.44 MB in 300,129 blocks
+
+----------------------------------------------------------------------
+TOP 10 ALLOCATION SITES (sorted by: Bytes live at exit)
+----------------------------------------------------------------------
+
+#1  <alloc::sync::Arc<[T]> as core::convert::From<&[T]>>::from (alloc/src/sync.rs:3723:9)
+     Total:        11.44 MB ( 100,000 allocs)
+     Max live:     11.44 MB ( 100,000 blocks)
+     At peak:      11.44 MB ( 100,000 blocks)
+     At exit:      11.44 MB ( 100,000 blocks)
+
+#2  turso_core::mvcc::database::MvStore<Clock,A>::get_or_create_table_row_entry::{{closure}} (mvcc/database/mod.rs:9022:13)
+     Total:         7.63 MB ( 100,000 allocs)
+     Max live:      7.63 MB ( 100,000 blocks)
+     At peak:       7.63 MB ( 100,000 blocks)
+     At exit:       7.63 MB ( 100,000 blocks)
+
+#3  allocator_api2::alloc::global::Global::alloc_impl (src/alloc/global.rs:35:21)
+     Total:         8.98 MB ( 103,008 allocs)
+     Max live:      5.37 MB ( 100,081 blocks)
+     At peak:       5.35 MB ( 100,002 blocks)
+     At exit:       5.36 MB ( 100,063 blocks)
+
+#4  <T as crossbeam_epoch::atomic::Pointable>::init (crossbeam-epoch-0.9.18/src/atomic.rs:200:23)
+     Total:        30.35 KB (      15 allocs)
+     Max live:      6.07 KB (       3 blocks)
+     At peak:           0 B (       0 blocks)
+     At exit:       4.05 KB (       2 blocks)
+
+#5  turso_core::mvcc::database::Transaction<A>::new (mvcc/database/mod.rs:1372:21)
+     Total:        31.28 KB (   1,001 allocs)
+     Max live:      2.41 KB (      77 blocks)
+     At peak:          32 B (       1 blocks)
+     At exit:       1.94 KB (      62 blocks)
+
+#6  hashbrown::rustc_entry::<impl hashbrown::map::HashMap<K,V,S,A>>::rustc_entry (hashbrown-0.15.3/src/rustc_entry.rs:45:18)
+     Total:            84 B (       1 allocs)
+     Max live:         84 B (       1 blocks)
+     At peak:          84 B (       1 blocks)
+     At exit:          84 B (       1 blocks)
+
+#7  turso_core::mvcc::database::MvStore<Clock,A>::get_rowid_allocator::{{closure}} (mvcc/database/mod.rs:10826:17)
+     Total:            40 B (       1 allocs)
+     Max live:         40 B (       1 blocks)
+     At peak:          40 B (       1 blocks)
+     At exit:          40 B (       1 blocks)
+
+#8  <core::result::Result<V,E> as core::iter::traits::collect::FromIterator<core::result::Result<A,E>>>::from_iter::{{closure}} (core/src/result.rs:2021:49)
+     Total:       626.19 KB (   1,003 allocs)
+     Max live:      1.19 KB (       3 blocks)
+     At peak:           0 B (       0 blocks)
+     At exit:           0 B (       0 blocks)
+
+#9  turso_core::vdbe::execute::op_open_write::{{closure}} (core/vdbe/execute.rs:13880:38)
+     Total:           416 B (       1 allocs)
+     Max live:        416 B (       1 blocks)
+     At peak:           0 B (       0 blocks)
+     At exit:           0 B (       0 blocks)
+
+#10  turso_core::translate::emitter::Resolver::new (translate/emitter/mod.rs:438:34)
+     Total:        23.51 KB (   1,003 allocs)
+     Max live:         24 B (       1 blocks)
+     At peak:           0 B (       0 blocks)
+     At exit:           0 B (       0 blocks)

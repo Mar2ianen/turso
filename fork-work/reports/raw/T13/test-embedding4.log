@@ -1,0 +1,154 @@
+   Compiling turso_core v0.9.0-pre.8 (/home/arch/turso-work/wt/t13-embedding/core)
+error[E0412]: cannot find type `Mutex` in this scope
+   --> core/embedding/mod.rs:328:21
+    |
+328 |         fail_texts: Mutex<std::collections::HashSet<String>>,
+    |                     ^^^^^ not found in this scope
+    |
+help: consider importing one of these items
+    |
+313 +     use crate::sync::Mutex;
+    |
+313 +     use std::sync::Mutex;
+    |
+313 +     use parking_lot::Mutex;
+    |
+
+error[E0412]: cannot find type `Mutex` in this scope
+   --> core/embedding/mod.rs:329:27
+    |
+329 |         wrong_dims_texts: Mutex<std::collections::HashSet<String>>,
+    |                           ^^^^^ not found in this scope
+    |
+help: consider importing one of these items
+    |
+313 +     use crate::sync::Mutex;
+    |
+313 +     use std::sync::Mutex;
+    |
+313 +     use parking_lot::Mutex;
+    |
+
+error[E0412]: cannot find type `Mutex` in this scope
+   --> core/embedding/mod.rs:330:20
+    |
+330 |         nan_texts: Mutex<std::collections::HashSet<String>>,
+    |                    ^^^^^ not found in this scope
+    |
+help: consider importing one of these items
+    |
+313 +     use crate::sync::Mutex;
+    |
+313 +     use std::sync::Mutex;
+    |
+313 +     use parking_lot::Mutex;
+    |
+
+error[E0412]: cannot find type `Mutex` in this scope
+   --> core/embedding/mod.rs:331:16
+    |
+331 |         calls: Mutex<usize>,
+    |                ^^^^^ not found in this scope
+    |
+help: consider importing one of these items
+    |
+313 +     use crate::sync::Mutex;
+    |
+313 +     use std::sync::Mutex;
+    |
+313 +     use parking_lot::Mutex;
+    |
+
+error[E0412]: cannot find type `Mutex` in this scope
+   --> core/embedding/mod.rs:332:21
+    |
+332 |         call_sizes: Mutex<Vec<usize>>,
+    |                     ^^^^^ not found in this scope
+    |
+help: consider importing one of these items
+    |
+313 +     use crate::sync::Mutex;
+    |
+313 +     use std::sync::Mutex;
+    |
+313 +     use parking_lot::Mutex;
+    |
+
+error[E0433]: failed to resolve: use of undeclared type `Mutex`
+   --> core/embedding/mod.rs:339:29
+    |
+339 |                 fail_texts: Mutex::new(Default::default()),
+    |                             ^^^^^ use of undeclared type `Mutex`
+    |
+help: consider importing one of these items
+    |
+313 +     use crate::sync::Mutex;
+    |
+313 +     use std::sync::Mutex;
+    |
+313 +     use parking_lot::Mutex;
+    |
+
+error[E0433]: failed to resolve: use of undeclared type `Mutex`
+   --> core/embedding/mod.rs:340:35
+    |
+340 |                 wrong_dims_texts: Mutex::new(Default::default()),
+    |                                   ^^^^^ use of undeclared type `Mutex`
+    |
+help: consider importing one of these items
+    |
+313 +     use crate::sync::Mutex;
+    |
+313 +     use std::sync::Mutex;
+    |
+313 +     use parking_lot::Mutex;
+    |
+
+error[E0433]: failed to resolve: use of undeclared type `Mutex`
+   --> core/embedding/mod.rs:341:28
+    |
+341 |                 nan_texts: Mutex::new(Default::default()),
+    |                            ^^^^^ use of undeclared type `Mutex`
+    |
+help: consider importing one of these items
+    |
+313 +     use crate::sync::Mutex;
+    |
+313 +     use std::sync::Mutex;
+    |
+313 +     use parking_lot::Mutex;
+    |
+
+error[E0433]: failed to resolve: use of undeclared type `Mutex`
+   --> core/embedding/mod.rs:342:24
+    |
+342 |                 calls: Mutex::new(0),
+    |                        ^^^^^ use of undeclared type `Mutex`
+    |
+help: consider importing one of these items
+    |
+313 +     use crate::sync::Mutex;
+    |
+313 +     use std::sync::Mutex;
+    |
+313 +     use parking_lot::Mutex;
+    |
+
+error[E0433]: failed to resolve: use of undeclared type `Mutex`
+   --> core/embedding/mod.rs:343:29
+    |
+343 |                 call_sizes: Mutex::new(Vec::new()),
+    |                             ^^^^^ use of undeclared type `Mutex`
+    |
+help: consider importing one of these items
+    |
+313 +     use crate::sync::Mutex;
+    |
+313 +     use std::sync::Mutex;
+    |
+313 +     use parking_lot::Mutex;
+    |
+
+Some errors have detailed explanations: E0412, E0433.
+For more information about an error, try `rustc --explain E0412`.
+error: could not compile `turso_core` (lib test) due to 10 previous errors
