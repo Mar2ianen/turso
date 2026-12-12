@@ -69,3 +69,19 @@ baseline quantification, not performance claims.
   external systems (Quickwit/VictoriaLogs/ES) as a separate task.
 - Bottlenecks found become separate tasks (sorter GROUP BY cost,
   FTS ingest cost C-A, retention vacuum cost) per acceptance criteria.
+
+## Release-profile rerun (seed 1729, 100k, variants A/C/D)
+
+The slice-1 numbers above were debug-profile (flagged caveat). Release
+binary (integration `ff8a354137` lineage, built for T16 baseline,
+sha256 `4089e5f0…`), same harness/seed:
+
+| Variant | Ingest | Rows/s | Peak RSS |
+|---|---|---|---|
+| A | 2.26 s | 44,292 | 54 MiB |
+| C (FTS) | 2.81 s | 35,586 | 80 MiB |
+| D (JSON expr index) | 2.51 s | 39,898 | 54 MiB |
+
+Release ingest is ~25× the debug numbers (35–44k vs ~1.2–1.7k rows/s);
+Q3/Q4 query medians are startup-quantized by the CLI-amortized method
+and not comparable at this scale. Raw: `reports/raw/T21/T21-release-seed1729.jsonl`.
