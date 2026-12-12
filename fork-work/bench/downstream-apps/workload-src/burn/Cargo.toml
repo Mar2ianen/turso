@@ -1,0 +1,11 @@
+[package]
+name = "t23-burn-workload"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+burn-dataset = { path = "ARM_BURN_PATH/crates/burn-dataset", features = ["sqlite"] }
+serde = { version = "1", features = ["derive"] }
+
+[profile.release]
+debug = false

@@ -27,13 +27,23 @@ def free_bytes(path="/"):
     return st.f_bavail * st.f_frsize
 
 
-def check_disk(context):
-    free = free_bytes()
-    if free < MIN_FREE_BYTES:
-        raise SystemExit(
-            f"disk guard: {free / 2**30:.1f} GiB free < 20 GiB before {context}; aborting"
-        )
-    return free
+def check_disk(context, paths=("/",)):
+    # Check every relevant filesystem: builds may target a tmpfs
+    # workdir whose free space differs from the root disk.
+    worst = None
+    for path in paths:
+        try:
+            free = free_bytes(path)
+        except OSError:
+            continue
+        if worst is None or free < worst[1]:
+            worst = (path, free)
+        if free < MIN_FREE_BYTES:
+            raise SystemExit(
+                f"disk guard: {free / 2**30:.1f} GiB free on {path} < 20 GiB "
+                f"before {context}; aborting"
+            )
+    return worst[1] if worst else free_bytes()
 
 
 def sha256_and_size(path):
@@ -134,7 +144,7 @@ def main():
         for v in variants:
             if not v.get("build"):
                 continue
-            check_disk(f"build {v['name']}")
+            check_disk(f"build {v['name']}", ("/", workdir))
             tag = f"build-{v['name']}"
             env = dict(base_env)
             env.update({k: str(val) for k, val in v.get("env", {}).items()})
@@ -152,7 +162,7 @@ def main():
 
     for rep in range(args.repeats):
         for v in variants:
-            check_disk(f"bench {v['name']} rep {rep}")
+            check_disk(f"bench {v['name']} rep {rep}", ("/", workdir))
             tag = f"{v['name']}-rep{rep}"
             env = dict(base_env)
             env.update({k: str(val) for k, val in v.get("env", {}).items()})

@@ -1,0 +1,11 @@
+[package]
+name = "t23-readest-workload"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+tokio = { version = "1", features = ["full"] }
+turso = { path = "ARM_TURSO_PATH/bindings/rust", default-features = false, features = ["fts"] }
+
+[profile.release]
+debug = false

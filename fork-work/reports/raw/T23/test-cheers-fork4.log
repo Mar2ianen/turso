@@ -1,0 +1,502 @@
+info: syncing channel updates for 1.95-x86_64-unknown-linux-gnu
+info: latest update on 2026-04-16 for version 1.95.0 (59807616e 2026-04-14)
+info: downloading 3 components
+   Compiling proc-macro2 v1.0.106
+   Compiling unicode-ident v1.0.24
+   Compiling quote v1.0.45
+   Compiling libc v0.2.189
+   Compiling cfg-if v1.0.4
+   Compiling serde_core v1.0.228
+   Compiling serde v1.0.228
+   Compiling memchr v2.8.0
+   Compiling syn v2.0.117
+   Compiling syn v3.0.4
+   Compiling version_check v0.9.5
+   Compiling find-msvc-tools v0.1.9
+   Compiling jobserver v0.1.34
+   Compiling shlex v2.0.1
+   Compiling cc v1.2.63
+   Compiling generic-array v0.14.7
+   Compiling autocfg v1.5.0
+   Compiling synstructure v0.13.2
+   Compiling typenum v1.20.0
+   Compiling getrandom v0.2.17
+   Compiling pin-project-lite v0.2.17
+   Compiling stable_deref_trait v1.2.1
+   Compiling itoa v1.0.18
+   Compiling once_cell v1.21.4
+   Compiling futures-core v0.3.32
+   Compiling utf8_iter v1.0.4
+   Compiling rand_core v0.6.4
+   Compiling icu_properties_data v2.3.0
+   Compiling icu_normalizer_data v2.3.0
+   Compiling crypto-common v0.1.7
+   Compiling thiserror v2.0.18
+   Compiling futures-sink v0.3.32
+   Compiling pkg-config v0.3.33
+   Compiling scopeguard v1.2.0
+   Compiling zmij v1.0.21
+   Compiling cpufeatures v0.2.17
+   Compiling subtle v2.6.1
+   Compiling serde_json v1.0.149
+   Compiling num-traits v0.2.19
+   Compiling crossbeam-utils v0.8.21
+   Compiling writeable v0.6.4
+   Compiling bitflags v2.11.1
+   Compiling parking_lot_core v0.9.12
+   Compiling futures-io v0.3.32
+   Compiling slab v0.4.12
+   Compiling smallvec v1.15.1
+   Compiling futures-task v0.3.32
+   Compiling zerovec-derive v0.11.6
+   Compiling regex-syntax v0.8.10
+   Compiling equivalent v1.0.2
+   Compiling zeroize v1.9.1
+   Compiling litemap v0.8.2
+   Compiling log v0.4.29
+   Compiling getrandom v0.3.4
+   Compiling powerfmt v0.2.0
+   Compiling allocator-api2 v0.2.21
+   Compiling deranged v0.5.8
+   Compiling block-buffer v0.10.4
+   Compiling num-conv v0.2.1
+   Compiling time-core v0.1.8
+   Compiling aho-corasick v1.1.4
+   Compiling time v0.3.47
+   Compiling getrandom v0.4.2
+   Compiling iana-time-zone v0.1.65
+   Compiling rustversion v1.0.22
+   Compiling regex-automata v0.4.14
+   Compiling tracing-core v0.1.36
+   Compiling base64 v0.22.1
+   Compiling utf16_iter v1.0.5
+   Compiling prettyplease v0.2.37
+   Compiling write16 v1.0.0
+   Compiling zstd-sys v2.0.16+zstd.1.5.7
+   Compiling lock_api v0.4.14
+   Compiling ring v0.17.14
+   Compiling zerofrom-derive v0.1.7
+   Compiling yoke-derive v0.8.2
+   Compiling serde_derive v1.0.228
+   Compiling displaydoc v0.2.5
+   Compiling zerofrom v0.1.8
+   Compiling yoke v0.8.3
+   Compiling zerovec v0.11.8
+   Compiling thiserror-impl v2.0.18
+   Compiling tinystr v0.8.4
+   Compiling tracing-attributes v0.1.31
+   Compiling icu_locale_core v2.3.0
+   Compiling potential_utf v0.1.5
+   Compiling zerotrie v0.2.5
+   Compiling icu_provider v2.3.1
+   Compiling icu_collections v2.3.0
+   Compiling async-trait v0.1.89
+   Compiling either v1.15.0
+   Compiling futures-macro v0.3.32
+   Compiling icu_normalizer v2.3.0
+   Compiling tracing v0.1.44
+   Compiling icu_properties v2.3.0
+   Compiling minimal-lexical v0.2.1
+   Compiling heck v0.5.0
+   Compiling futures-util v0.3.32
+   Compiling rustls-pki-types v1.14.1
+   Compiling socket2 v0.6.3
+   Compiling mio v1.2.0
+   Compiling crunchy v0.2.4
+   Compiling semver v1.0.28
+   Compiling bytes v1.11.1
+   Compiling byteorder v1.5.0
+   Compiling ryu v1.0.23
+   Compiling rustc_version v0.4.1
+   Compiling regex v1.12.3
+   Compiling ident_case v1.0.1
+   Compiling untrusted v0.9.0
+   Compiling zstd-safe v7.2.4
+   Compiling lazy_static v1.5.0
+   Compiling strsim v0.11.1
+   Compiling rustix v1.1.4
+   Compiling zerocopy v0.8.48
+   Compiling percent-encoding v2.3.2
+   Compiling form_urlencoded v1.2.2
+   Compiling darling_core v0.23.0
+   Compiling parking_lot v0.12.5
+   Compiling chrono v0.4.44
+   Compiling digest v0.10.7
+   Compiling ownedbytes v0.9.0
+   Compiling glob v0.3.3
+   Compiling typeid v1.0.3
+   Compiling linux-raw-sys v0.12.1
+   Compiling rustls v0.23.40
+   Compiling icu_locale_fallback_data v2.3.0
+   Compiling clang-sys v1.8.1
+   Compiling tantivy-common v0.11.0
+   Compiling bitpacking v0.9.3
+   Compiling rustls-webpki v0.103.13
+   Compiling darling_macro v0.23.0
+   Compiling crossbeam-epoch v0.9.18
+   Compiling inout v0.1.4
+   Compiling libloading v0.8.9
+   Compiling hex v0.4.3
+   Compiling rayon-core v1.13.0
+   Compiling parking v2.2.1
+   Compiling foldhash v0.1.5
+   Compiling utf8-ranges v1.0.5
+   Compiling rustix v0.38.44
+   Compiling erased-serde v0.4.10
+   Compiling ppv-lite86 v0.2.21
+   Compiling tantivy-fst v0.5.0
+   Compiling hashbrown v0.15.5
+   Compiling cipher v0.4.4
+   Compiling crossbeam-deque v0.8.6
+   Compiling darling v0.23.0
+   Compiling tantivy-bitpacker v0.10.0
+   Compiling sha2 v0.10.9
+   Compiling webpki-roots v1.0.7
+   Compiling strum_macros v0.26.4
+   Compiling itertools v0.14.0
+   Compiling bytemuck_derive v1.10.2
+   Compiling turso_macros v0.9.0-pre.8 (/home/arch/turso-work/wt/integration/macros)
+   Compiling miette-derive v7.6.0
+   Compiling zstd v0.13.3
+   Compiling rand_core v0.9.5
+   Compiling num-integer v0.1.46
+   Compiling universal-hash v0.5.1
+   Compiling memoffset v0.9.1
+   Compiling foldhash v0.2.0
+   Compiling crc-catalog v2.5.0
+   Compiling murmurhash32 v0.3.1
+   Compiling icu_collator_data v2.3.0
+   Compiling icu_locale_data v2.3.0
+   Compiling unicode-width v0.1.14
+   Compiling vcpkg v0.2.15
+   Compiling linux-raw-sys v0.4.15
+   Compiling crc32fast v1.5.0
+   Compiling hashbrown v0.17.1
+   Compiling libm v0.2.16
+   Compiling typetag v0.2.22
+   Compiling opaque-debug v0.3.1
+   Compiling polyval v0.6.2
+   Compiling indexmap v2.14.0
+   Compiling libsqlite3-sys v0.30.1
+   Compiling miette v7.6.0
+   Compiling tantivy-stacker v0.7.0
+   Compiling crc v3.4.0
+   Compiling hashbrown v0.16.1
+   Compiling num-bigint v0.4.6
+   Compiling strum v0.26.3
+   Compiling rand_chacha v0.9.0
+   Compiling tantivy-sstable v0.7.0
+   Compiling bytemuck v1.25.0
+   Compiling webpki-roots v0.26.11
+   Compiling idna_adapter v1.2.2
+   Compiling icu_locale_fallback v2.3.0
+   Compiling bon-macros v3.9.1
+   Compiling hashlink v0.10.0
+   Compiling sharded-slab v0.1.7
+   Compiling branches v0.4.4
+   Compiling crc32c v0.6.8
+   Compiling nom v7.1.3
+   Compiling typetag-impl v0.2.22
+   Compiling matchers v0.2.0
+   Compiling tracing-log v0.2.0
+   Compiling crossbeam-channel v0.5.15
+   Compiling ordered-float v5.3.0
+   Compiling anodized-core v0.5.1
+   Compiling aegis v0.9.12
+   Compiling uncased v0.9.10
+   Compiling thread_local v1.1.9
+   Compiling sha1_smol v1.0.1
+   Compiling fastrand v2.4.1
+   Compiling io-uring v0.7.12
+   Compiling cfg_aliases v0.2.2
+   Compiling nu-ansi-term v0.50.3
+   Compiling turso_ext v0.9.0-pre.8 (/home/arch/turso-work/wt/integration/extensions/core)
+   Compiling inventory v0.3.24
+   Compiling downcast-rs v2.0.2
+   Compiling home v0.5.12
+   Compiling bindgen v0.69.5
+   Compiling fastdivide v0.4.2
+   Compiling fiat-crypto v0.3.0
+   Compiling fnv v1.0.7
+   Compiling tantivy-query-grammar v0.26.0
+   Compiling tantivy-columnar v0.7.0
+   Compiling orion v0.17.14
+   Compiling anodized-macros v0.5.1
+   Compiling which v4.4.2
+   Compiling tracing-subscriber v0.3.23
+   Compiling turso_core v0.9.0-pre.8 (/home/arch/turso-work/wt/integration/core)
+   Compiling tempfile v3.27.0
+   Compiling uuid v1.23.1
+   Compiling cexpr v0.6.0
+   Compiling rayon v1.12.0
+   Compiling idna v1.1.0
+   Compiling anodized-logic v0.5.1
+   Compiling rand v0.9.4
+   Compiling turso_ast v0.9.0-pre.8 (/home/arch/turso-work/wt/integration/ast)
+   Compiling lru v0.16.4
+   Compiling ghash v0.5.1
+   Compiling concurrent-queue v2.5.0
+   Compiling aes v0.8.4
+   Compiling ctr v0.9.2
+   Compiling fs4 v0.13.1
+   Compiling tokio v1.52.3
+   Compiling bon v3.9.1
+   Compiling itertools v0.10.5
+   Compiling tantivy-tokenizer-api v0.7.0
+   Compiling sketches-ddsketch v0.4.0
+   Compiling rust-stemmers v1.2.0
+   Compiling tokio-macros v2.7.0
+   Compiling aristo-macros v0.4.1
+   Compiling arc-swap v1.9.1
+   Compiling ed25519-compact v2.2.0
+   Compiling measure_time v0.9.0
+   Compiling aead v0.5.2
+   Compiling memmap2 v0.9.10
+   Compiling datasketches v0.2.0
+   Compiling lazycell v1.3.0
+   Compiling rustc-hash v2.1.3
+   Compiling levenshtein_automata v0.2.1
+   Compiling shlex v1.3.0
+   Compiling siphasher v1.0.3
+   Compiling htmlescape v0.3.1
+   Compiling softaes v0.1.5
+   Compiling oneshot v0.1.13
+   Compiling ct-codecs v1.1.6
+   Compiling rustc-hash v1.1.0
+   Compiling lz4_flex v0.13.1
+   Compiling census v0.4.2
+   Compiling tantivy v0.26.2
+   Compiling pasetors v0.7.8
+   Compiling fastbloom v0.14.1
+   Compiling aes-gcm v0.10.3
+   Compiling aristo v0.4.1
+   Compiling tokio-stream v0.1.18
+   Compiling event-listener v5.4.1
+   Compiling icu_locale v2.3.1
+   Compiling icu_collator v2.3.1
+   Compiling intrusive-collections v0.9.7
+   Compiling twox-hash v2.1.2
+   Compiling anodized v0.5.1
+   Compiling url v2.5.8
+   Compiling futures-intrusive v0.5.0
+   Compiling pack1 v1.1.0
+   Compiling roaring v0.11.4
+   Compiling crossbeam-queue v0.3.12
+   Compiling spin v0.9.8
+   Compiling polling v3.11.0
+   Compiling serde_urlencoded v0.7.1
+   Compiling cheers-core v0.9.0 (/home/arch/turso-work/.downstream/cheers-fork/crates/cheers-core)
+   Compiling rapidhash v4.4.1
+   Compiling futures-channel v0.3.32
+   Compiling cfg_block v0.1.1
+   Compiling allocator-api2 v0.4.0
+   Compiling bumpalo v3.20.2
+   Compiling pastey v0.2.3
+   Compiling simdutf8 v0.1.5
+   Compiling fallible-iterator v0.3.0
+   Compiling sqlx-core v0.8.6
+   Compiling flume v0.11.1
+   Compiling turso_sdk_kit v0.9.0-pre.8 (/home/arch/turso-work/wt/integration/sdk-kit)
+   Compiling futures-executor v0.3.32
+   Compiling turso_parser v0.9.0-pre.8 (/home/arch/turso-work/wt/integration/sqlite/parser)
+   Compiling atoi v2.0.0
+   Compiling hmac v0.12.1
+   Compiling env_filter v1.0.1
+   Compiling symlink v0.1.0
+   Compiling tracing-appender v0.2.5
+   Compiling env_logger v0.11.10
+   Compiling cheers-verify v0.9.0 (/home/arch/turso-work/.downstream/cheers-fork/crates/cheers-verify)
+   Compiling sqlx-sqlite v0.8.6
+   Compiling turso_sdk_kit_macros v0.9.0-pre.8 (/home/arch/turso-work/wt/integration/sdk-kit-macros)
+   Compiling dotenvy v0.15.7
+   Compiling sqlx-macros-core v0.8.6
+warning: methods `move_to_root` and `indexbtree_move_to_unpacked` are never used
+    --> /home/arch/turso-work/wt/integration/core/storage/btree.rs:2024:8
+     |
+1291 | impl BTreeCursor {
+     | ---------------- methods in this implementation
+...
+2024 |     fn move_to_root(&mut self) -> Result<Option<Completion>> {
+     |        ^^^^^^^^^^^^
+...
+2314 |     fn indexbtree_move_to_unpacked(
+     |        ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+     |
+     = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: function pointer comparisons do not produce meaningful results since their addresses are not guaranteed to be unique
+    --> /home/arch/turso-work/wt/integration/core/types.rs:1000:5
+     |
+ 995 | #[derive(Debug, Clone, PartialEq)]
+     |                        --------- in this derive macro expansion
+...
+1000 |     pub step_fn: StepFunction,
+     |     ^^^^^^^^^^^^^^^^^^^^^^^^^
+     |
+     = note: the address of the same function can vary between different codegen units
+     = note: furthermore, different functions could have the same address after being merged together
+     = note: for more information visit <https://doc.rust-lang.org/nightly/core/ptr/fn.fn_addr_eq.html>
+     = note: `#[warn(unpredictable_function_pointer_comparisons)]` on by default
+
+warning: function pointer comparisons do not produce meaningful results since their addresses are not guaranteed to be unique
+    --> /home/arch/turso-work/wt/integration/core/types.rs:1001:5
+     |
+ 995 | #[derive(Debug, Clone, PartialEq)]
+     |                        --------- in this derive macro expansion
+...
+1001 |     pub finalize_fn: FinalizeFunction,
+     |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+     |
+     = note: the address of the same function can vary between different codegen units
+     = note: furthermore, different functions could have the same address after being merged together
+     = note: for more information visit <https://doc.rust-lang.org/nightly/core/ptr/fn.fn_addr_eq.html>
+
+warning: function pointer comparisons do not produce meaningful results since their addresses are not guaranteed to be unique
+    --> /home/arch/turso-work/wt/integration/core/types.rs:1002:5
+     |
+ 995 | #[derive(Debug, Clone, PartialEq)]
+     |                        --------- in this derive macro expansion
+...
+1002 |     pub aggregate_destructor: Option<ContextDestructor>,
+     |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+     |
+     = note: the address of the same function can vary between different codegen units
+     = note: furthermore, different functions could have the same address after being merged together
+     = note: for more information visit <https://doc.rust-lang.org/nightly/core/ptr/fn.fn_addr_eq.html>
+
+warning: function pointer comparisons do not produce meaningful results since their addresses are not guaranteed to be unique
+    --> /home/arch/turso-work/wt/integration/core/types.rs:1003:5
+     |
+ 995 | #[derive(Debug, Clone, PartialEq)]
+     |                        --------- in this derive macro expansion
+...
+1003 |     pub value_destructor: Option<ValueDestructor>,
+     |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+     |
+     = note: the address of the same function can vary between different codegen units
+     = note: furthermore, different functions could have the same address after being merged together
+     = note: for more information visit <https://doc.rust-lang.org/nightly/core/ptr/fn.fn_addr_eq.html>
+
+warning: hiding a lifetime that's elided elsewhere is confusing
+  --> /home/arch/turso-work/wt/integration/core/vector/operations/text.rs:60:56
+   |
+60 | pub fn vector_from_text(vector_type: VectorType, text: &str) -> Result<Vector> {
+   |                                                        ^^^^            ^^^^^^ the same lifetime is hidden here
+   |                                                        |
+   |                                                        the lifetime is elided here
+   |
+   = help: the same lifetime is referred to in inconsistent ways, making the signature confusing
+   = note: `#[warn(mismatched_lifetime_syntaxes)]` on by default
+help: use `'_` for type paths
+   |
+60 | pub fn vector_from_text(vector_type: VectorType, text: &str) -> Result<Vector<'_>> {
+   |                                                                              ++++
+
+   Compiling cheers-server v0.9.0 (/home/arch/turso-work/.downstream/cheers-fork/crates/cheers-server)
+   Compiling turso_sqlite v0.9.0-pre.8 (/home/arch/turso-work/wt/integration/sqlite/frontend)
+   Compiling sqlx-macros v0.8.6
+   Compiling base64ct v1.8.3
+   Compiling cheers-providers v0.9.0 (/home/arch/turso-work/.downstream/cheers-fork/crates/cheers)
+   Compiling sqlx v0.8.6
+   Compiling cheers-sqlx v0.9.0 (/home/arch/turso-work/.downstream/cheers-fork/crates/cheers-sqlx)
+warning: `turso_core` (lib) generated 6 warnings (run `cargo fix --lib -p turso_core` to apply 1 suggestion)
+   Compiling turso v0.9.0-pre.8 (/home/arch/turso-work/wt/integration/bindings/rust)
+   Compiling cheers-test-support v0.9.0 (/home/arch/turso-work/.downstream/cheers-fork/crates/cheers-test-support)
+   Compiling cheers-turso v0.9.0 (/home/arch/turso-work/.downstream/cheers-fork/crates/cheers-turso)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 3m 51s
+     Running unittests src/lib.rs (/home/arch/turso-work/.downstream-targets/cheers-fork/debug/deps/cheers_turso-edc51fd1203bb0c7)
+
+running 26 tests
+test audit_store::tests::audit_columns_match_the_assemble_order ... ok
+test audit_store::tests::like_prefix_escapes_wildcards_so_a_prefix_stays_literal ... ok
+test conn::tests::readonly_gate_refuses_writes_and_ddl ... ok
+test conn::tests::readonly_gate_admits_reads ... ok
+test error::tests::check_violations_are_backend_not_conflict ... ok
+test error::tests::other_errors_are_opaque ... ok
+test error::tests::unique_and_primary_key_violations_are_conflicts ... ok
+test migrate::tests::checksum_is_sha384_of_the_sql_bytes ... ok
+test migrate::tests::descriptions_follow_sqlx_filename_derivation ... ok
+test migrate::tests::migrations_are_ascending_and_uniquely_versioned ... ok
+test conn::tests::readonly_conn_refuses_a_write_against_a_live_database ... ok
+test migrate::tests::a_failed_migration_leaves_no_bookkeeping_row ... ok
+test conn::tests::database_handle_connects_to_the_same_engine ... ok
+test conn::tests::transaction_is_all_or_nothing ... ok
+test util::tests::minted_ids_are_uuid_v4_shaped_and_distinct ... ok
+test tests::stores_are_dyn_compatible ... ok
+test util::tests::optional_binders_distinguish_none_from_empty ... ok
+test revocation::tests::migration_0015_prefixes_legacy_membership_subjects ... ok
+test revocation::tests::migration_0012_makes_legacy_rows_fail_closed ... ok
+test migrate::tests::run_is_idempotent ... ok
+test migrate::tests::run_refuses_a_database_whose_checksum_disagrees ... ok
+test revocation::tests::migration_0010_keeps_legacy_jtis_and_starts_the_epoch ... ok
+test revocation::tests::gc_advances_the_epoch_only_when_it_removes_something ... ok
+test tests::account_stores_share_one_database ... ok
+test migrate::tests::passkey_credential_id_backfills_existing_rows ... ok
+test migrate::tests::run_refuses_a_database_from_a_newer_binary ... ok
+
+test result: ok. 26 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+     Running tests/flip.rs (/home/arch/turso-work/.downstream-targets/cheers-fork/debug/deps/flip-df26a9ad2a38a2bc)
+
+running 5 tests
+test turso_applies_the_remainder_of_a_partially_migrated_database ... ok
+test turso_migrated_database_is_already_migrated_for_sqlx ... ok
+test sqlx_migrated_database_is_already_migrated_for_turso ... ok
+test user_token_rows_survive_the_flip_in_both_directions ... ok
+test both_families_write_the_same_bookkeeping_rows ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+
+     Running tests/magic_link_replay.rs (/home/arch/turso-work/.downstream-targets/cheers-fork/debug/deps/magic_link_replay-330afcdd39c3c354)
+
+running 3 tests
+test magic_link_replay_succeeds_across_restart_with_memory_store ... ok
+test magic_link_replay_is_refused_after_reopening_turso_store ... ok
+test bound_grant_code_state_survives_reopening_turso_stores ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+     Running tests/turso.rs (/home/arch/turso-work/.downstream-targets/cheers-fork/debug/deps/turso-1fa04d1834d03428)
+
+running 31 tests
+test migrations_match_cheers_sqlx ... ok
+test ownership_0009_rebuild_preserves_existing_rows ... ok
+test ownership_store_check_constraints_reject_bad_rows ... ok
+test binding_sequence_store ... ok
+test ownership_store_revocation_key ... ok
+test ownership_store_admission_policy ... ok
+test ownership_store_list_for_kind ... ok
+test ownership_store_lease ... ok
+test audit_store_query_by_on_behalf_of ... ok
+test file_backed_database_persists_across_reopen ... ok
+test ownership_store_lifecycle ... ok
+test audit_store_batch_insert_round_trip ... ok
+test knock_store_lifecycle ... ok
+test ownership_subject_check_rejects_bad_forms ... ok
+test ownership_store_revoke_follows_holder ... ok
+test ownership_store_subject_sets ... ok
+test second_in_process_handle_is_permitted_and_coherent ... ok
+test service_principal_check_constraint_rejects_bad_status ... ok
+test refresh_store_put_get_consume_revoke ... ok
+test ownership_store_version ... ok
+test revocation_writer_and_reader ... ok
+test passkey_store_round_trip ... ok
+test refresh_store_other_chain_unaffected ... ok
+test service_principal_lifecycle ... ok
+test service_principal_rejects_non_service_kind ... ok
+test user_store_get_by_id ... ok
+test user_store_list_devices_reflects_refresh_chains ... ok
+test user_token_store_revoked_and_expired_leave_the_live_list ... ok
+test user_token_store_insert_and_scoped_list ... ok
+test user_store_lifecycle ... ok
+test user_token_store_revoke_is_idempotent_and_touch_stamps ... ok
+
+test result: ok. 31 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.07s
+
+   Doc-tests cheers_turso
+
+running 1 test
+test crates/cheers-turso/src/lib.rs - (line 73) - compile ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+

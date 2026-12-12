@@ -1,0 +1,13 @@
+[package]
+name = "t23-toasty-workload"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+toasty = { path = "ARM_TOASTY_PATH/crates/toasty" }
+toasty-driver-turso = { path = "ARM_TOASTY_PATH/crates/toasty-driver-turso" }
+tokio = { version = "1", features = ["full"] }
+turso = { path = "ARM_TURSO_PATH/bindings/rust", default-features = false }
+
+[profile.release]
+debug = false
