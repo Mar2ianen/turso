@@ -1,6 +1,6 @@
 # T13 — Embedding Provider API: report
 
-Status: REVIEW (slice 1 storage-independent API; no independent review yet).
+Status: REVIEW (slice 1; review APPROVE-WITH-FIXES applied: documented limit/cancel semantics, added top-level-error/count-mismatch/byte-chunking/norm tests, 9 unit tests PASS).
 Branch: `t13-embedding` = `d0c725a0` on pinned base `0a340583ea`,
 pushed to fork. Worktree `wt/t13-embedding`.
 

@@ -1,6 +1,6 @@
 # T05 — Memory/cache audit: report
 
-Status: REVIEW (slice A done; no independent review yet).
+Status: REVIEW (slice A done; review APPROVE-WITH-FIXES applied: mvcc fail-fast moved to main top, doc notes, warnings silenced).
 Branch: `t05-memory` = `e078a747c8` on pinned base `0a340583ea`,
 pushed to fork. Worktree `wt/t05-memory`.
 

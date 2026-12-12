@@ -55,3 +55,4 @@ Coordination log:
 - T13: slice 1 d0c725a022 pushed (core/embedding API+cache+mock tests 6 PASS); REVIEW pending review.
 - T21: suite slice 1 pushed on t21-observability (smoke 10k all variants + main 100k A/C; debug-vs-release caveat; sqlite Q2 anomaly flagged); REVIEW pending review.
 - T14: slice 1 const-fold pushed on t14-query-ir (unit 5 + sqltest 5/5 PASS); REVIEW pending review.
+- T05/T13/T14/T21: reviews APPROVE-WITH-FIXES; fixes pushed (t05 bb581009e, t13 b091029d7, t14 d21599448, t21 55cb83595 rerun verified); all remain REVIEW pending gates in reports.
