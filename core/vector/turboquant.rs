@@ -12,8 +12,10 @@
 //! Determinism: rotations come from an in-module SplitMix64-seeded
 //! xoshiro256** stream (frozen by `FORMAT_VERSION`), codebooks are
 //! derived by a fixed-grid Lloyd-Max solver in f64, and all loops use
-//! fixed order scalar arithmetic, so encoded bytes are reproducible on the same platform/libm (cross-platform byte identity is not claimed: Box-Muller and grid transcendentals may differ at ulp level across libms)
-//! across platforms for the same (dims, config, input).
+//! fixed order scalar arithmetic, so encoded bytes are reproducible
+//! on the same platform/libm for the same (dims, config, input).
+//! Cross-platform byte identity is not claimed: Box-Muller and grid
+//! transcendentals may differ at ulp level across libms.
 
 use crate::alloc::Vec;
 
@@ -630,6 +632,14 @@ mod tests {
             assert_eq!(a.mse_packed.len() + a.qjl_bits.len(), expected_stage_bytes);
             assert_eq!(codec.packed_len(), expected_stage_bytes);
         }
+        // Non-divisible sizes pin div_ceil (100 dims x 3 bits = 38 bytes,
+        // not the truncated 37).
+        let x100 = pseudo_random_unit(100, 5);
+        let codec =
+            TurboQuantCodec::new(100, config(3, TurboQuantMode::Mse, RotationKind::Dense)).unwrap();
+        let code = codec.encode(&x100).unwrap();
+        assert_eq!(code.mse_packed.len(), 38);
+        assert_eq!(codec.packed_len(), 38);
     }
 
     #[test]
@@ -675,7 +685,9 @@ mod tests {
         let codec_mse =
             TurboQuantCodec::new(dims, config(3, TurboQuantMode::Mse, RotationKind::Hadamard))
                 .unwrap();
-        // Stage-1-only at the same total bit budget as IP mode (3 bits):
+        // Stage-1-only at equal stage-1 bits (IP mode spends 2 of its
+        // 3 total bits here; the QJL bit must beat this, not the 3-bit
+        // pure-MSE codec):
         // MSE mode with 2 bits. The QJL correction must beat it.
         let codec_stage1 =
             TurboQuantCodec::new(dims, config(2, TurboQuantMode::Mse, RotationKind::Hadamard))
@@ -752,7 +764,7 @@ mod tests {
         );
         assert!(
             rmse(&ip_errors) < rmse(&stage1_errors),
-            "QJL correction must beat stage-1-only at equal total bits"
+            "QJL correction must beat stage-1-only at equal stage-1 bits"
         );
     }
 
