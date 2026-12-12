@@ -64,7 +64,8 @@ fn vector_f32_distance_dot_simsimd(v1: &[f32], v2: &[f32]) -> f64 {
     )
 }
 
-/// Slice-level raw inner product (positive dot product, unlike the
+/// Slice-level raw inner product (requires equal-length slices;
+/// positive dot product, unlike the
 /// negated `vector_distance_dot` SQL convention).
 pub(crate) fn f32_slice_dot(v1: &[f32], v2: &[f32]) -> f64 {
     -vector_f32_distance_dot_simsimd(v1, v2)

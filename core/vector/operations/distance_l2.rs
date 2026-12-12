@@ -46,7 +46,8 @@ fn vector_f32_distance_l2_simsimd(v1: &[f32], v2: &[f32]) -> f64 {
     )
 }
 
-/// Slice-level f32 Euclidean distance for batch consumers.
+/// Slice-level f32 Euclidean distance for batch consumers (requires
+/// equal-length slices).
 pub(crate) fn f32_slice_distance_l2(v1: &[f32], v2: &[f32]) -> f64 {
     vector_f32_distance_l2_simsimd(v1, v2)
 }

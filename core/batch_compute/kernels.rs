@@ -8,16 +8,16 @@
 #[cfg(all(target_arch = "x86_64", feature = "simd"))]
 use std::sync::OnceLock;
 
-pub(crate) fn sum_scalar(data: &[f32]) -> f32 {
+pub fn sum_scalar(data: &[f32]) -> f32 {
     data.iter().sum()
 }
 
-pub(crate) fn count_gt_scalar(data: &[f32], threshold: f32) -> usize {
+pub fn count_gt_scalar(data: &[f32], threshold: f32) -> usize {
     data.iter().filter(|x| **x > threshold).count()
 }
 
 /// Selection indices where `data[i] > threshold` (NaN compares false).
-pub(crate) fn filter_gt_scalar(data: &[f32], threshold: f32) -> crate::alloc::Vec<u32> {
+pub fn filter_gt_scalar(data: &[f32], threshold: f32) -> crate::alloc::Vec<u32> {
     let mut out = crate::alloc::Vec::new();
     for (i, x) in data.iter().enumerate() {
         if *x > threshold {

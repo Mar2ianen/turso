@@ -6,8 +6,8 @@ use codspeed_criterion_compat::{
 use criterion::{black_box, criterion_group, criterion_main, Criterion, Throughput};
 
 use turso_core::batch_compute::{
-    count_gt, distance_batch, filter_values_gt, project_rows, reduce_sum, top_k_smallest,
-    DistanceKind, F32Batch,
+    count_gt, distance_batch, filter_rows_gt, filter_values_gt, kernels, project_rows, reduce_sum,
+    top_k_smallest, DistanceKind, F32Batch,
 };
 use turso_core::vector::operations::distance_cos::vector_distance_cos;
 use turso_core::vector::vector_types::Vector;
@@ -42,7 +42,7 @@ fn bench_batch_compute(criterion: &mut Criterion) {
             .map(|i| Vector::from_f32(batch.row(i).to_vec()))
             .collect();
         let query_vector = Vector::from_f32(query.clone());
-        let indices = filter_values_gt(&data, 0.5);
+        let indices = filter_rows_gt(batch, 0, 0.5);
 
         group.throughput(Throughput::Elements((rows * dims) as u64));
         group.bench_function(format!("filter/{rows}x{dims}"), |b| {
@@ -53,6 +53,9 @@ fn bench_batch_compute(criterion: &mut Criterion) {
         });
         group.bench_function(format!("sum/{rows}x{dims}"), |b| {
             b.iter(|| black_box(reduce_sum(&data)))
+        });
+        group.bench_function(format!("sum_scalar/{rows}x{dims}"), |b| {
+            b.iter(|| black_box(kernels::sum_scalar(&data)))
         });
         group.bench_function(format!("count_gt/{rows}x{dims}"), |b| {
             b.iter(|| black_box(count_gt(&data, 0.5)))

@@ -44,6 +44,9 @@ impl std::fmt::Display for BatchError {
 impl std::error::Error for BatchError {}
 
 /// A contiguous row-major f32 batch: `rows()` rows of `dims` values.
+/// Fields are public for bench ergonomics; the shape invariant
+/// (`data.len() % dims == 0`) is only enforced by [F32Batch::new] —
+/// literal construction can break it, and `row()` then panics.
 #[derive(Clone, Copy, Debug)]
 pub struct F32Batch<'a> {
     pub data: &'a [f32],
@@ -69,19 +72,34 @@ impl<'a> F32Batch<'a> {
         }
     }
 
+    /// Row `i`. Panics if `i >= rows()` (documented precondition;
+    /// indices from [filter_rows_gt] are in range by construction).
     pub fn row(&self, i: usize) -> &'a [f32] {
         &self.data[i * self.dims..(i + 1) * self.dims]
     }
 }
 
-/// Selection indices of rows whose first column (or flat values when
-/// `dims == 1` is not special-cased here: this filters flat values)
-/// exceed `threshold`. For flat filters use [filter_values_gt].
+/// Flat selection indices where `data[i] > threshold` (NaN compares
+/// false). Returns offsets into the flat slice, NOT row indices; use
+/// [filter_rows_gt] for row selection over a batch.
 pub fn filter_values_gt(data: &[f32], threshold: f32) -> Vec<u32> {
     kernels::filter_gt_scalar(data, threshold)
 }
 
+/// Row indices whose column `col` value exceeds `threshold`.
+pub fn filter_rows_gt(batch: F32Batch<'_>, col: usize, threshold: f32) -> Vec<u32> {
+    let mut out = Vec::new();
+    for i in 0..batch.rows() {
+        if batch.row(i)[col] > threshold {
+            out.push(i as u32);
+        }
+    }
+    out
+}
+
 /// Gather rows by selection indices into a new flat buffer.
+/// Panics on any out-of-range index (precondition: indices come from
+/// [filter_rows_gt] or equivalent in-range sources).
 pub fn project_rows(batch: F32Batch<'_>, indices: &[u32]) -> Vec<f32> {
     let mut out = Vec::with_capacity(indices.len() * batch.dims);
     for &index in indices {
@@ -99,7 +117,8 @@ pub enum DistanceKind {
 
 /// Compute per-row distances from `query` into `out` (raw dot product
 /// for `Dot`, positive sign; cosine/L2 follow the existing vector
-/// kernel conventions including zero-vector handling).
+/// kernel conventions including zero-vector handling). Results narrow
+/// f64 kernel outputs to f32 (extreme finite f64 dots become inf).
 pub fn distance_batch(
     query: &[f32],
     batch: F32Batch<'_>,
@@ -152,16 +171,27 @@ impl PartialOrd for TopKItem {
         Some(self.cmp(other))
     }
 }
+fn score_key(score: f32) -> f32 {
+    // All NaNs (either sign) order last, ahead of nothing — total_cmp
+    // alone would put negative NaN before -inf.
+    if score.is_nan() {
+        f32::INFINITY
+    } else {
+        score
+    }
+}
+
 impl Ord for TopKItem {
     fn cmp(&self, other: &Self) -> Ordering {
-        self.score
-            .total_cmp(&other.score)
+        score_key(self.score)
+            .total_cmp(&score_key(other.score))
             .then_with(|| self.index.cmp(&other.index))
     }
 }
 
 /// Smallest `k` scores with ties broken by ascending index; NaN
-/// scores order last. Returns `(row_index, score)` sorted ascending.
+/// scores (either sign) key as +inf, i.e. in the last tie group.
+/// Returns `(row_index, score)` sorted ascending by (score key, index).
 pub fn top_k_smallest(scores: &[f32], k: usize) -> Vec<(usize, f32)> {
     if k == 0 {
         return Vec::new();
@@ -182,7 +212,11 @@ pub fn top_k_smallest(scores: &[f32], k: usize) -> Vec<(usize, f32)> {
         .into_iter()
         .map(|item| (item.index, item.score))
         .collect();
-    out.sort_by(|a, b| a.1.total_cmp(&b.1).then_with(|| a.0.cmp(&b.0)));
+    out.sort_by(|a, b| {
+        score_key(a.1)
+            .total_cmp(&score_key(b.1))
+            .then_with(|| a.0.cmp(&b.0))
+    });
     out
 }
 
@@ -259,7 +293,18 @@ mod tests {
         assert!(top_k_smallest(&scores, 0).is_empty());
         let all = top_k_smallest(&scores, 100);
         assert_eq!(all.len(), scores.len());
-        assert_eq!(all[all.len() - 1].0, 1, "NaN sorts last");
+        // NaN keys as +inf, tying with +inf by index: index 1 (NaN)
+        // precedes index 5 (+inf), both after every finite score.
+        assert_eq!(all[all.len() - 1], (5, f32::INFINITY));
+        assert_eq!(all[all.len() - 2].0, 1, "NaN in the last tie group");
+        let neg_nan = f32::from_bits(0xffc0_0000);
+        let with_neg_nan = [neg_nan, -100.0f32, 0.0];
+        let got = top_k_smallest(&with_neg_nan, 2);
+        assert_eq!(
+            got,
+            vec![(1, -100.0), (2, 0.0)],
+            "negative NaN must not win"
+        );
         assert!(top_k_smallest(&[], 5).is_empty());
     }
 
