@@ -8271,7 +8271,7 @@ fn hybrid_oracle(
         conn,
         &format!(
             "SELECT id FROM docs NOT INDEXED \
-             ORDER BY vector_distance_cos(emb, {qvec}) ASC LIMIT {k_branch}"
+             ORDER BY vector_distance_cos(emb, {qvec}) ASC, id ASC LIMIT {k_branch}"
         ),
     );
     let mut fused: HashMap<i64, f64> = HashMap::new();
@@ -8366,7 +8366,7 @@ fn test_hybrid_dense_offset_falls_back_but_correct(tmp_db: TempDatabase) {
         &conn,
         &format!(
             "SELECT id FROM docs NOT INDEXED \
-             ORDER BY vector_distance_cos(emb, {q}) ASC LIMIT 20 OFFSET 5"
+             ORDER BY vector_distance_cos(emb, {q}) ASC, id ASC LIMIT 20 OFFSET 5"
         ),
     );
     let mut fused: HashMap<i64, f64> = HashMap::new();
@@ -8482,12 +8482,13 @@ fn test_hybrid_mvcc_snapshot_stable(tmp_db: TempDatabase) {
 #[turso_macros::test]
 fn test_hybrid_bm25_extra_where_behavior(tmp_db: TempDatabase) {
     // Pinned actual behavior (verified by running): an extra WHERE
-    // term on the BM25 branch does NOT break the query. The FTS
-    // pattern still applies with the extra term as a residual filter,
-    // so the fused result equals the oracle computed from the
-    // filtered BM25 ranking. (Contrast with the dense branch, where
-    // extra WHERE terms kill pattern matching entirely and fall back
-    // to scan+sort with correct results.)
+    // term on the BM25 branch does NOT break the query. The ordered
+    // FTS patterns are rejected when WHERE is not fully covered, so
+    // the unbounded combined pattern streams matches with the extra
+    // term as a residual filter and the generic sorter applies
+    // ORDER BY/LIMIT — the composite TopK pushdown is dropped in
+    // this shape, but results stay correct. The fused result equals
+    // the oracle computed from the filtered BM25 ranking.
     let conn = tmp_db.connect_limbo();
     hybrid_setup(&conn);
     let q = dense_query_vector(8, 31337);
@@ -8506,7 +8507,62 @@ fn test_hybrid_bm25_extra_where_behavior(tmp_db: TempDatabase) {
         &conn,
         &format!(
             "SELECT id FROM docs NOT INDEXED \
-             ORDER BY vector_distance_cos(emb, {q}) ASC LIMIT 20"
+             ORDER BY vector_distance_cos(emb, {q}) ASC, id ASC LIMIT 20"
+        ),
+    );
+    let mut fused: HashMap<i64, f64> = HashMap::new();
+    for (rank, row) in bm25.iter().enumerate() {
+        let id = match row[0] {
+            rusqlite::types::Value::Integer(i) => i,
+            _ => unreachable!(),
+        };
+        *fused.entry(id).or_default() += 1.0 / (60.0 + (rank as f64 + 1.0));
+    }
+    for (rank, row) in dense.iter().enumerate() {
+        let id = match row[0] {
+            rusqlite::types::Value::Integer(i) => i,
+            _ => unreachable!(),
+        };
+        *fused.entry(id).or_default() += 1.0 / (60.0 + (rank as f64 + 1.0));
+    }
+    let mut want: Vec<(i64, f64)> = fused.into_iter().collect();
+    want.sort_by(|a, b| b.1.total_cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+    want.truncate(10);
+    assert_eq!(got, want);
+}
+
+#[turso_macros::test]
+fn test_hybrid_dense_extra_where_falls_back_but_correct(tmp_db: TempDatabase) {
+    // Dense branch with an extra WHERE term: pattern matching rejects
+    // ordered/limited patterns whose WHERE is not fully covered, so
+    // the branch falls back to scan+sort (filter applied before
+    // LIMIT) with correct fused results. Pinned by EQP + oracle.
+    let conn = tmp_db.connect_limbo();
+    hybrid_setup(&conn);
+    let q = dense_query_vector(8, 31337);
+    let recipe = hybrid_recipe(&q, "turso", 20, 10)
+        .replace(
+            "FROM docs\n             ORDER BY d ASC",
+            "FROM docs WHERE id > 5\n             ORDER BY d ASC",
+        )
+        .replace(
+            "FROM docs ORDER BY d ASC",
+            "FROM docs WHERE id > 5 ORDER BY d ASC",
+        );
+    let plan = limbo_exec_rows(&conn, &format!("EXPLAIN QUERY PLAN {recipe}"));
+    assert_that!(plan).has_no_step_containing("toy_vector_dense");
+    let got = hybrid_rows_to_pairs(&limbo_exec_rows(&conn, &recipe));
+
+    let bm25 = limbo_exec_rows(
+        &conn,
+        "SELECT id FROM docs WHERE fts_match(body, 'turso') \
+         ORDER BY fts_score(body, 'turso') DESC, id ASC LIMIT 20",
+    );
+    let dense = limbo_exec_rows(
+        &conn,
+        &format!(
+            "SELECT id FROM docs NOT INDEXED WHERE id > 5 \
+             ORDER BY vector_distance_cos(emb, {q}) ASC, id ASC LIMIT 20"
         ),
     );
     let mut fused: HashMap<i64, f64> = HashMap::new();

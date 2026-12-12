@@ -1358,16 +1358,21 @@ Contract and limitations:
   the two top-`K` rankings (`K` is the inner `LIMIT` you choose). A
   dense index created `WITH (oversample = N, prefix = K)` makes the
   dense branch approximate (disclosed in `EXPLAIN QUERY PLAN`).
-- Branch `LIMIT`s are load-bearing: pattern matching requires them,
-  and `OFFSET` on the dense branch silently falls back to
-  scan+sort (correct results, no index). Extra `WHERE` terms on the
-  dense branch likewise fall back; on the BM25 branch they act as a
-  residual filter.
+- Branch `LIMIT`s are load-bearing for pushdown: the dense pattern
+  requires a `LIMIT`, and the BM25 composite TopK pushdown requires
+  the exact ordered shape (FTS also has no-LIMIT patterns, but they
+  stream through a sorter). `OFFSET` on the dense branch falls back
+  to scan+sort (correct results, no index).
+- Extra `WHERE` terms are not pushed into either index's TopK: on
+  the dense branch they reject the pattern (scan+sort with the
+  filter applied before the limit); on the BM25 branch the ordered
+  patterns are rejected, the unbounded combined pattern streams
+  matches with the extra term as a residual filter, and the generic
+  sorter applies `ORDER BY`/`LIMIT` (composite TopK dropped).
+  Filtering after fusion in the outer query is always available.
 - Rows present in only one modality contribute only that rank. A
   `NULL` embedding errors the dense branch (and thus the query); a
   `NULL` body simply never matches BM25.
-- There is no predicate pushdown into either branch in this shape:
-  filter in the outer query or before fusion by narrowing `K`.
 
 ## Page Codecs (Experimental)
 
