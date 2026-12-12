@@ -36,3 +36,7 @@ Aggregations; hybrid `query`+`knn` (RRF recipe exists in SQL, translation deferr
 
 - `reports/raw/T19/test12.log` (14 PASS), `clippy3.log`, `bench-socket.log`, `build-release.log`.
 - Commands: `cargo +1.88 test -p turso_search_http --locked`; `cargo +1.88 clippy -p turso_search_http --all-targets --locked -- -D warnings`; `python3 elasticsearch/bench_socket.py` (needs release binary running per script).
+
+## Aggregations slice (follow-up)
+
+`aggs`/`aggregations` now supported single-level over the _search filtered set (same read transaction): `terms` buckets (size ≤10000, `_count`/`_key` order with the named criterion primary, `min_doc_count`, `missing`, `sum_other_doc_count`) and metric `avg`/`sum`/`min`/`max`/`value_count` (`sum` over empty set = 0.0 per ES). Nested aggs, unknown agg types/options, invalid order directions, and knn+aggs are explicit 400s. Review APPROVE-WITH-FIXES items (order semantics, silent-default validation holes, empty-aggs response shape, schemaless caveats in the manual table) fixed with regression tests; 16/16 crate tests PASS (`reports/raw/T19/test-agg-final2.log`).
