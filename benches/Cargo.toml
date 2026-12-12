@@ -209,6 +209,8 @@ required-features = ["bench"]
 [[bench]]
 name = "batch_compute_benchmark"
 path = "batch_compute_benchmark.rs"
+name = "dense_prefix_cache_benchmark"
+path = "dense_prefix_cache_benchmark.rs"
 harness = false
 required-features = ["bench"]
 
