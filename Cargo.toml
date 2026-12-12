@@ -10,6 +10,7 @@ members = [
     "bindings/python",
     "bindings/rust",
     "cli",
+    "elasticsearch",
     "benches",
     "core",
     "extensions/completion",
