@@ -75,8 +75,9 @@ use join::{
 };
 use lift_common_subexpressions::rewrite_or_terms;
 use order::{
-    compute_order_target, plan_groups_equal_keys, plan_satisfies_order_target,
-    simple_aggregate_order_target, EliminatesSortBy, OrderTargetPurpose,
+    compute_order_target, distinct_order_target, plan_groups_equal_keys,
+    plan_satisfies_order_target, simple_aggregate_order_target, EliminatesSortBy,
+    OrderTargetPurpose,
 };
 use rustc_hash::FxHashMap as HashMap;
 use smallvec::SmallVec;
@@ -1359,6 +1360,7 @@ fn choose_select_table_plan(
 
     plan.simple_aggregate = detect_simple_aggregate(plan, resolver)?;
     let distinct_on_order_by = order_by_of_distinct_on(plan);
+    let distinct_target = distinct_order_target(plan, resolver)?;
     let mut table_plan = find_table_access_plan(
         schema,
         resolver,
@@ -1377,6 +1379,7 @@ fn choose_select_table_plan(
         // Every row the WHERE clause keeps reaches the LIMIT unless an aggregate or DISTINCT
         // comes between.
         !plan.distinctness.is_distinct() && plan.aggregates.is_empty(),
+        distinct_target,
     )?;
     keep_distinct_on_if_order_by_was_removed(plan, distinct_on_order_by);
 
@@ -2726,6 +2729,7 @@ fn optimize_table_access(
         initial_input_cardinality,
         None,
         true,
+        None,
     )?
     else {
         return Ok(None);
@@ -2759,6 +2763,7 @@ fn find_table_access_plan(
     initial_input_cardinality: f64,
     cost_limit: Option<Cost>,
     rows_pass_through: bool,
+    distinct_order_target: Option<OrderTarget>,
 ) -> Result<Option<TableAccessPlan>> {
     // When optimizer_params feature is enabled, use lazily-loaded params (cached process-wide).
     // Otherwise, use the compile-time static for zero overhead.
@@ -2932,7 +2937,8 @@ fn find_table_access_plan(
     };
     let maybe_order_target = match simple_aggregate_target {
         Some(target) => Some(target),
-        None => compute_order_target(order_by, group_by.as_mut(), table_references, resolver)?,
+        None => compute_order_target(order_by, group_by.as_mut(), table_references, resolver)?
+            .or(distinct_order_target),
     };
 
     add_implied_column_equalities(where_clause, table_references, resolver)?;

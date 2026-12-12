@@ -191,15 +191,42 @@ impl HashEntry {
     }
 
     fn size_from_values(key_values: &[Value], payload_values: &[Value]) -> usize {
-        let value_size = |v: &Value| match v {
-            Value::Null => 1,
-            Value::Numeric(_) => 8,
-            Value::Text(t) => t.as_str().len(),
-            Value::Blob(b) => b.len(),
+        // Account for the inline HashEntry and its separately allocated Vec<Value>
+        // storage. The old estimate counted only value payload bytes plus the hash
+        // and rowid, omitting both Vec headers and the per-entry value allocation.
+        // Add allocator slack for the value arrays and owned text/blob buffers; this
+        // remains an estimate, since allocator size classes are platform-specific.
+        const ALLOCATION_SLACK: usize = 16;
+
+        let vec_storage = |values: &[Value]| {
+            if values.is_empty() {
+                0
+            } else {
+                std::mem::size_of::<Value>()
+                    .saturating_mul(values.len())
+                    .saturating_add(ALLOCATION_SLACK)
+            }
         };
-        let key_size: usize = key_values.iter().map(value_size).sum();
-        let payload_size: usize = payload_values.iter().map(value_size).sum();
-        key_size + payload_size + 8 + 8 // +8 for hash, +8 for rowid
+        let dynamic_storage = |values: &[Value]| {
+            values
+                .iter()
+                .map(|value| match value {
+                    Value::Text(text) if !text.as_str().is_empty() => {
+                        text.as_str().len().saturating_add(ALLOCATION_SLACK)
+                    }
+                    Value::Blob(blob) if !blob.is_empty() => {
+                        blob.len().saturating_add(ALLOCATION_SLACK)
+                    }
+                    _ => 0,
+                })
+                .fold(0usize, usize::saturating_add)
+        };
+
+        std::mem::size_of::<Self>()
+            .saturating_add(vec_storage(key_values))
+            .saturating_add(vec_storage(payload_values))
+            .saturating_add(dynamic_storage(key_values))
+            .saturating_add(dynamic_storage(payload_values))
     }
 
     /// Calculate the serialized size of a single Value.
@@ -663,7 +690,11 @@ impl PartitionBuffer {
     }
 
     fn clear(&mut self) {
-        self.entries.clear();
+        // Drop the allocation instead of retaining capacity: a spilled
+        // partition's buffer can hold most of the DISTINCT input, and
+        // retaining its capacity kept that peak alive after the spill
+        // (measured in the T17 spill attribution).
+        self.entries = Vec::new();
         self.mem_used = 0;
     }
 
@@ -704,6 +735,13 @@ impl Default for HashTableConfig {
         }
     }
 }
+
+/// Estimated resident bytes charged per `distinct_key_places` entry: the
+/// u64 key and packed place plus hashbrown control bytes and growth slack.
+/// These maps stay resident for the whole spilled DISTINCT query, so their
+/// O(distinct keys) cost must count against the memory budget; previously
+/// it was uncharged and could outweigh the payload the budget freed.
+const DISTINCT_KEY_PLACE_BYTES: usize = 48;
 
 /// Partition buffers and the temp file of one side of a spilled hash table.
 /// The build side and the probe side of a grace hash join each have one.
@@ -1363,7 +1401,14 @@ impl HashTable {
             }
 
             let entry_size = HashEntry::size_from_values(key_values, &[]);
-            if let Some(c) = self.spill_partitions_for_entry(entry_size, metrics.as_deref_mut())? {
+            let spill_requirement = if place.is_none() {
+                entry_size.saturating_add(DISTINCT_KEY_PLACE_BYTES)
+            } else {
+                entry_size
+            };
+            if let Some(c) =
+                self.spill_partitions_for_entry(spill_requirement, metrics.as_deref_mut())?
+            {
                 if !c.succeeded() {
                     return Ok(IOResult::IO(IOCompletions(c)));
                 }
@@ -1384,7 +1429,10 @@ impl HashTable {
                     .try_insert(hash, PackedDistinctKeyPlace::new(new_place))?;
             }
             self.num_entries += 1;
-            self.mem_used += entry_size;
+            self.mem_used = self.mem_used.saturating_add(entry_size);
+            if place.is_none() {
+                self.mem_used = self.mem_used.saturating_add(DISTINCT_KEY_PLACE_BYTES);
+            }
             return Ok(IOResult::Done(true));
         }
 
@@ -1724,7 +1772,10 @@ impl HashTable {
         for (partition_idx, buffer) in spill_state.partition_buffers.iter().enumerate() {
             for entry in &buffer.entries {
                 let place = match spill_state.distinct_key_places[partition_idx].get(&entry.hash) {
-                    None => DistinctKeyPlace::InBuffer,
+                    None => {
+                        self.mem_used = self.mem_used.saturating_add(DISTINCT_KEY_PLACE_BYTES);
+                        DistinctKeyPlace::InBuffer
+                    }
                     Some(_) => DistinctKeyPlace::SharedByDifferentKeys,
                 };
                 spill_state.distinct_key_places[partition_idx]
@@ -4271,6 +4322,83 @@ mod hashtests {
     }
 
     #[test]
+    fn test_distinct_memory_estimate_accounts_for_entry_and_owned_value_storage() {
+        let integer = [Value::Numeric(Numeric::Integer(7))];
+        let estimate = HashEntry::size_from_values(&integer, &[]);
+        assert!(estimate >= std::mem::size_of::<HashEntry>() + std::mem::size_of::<Value>() + 16);
+        assert!(
+            estimate > 24,
+            "legacy estimate omitted the HashEntry and Value allocation"
+        );
+
+        let text = [Value::build_text("turso".to_owned())];
+        let text_estimate = HashEntry::size_from_values(&text, &[]);
+        assert!(text_estimate >= estimate + "turso".len() + 16);
+    }
+
+    #[test]
+    fn test_partition_buffer_clear_releases_capacity() {
+        let mut buffer = PartitionBuffer::new();
+        for i in 0..128u64 {
+            buffer
+                .insert(HashEntry::new(i, vec![Value::from_i64(i as i64)], 0))
+                .unwrap();
+        }
+        assert!(buffer.entries.capacity() > 0);
+        buffer.clear();
+        assert!(buffer.entries.is_empty());
+        assert_eq!(buffer.entries.capacity(), 0);
+        assert_eq!(buffer.mem_used, 0);
+    }
+
+    #[test]
+    fn test_distinct_key_places_charge_mem_used() {
+        let io = Arc::new(MemoryIO::new());
+        let config = HashTableConfig {
+            initial_buckets: 4,
+            mem_budget: 1_000_000,
+            num_keys: 1,
+            collations: vec![CollationSeq::BINARY],
+            temp_store: crate::TempStore::Default,
+            track_matched: false,
+            partition_count: Some(4),
+        };
+        let mut ht = HashTable::new(config, io.clone()).unwrap();
+        for key in 0..10 {
+            assert!(insert_distinct_i64(&mut ht, key));
+        }
+        let before = ht.mem_used;
+        let io_dyn: Arc<dyn IO> = io.clone();
+        ht.spill_state = Some(
+            SpillState::new(&io_dyn, crate::TempStore::Default, Partitioning::new(4)).unwrap(),
+        );
+        ht.redistribute_to_partitions().unwrap();
+        ht.record_distinct_key_places().unwrap();
+        let places: usize = ht
+            .spill_state
+            .as_ref()
+            .unwrap()
+            .distinct_key_places
+            .iter()
+            .map(|places| places.len())
+            .sum();
+        assert!(places > 0);
+        assert_eq!(ht.mem_used, before + places * DISTINCT_KEY_PLACE_BYTES);
+
+        // A new key inserted through the spilled path charges both its
+        // entry estimate and one new distinct-key place. The budget is
+        // large enough that no partition spills for this insert.
+        let before_spilled_insert = ht.mem_used;
+        let new_key = 999;
+        assert!(insert_distinct_i64(&mut ht, new_key));
+        let entry_size = HashEntry::size_from_values(&[Value::from_i64(new_key)], &[]);
+        assert_eq!(
+            ht.mem_used,
+            before_spilled_insert + entry_size + DISTINCT_KEY_PLACE_BYTES
+        );
+    }
+
+    #[test]
     fn test_insert_distinct_duplicate_reads_only_its_own_key_from_disk() {
         let io = Arc::new(MemoryIO::new());
         let config = HashTableConfig {
@@ -4338,6 +4466,7 @@ mod hashtests {
                 &mut metrics
             ));
         }
+        let mut rewritten = 0usize;
         for map in ht
             .spill_state
             .as_mut()
@@ -4346,9 +4475,20 @@ mod hashtests {
             .iter_mut()
         {
             for stored_place in map.values_mut() {
-                *stored_place = PackedDistinctKeyPlace::new(place);
+                // Only rewrite keys that are actually on disk. A buffered
+                // key must keep its InBuffer place: recording it on disk
+                // later asserts that invariant, and which partitions are
+                // buffered depends on spill timing (memory accounting).
+                if matches!(stored_place.get(), DistinctKeyPlace::OnDisk { .. }) {
+                    *stored_place = PackedDistinctKeyPlace::new(place);
+                    rewritten += 1;
+                }
             }
         }
+        assert!(
+            rewritten > 0,
+            "the forced-place variant must rewrite at least one spilled key"
+        );
 
         for key in (0..2048).rev() {
             assert!(

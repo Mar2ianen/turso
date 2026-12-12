@@ -238,6 +238,35 @@ pub fn compute_order_target(
     }
 }
 
+/// Ordering requirement that lets a covering index satisfy DISTINCT
+/// deduplication by grouping equal keys (see `mark_distinct_ordered`,
+/// which decides after the access plan is chosen whether the chosen
+/// plan actually feeds equal keys adjacently). Only used as a fallback
+/// when neither ORDER BY nor GROUP BY demands an ordering, so matching
+/// this target never clears an ORDER BY or elides a GROUP BY sorter.
+/// DISTINCT ON is excluded: it needs its ORDER BY, not result order.
+pub fn distinct_order_target(
+    plan: &crate::translate::plan::SelectPlan,
+    resolver: &Resolver,
+) -> Result<Option<OrderTarget>> {
+    if plan.group_by.is_some() || plan.distinctness.is_distinct_on() {
+        return Ok(None);
+    }
+    let exprs: Vec<&ast::Expr> = match plan.aggregates.as_slice() {
+        [] if plan.distinctness.is_distinct() => {
+            plan.result_columns.iter().map(|col| &col.expr).collect()
+        }
+        [agg] if agg.is_distinct() => agg.args.iter().collect(),
+        _ => return Ok(None),
+    };
+    OrderTarget::maybe_from_iterator(
+        exprs.iter().map(|expr| (*expr, SortOrder::Asc, None)),
+        &plan.table_references,
+        resolver,
+        OrderTargetPurpose::Distinct,
+    )
+}
+
 #[allow(clippy::too_many_arguments)]
 pub fn plan_groups_equal_keys(
     plan: &JoinN,
