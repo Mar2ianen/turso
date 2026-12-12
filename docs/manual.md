@@ -1374,6 +1374,44 @@ Contract and limitations:
   `NULL` embedding errors the dense branch (and thus the query); a
   `NULL` body simply never matches BM25.
 
+#### Elasticsearch-compatible frontend (experimental, opt-in)
+
+The separate `tursodb-search-http` binary (`elasticsearch/` crate,
+not built by default) serves a narrow Elasticsearch-compatible HTTP
+JSON API over Turso. It is compatible with the Elasticsearch HTTP
+API surface listed below; it is not affiliated with or endorsed by
+Elastic. Run it with `--bind` (default loopback) and `--db`:
+
+```bash
+cargo run --release -p turso_search_http -- --bind 127.0.0.1:9200 --db es.db
+curl -XPUT localhost:9200/docs -H 'content-type: application/json' -d '{"mappings":{"properties":{"title":{"type":"text"}}}}'
+curl -XPOST localhost:9200/docs/_search -H 'content-type: application/json' -d '{"query":{"match":{"title":"turso"}}}'
+```
+
+Supported in slice 1: `PUT /{index}` and `PUT|GET /{index}/_mapping`
+(whitelist `text`, `keyword`, `long`, `integer`, `float`, `double`,
+`boolean`, `dense_vector` — at most one dense field), `PUT|GET|DELETE
+/{index}/_doc/{id}`, atomic `POST /{index}/_bulk` (`index`/`create`/
+`delete`), and `POST /{index}/_search` with `match_all`, `match`,
+`term`, `range`, `bool` (`must`/`filter`/`must_not` over term/range;
+single `match` clause), `query_string` subset (terms, phrases,
+`AND`/`OR`/`NOT`), single-field `sort` (or `_score`), `from`/`size`
+(window capped at 10000), and exact `knn` over the dense field.
+
+Behavior differences from Elasticsearch (explicit, never silent):
+
+| Area | This frontend |
+|---|---|
+| `_score` | Tantivy BM25 via `fts_score`, **not** Lucene BM25 values; ordering is deterministic (`score DESC, _id ASC`) |
+| `match` field scope | searches the whole stored document (one FTS column); the named field is not isolated |
+| `term` | exact `json_extract` equality (scan), not index-exact |
+| `bool.should`, `aggs`, highlight, fuzzy/wildcard/regex/boost in `query_string`, `knn.num_candidates` | rejected with `400 parsing_exception` naming the clause |
+| `knn` | exact only (`num_candidates` rejected); `_score = 1/(1+distance)` |
+| bulk | atomic (one transaction; per-item partial success is **not** implemented) |
+| refresh | documents are searchable immediately after the autocommit write; no `refresh` parameter semantics |
+| pagination | `from > 0` with a `match` query is rejected in slice 1 (TopK pattern cannot carry OFFSET); without a match query it falls back to scan+sort |
+| auth/TLS | loopback by default; optional bearer token via `--token-env`; no TLS|
+
 ## Page Codecs (Experimental)
 
 Page codecs lets you transform complete SQLite page images between
