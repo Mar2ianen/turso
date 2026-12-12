@@ -672,6 +672,266 @@ fn compile_query(query: &Json) -> Result<Compiled, Resp> {
 struct SearchPage {
     total: i64,
     hits: Vec<Json>,
+    aggregations: Option<Map<String, Json>>,
+}
+
+enum AggSpec {
+    Terms {
+        field: String,
+        size: i64,
+        missing: Option<Json>,
+        min_doc_count: i64,
+        order_count_desc: bool,
+        order_key_desc: bool,
+    },
+    Metric {
+        func: &'static str,
+        field: String,
+        missing: Option<Json>,
+    },
+}
+
+fn sql_literal(v: &Json) -> Result<String, Resp> {
+    Ok(match v {
+        Json::Null => "NULL".to_string(),
+        Json::Bool(b) => if *b { "1" } else { "0" }.to_string(),
+        Json::Number(n) => n.to_string(),
+        Json::String(s) => format!("'{}'", s.replace('\'', "''")),
+        _ => return Err(parsing("unsupported [missing] value")),
+    })
+}
+
+fn parse_aggs(body: &Json) -> Result<Vec<(String, AggSpec)>, Resp> {
+    let Some(node) = body.get("aggs").or_else(|| body.get("aggregations")) else {
+        return Ok(Vec::new());
+    };
+    let Some(obj) = node.as_object() else {
+        return Err(parsing("[aggs] must be an object"));
+    };
+    let mut out = Vec::new();
+    for (name, spec) in obj {
+        let Some(spec_obj) = spec.as_object() else {
+            return Err(parsing(format!("aggregation [{name}] must be an object")));
+        };
+        if spec_obj.contains_key("aggs") || spec_obj.contains_key("aggregations") {
+            return Err(parsing(format!(
+                "nested aggregations inside [{name}] are not supported in slice 1"
+            )));
+        }
+        let kinds: Vec<&String> = spec_obj.keys().collect();
+        if kinds.len() != 1 {
+            return Err(parsing(format!(
+                "aggregation [{name}] must contain exactly one aggregation type"
+            )));
+        }
+        let kind = kinds[0].as_str();
+        let cfg = &spec_obj[kind];
+        let field = cfg
+            .get("field")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| parsing(format!("aggregation [{name}] requires a [field]")))?
+            .to_string();
+        let _ = json_path(&field)?;
+        let missing = cfg.get("missing").cloned();
+        let spec_parsed = match kind {
+            "terms" => {
+                let size = cfg.get("size").and_then(|v| v.as_i64()).unwrap_or(10);
+                if !(0..=MAX_WINDOW).contains(&size) {
+                    return Err(err(
+                        400,
+                        "illegal_argument_exception",
+                        format!("terms agg [{name}]: [size] must be between 0 and {MAX_WINDOW}"),
+                    ));
+                }
+                let min_doc_count = cfg
+                    .get("min_doc_count")
+                    .and_then(|v| v.as_i64())
+                    .unwrap_or(0);
+                if min_doc_count < 0 {
+                    return Err(parsing(format!(
+                        "terms agg [{name}]: [min_doc_count] must be non-negative"
+                    )));
+                }
+                let (mut count_desc, mut key_desc) = (true, false);
+                if let Some(order) = cfg.get("order").and_then(|v| v.as_object()) {
+                    if order.len() != 1 {
+                        return Err(parsing(format!(
+                            "terms agg [{name}]: [order] must have one entry in slice 1"
+                        )));
+                    }
+                    let (k, dir) = order.iter().next().expect("len 1");
+                    let desc = dir.as_str() == Some("desc");
+                    match k.as_str() {
+                        "_count" => count_desc = desc,
+                        "_key" => key_desc = desc,
+                        other => {
+                            return Err(parsing(format!(
+                                "terms agg [{name}]: unsupported order key [{other}]"
+                            )))
+                        }
+                    }
+                }
+                AggSpec::Terms {
+                    field,
+                    size,
+                    missing,
+                    min_doc_count,
+                    order_count_desc: count_desc,
+                    order_key_desc: key_desc,
+                }
+            }
+            "avg" => AggSpec::Metric {
+                func: "avg",
+                field,
+                missing,
+            },
+            "sum" => AggSpec::Metric {
+                func: "sum",
+                field,
+                missing,
+            },
+            "min" => AggSpec::Metric {
+                func: "min",
+                field,
+                missing,
+            },
+            "max" => AggSpec::Metric {
+                func: "max",
+                field,
+                missing,
+            },
+            "value_count" => AggSpec::Metric {
+                func: "count",
+                field,
+                missing,
+            },
+            other => {
+                return Err(parsing(format!(
+                    "unsupported aggregation type [{other}] in [{name}]"
+                )))
+            }
+        };
+        out.push((name.clone(), spec_parsed));
+    }
+    Ok(out)
+}
+
+fn core_value_to_key_json(v: &Value) -> Json {
+    match v {
+        Value::Null => Json::Null,
+        Value::Numeric(turso_core::Numeric::Integer(i)) => json!(*i),
+        Value::Numeric(turso_core::Numeric::Float(f)) => json!(f64::from(*f)),
+        Value::Text(t) => Json::String(t.as_str().to_string()),
+        Value::Blob(b) => Json::String(hex_string(b)),
+    }
+}
+
+fn hex_string(b: &[u8]) -> String {
+    b.iter().map(|x| format!("{x:02x}")).collect()
+}
+
+fn run_aggs(
+    conn: &Arc<Connection>,
+    table: &str,
+    count_where: &str,
+    where_params: &[Value],
+    specs: &[(String, AggSpec)],
+) -> Result<Map<String, Json>, Resp> {
+    let mut out = Map::new();
+    for (name, spec) in specs {
+        let result = match spec {
+            AggSpec::Terms {
+                field,
+                size,
+                missing,
+                min_doc_count,
+                order_count_desc,
+                order_key_desc,
+            } => {
+                let path = json_path(field)?;
+                let extract = format!("json_extract(doc, '{path}')");
+                let (key_expr, extra_cond) = match missing {
+                    Some(m) => (format!("COALESCE({extract}, {})", sql_literal(m)?), None),
+                    None => (extract.clone(), Some(format!("{extract} IS NOT NULL"))),
+                };
+                let agg_where = match (&extra_cond, count_where.is_empty()) {
+                    (None, _) => count_where.to_string(),
+                    (Some(cond), true) => format!(" WHERE {cond}"),
+                    (Some(cond), false) => format!("{count_where} AND {cond}"),
+                };
+                let total_sql = format!("SELECT count(*) FROM \"{table}\"{agg_where}");
+                let total_rows = exec(conn, &total_sql, where_params)
+                    .map_err(|_| internal("aggregation execution failed"))?;
+                let agg_total: i64 = match total_rows.first().map(|r| &r[0]) {
+                    Some(Value::Numeric(turso_core::Numeric::Integer(i))) => *i,
+                    _ => 0,
+                };
+                let order = format!(
+                    "c {}, k {}",
+                    if *order_count_desc { "DESC" } else { "ASC" },
+                    if *order_key_desc { "DESC" } else { "ASC" }
+                );
+                let sql = format!(
+                    "SELECT {key_expr} AS k, count(*) AS c FROM \"{table}\"{agg_where} \
+                     GROUP BY k HAVING c >= ? ORDER BY {order} LIMIT ?"
+                );
+                let mut params = where_params.to_vec();
+                params.push(Value::from_i64(*min_doc_count));
+                params.push(Value::from_i64(*size));
+                let rows = exec(conn, &sql, &params)
+                    .map_err(|_| internal("aggregation execution failed"))?;
+                let mut buckets = Vec::new();
+                let mut returned: i64 = 0;
+                for row in &rows {
+                    let c = match &row[1] {
+                        Value::Numeric(turso_core::Numeric::Integer(i)) => *i,
+                        _ => 0,
+                    };
+                    returned += c;
+                    buckets.push(json!({"key": core_value_to_key_json(&row[0]), "doc_count": c}));
+                }
+                json!({
+                    "doc_count_error_upper_bound": 0,
+                    "sum_other_doc_count": (agg_total - returned).max(0),
+                    "buckets": buckets,
+                })
+            }
+            AggSpec::Metric {
+                func,
+                field,
+                missing,
+            } => {
+                let path = json_path(field)?;
+                let extract = format!("json_extract(doc, '{path}')");
+                let arg = if *func == "count" {
+                    match missing {
+                        Some(m) => format!("COALESCE({extract}, {})", sql_literal(m)?),
+                        None => extract.clone(),
+                    }
+                } else {
+                    match missing {
+                        Some(m) => format!(
+                            "CASE WHEN {extract} IS NULL THEN {}                              WHEN typeof({extract}) IN ('integer','real') THEN {extract} END",
+                            sql_literal(m)?
+                        ),
+                        None => format!(
+                            "CASE WHEN typeof({extract}) IN ('integer','real') THEN {extract} END"
+                        ),
+                    }
+                };
+                let sql = format!("SELECT {func}({arg}) FROM \"{table}\"{count_where}");
+                let rows = exec(conn, &sql, where_params)
+                    .map_err(|_| internal("aggregation execution failed"))?;
+                let v = rows
+                    .first()
+                    .map(|r| core_value_to_key_json(&r[0]))
+                    .unwrap_or(Json::Null);
+                json!({"value": v})
+            }
+        };
+        out.insert(name.clone(), result);
+    }
+    Ok(out)
 }
 
 fn run_search(conn: &Arc<Connection>, index: &str, body: &Json) -> Result<SearchPage, Resp> {
@@ -680,9 +940,7 @@ fn run_search(conn: &Arc<Connection>, index: &str, body: &Json) -> Result<Search
         None => return Err(not_found_index(index)),
     };
     let table = table_name(index);
-    if body.get("aggs").is_some() || body.get("aggregations").is_some() {
-        return Err(parsing("[aggs] are not supported in slice 1"));
-    }
+    let agg_specs = parse_aggs(body)?;
     for clause in [
         "highlight",
         "_source",
@@ -763,6 +1021,11 @@ fn run_search(conn: &Arc<Connection>, index: &str, body: &Json) -> Result<Search
         if body.get("sort").is_some() {
             return Err(parsing(
                 "[knn] combined with [sort] is not supported in slice 1",
+            ));
+        }
+        if !agg_specs.is_empty() {
+            return Err(parsing(
+                "[knn] combined with [aggs] is not supported in slice 1",
             ));
         }
         return run_knn(conn, index, &table, knn, from, size);
@@ -899,6 +1162,17 @@ fn run_search(conn: &Arc<Connection>, index: &str, body: &Json) -> Result<Search
             }
         }
     }
+    let aggregations = if agg_specs.is_empty() {
+        None
+    } else {
+        match run_aggs(conn, &table, &count_where, &compiled.params, &agg_specs) {
+            Ok(map) => Some(map),
+            Err(e) => {
+                let _ = exec_ok(conn, "ROLLBACK", &[]);
+                return Err(e);
+            }
+        }
+    };
     let _ = exec_ok(conn, "COMMIT", &[]);
     let rows = page_rows.map_err(|_| internal("search execution failed"))?;
     let mut hits = Vec::new();
@@ -930,7 +1204,11 @@ fn run_search(conn: &Arc<Connection>, index: &str, body: &Json) -> Result<Search
         let source: Json = serde_json::from_str(&doc_text).unwrap_or(Json::Null);
         hits.push(json!({"_index": index, "_id": id, "_score": score, "_source": source}));
     }
-    Ok(SearchPage { total, hits })
+    Ok(SearchPage {
+        total,
+        hits,
+        aggregations,
+    })
 }
 
 fn run_knn(
@@ -995,6 +1273,7 @@ fn run_knn(
         return Ok(SearchPage {
             total: n.min(k),
             hits: Vec::new(),
+            aggregations: None,
         });
     }
     let total = match &rows[0][3] {
@@ -1023,6 +1302,7 @@ fn run_knn(
     Ok(SearchPage {
         total: total.min(k),
         hits,
+        aggregations: None,
     })
 }
 
@@ -1199,19 +1479,20 @@ pub fn handle(
                     } else {
                         0.0
                     };
-                    (
-                        200,
-                        json!({
-                            "took": 0,
-                            "timed_out": false,
-                            "_shards": {"total": 1, "successful": 1, "skipped": 0, "failed": 0},
-                            "hits": {
-                                "total": {"value": page.total, "relation": "eq"},
-                                "max_score": max_score,
-                                "hits": page.hits,
-                            }
-                        }),
-                    )
+                    let mut resp = json!({
+                        "took": 0,
+                        "timed_out": false,
+                        "_shards": {"total": 1, "successful": 1, "skipped": 0, "failed": 0},
+                        "hits": {
+                            "total": {"value": page.total, "relation": "eq"},
+                            "max_score": max_score,
+                            "hits": page.hits,
+                        }
+                    });
+                    if let Some(aggs) = page.aggregations {
+                        resp["aggregations"] = Json::Object(aggs);
+                    }
+                    (200, resp)
                 }
                 Err((404, _)) => not_found_index(index),
                 Err(r) => r,
@@ -1310,22 +1591,35 @@ mod tests {
     }
 
     #[test]
-    fn errors_for_missing_index_and_unsupported_aggs() {
+    fn errors_for_missing_index_and_unsupported_agg() {
         let (_dir, conn) = test_conn();
         let (status, body) = handle(&conn, "POST", "/nope/_search", b"{}", true);
         assert_eq!(status, 404);
         assert_eq!(body["error"]["type"], "index_not_found_exception");
         let mapping = br#"{"mappings":{"properties":{"title":{"type":"text"}}}}"#;
         assert_eq!(handle(&conn, "PUT", "/docs", mapping, true).0, 200);
+        // Unknown agg type -> explicit 400 naming it.
         let (status, body) = handle(
             &conn,
             "POST",
             "/docs/_search",
-            br#"{"aggs":{"x":{"terms":{"field":"title"}}}}"#,
+            br#"{"aggs":{"x":{"cardinality":{"field":"title"}}}}"#,
             true,
         );
         assert_eq!(status, 400);
-        assert!(body["error"]["reason"].as_str().unwrap().contains("aggs"));
+        assert!(body["error"]["reason"]
+            .as_str()
+            .unwrap()
+            .contains("cardinality"));
+        // Nested aggs -> explicit 400.
+        let (status, _) = handle(
+            &conn,
+            "POST",
+            "/docs/_search",
+            br#"{"aggs":{"x":{"terms":{"field":"title"},"aggs":{"y":{"sum":{"field":"n"}}}}}}"#,
+            true,
+        );
+        assert_eq!(status, 400);
     }
 
     #[test]

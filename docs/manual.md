@@ -1404,7 +1404,8 @@ Behavior differences from Elasticsearch (explicit, never silent):
 | `_score` | Tantivy BM25 via `fts_score`, **not** Lucene BM25 values; ordering is deterministic (`score DESC, _id ASC`) |
 | `match` field scope | searches the whole stored document (one FTS column); the named field is not isolated |
 | `term` | exact `json_extract` equality (scan), not index-exact |
-| `bool.should`, `aggs`, highlight, fuzzy/wildcard/regex/boost in `query_string`, `knn.num_candidates` | rejected with `400 parsing_exception` naming the clause |
+| `bool.should`, highlight, fuzzy/wildcard/regex/boost in `query_string`, `knn.num_candidates` | rejected with `400 parsing_exception` naming the clause |
+| `aggs` | single-level `terms` (size/order/min_doc_count/missing) and metric `avg`/`sum`/`min`/`max`/`value_count` over the filtered set; nested aggs rejected |
 | `knn` | exact only (`num_candidates` rejected); `_score = 1/(1+distance)` |
 | bulk | atomic (one transaction; per-item partial success is **not** implemented) |
 | refresh | documents are searchable immediately after the autocommit write; no `refresh` parameter semantics |
