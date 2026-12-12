@@ -1,0 +1,37 @@
+    Checking memory-benchmark v0.1.0 (/home/arch/turso-work/wt/t05-memory/perf/memory)
+    Checking fts-benchmark v0.1.0 (/home/arch/turso-work/wt/t05-memory/perf/fts)
+warning: unreachable statement
+   --> perf/memory/src/mvcc_row_memory.rs:101:5
+    |
+97  |         std::process::exit(2);
+    |         --------------------- any code following this expression is unreachable
+...
+101 |     conn.execute("BEGIN", ()).await?;
+    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unreachable statement
+    |
+    = note: `#[warn(unreachable_code)]` on by default
+
+warning: unused variable: `sql`
+  --> perf/memory/src/mvcc_row_memory.rs:86:9
+   |
+86 |     let sql = match args.statement {
+   |         ^^^ help: if this is intentional, prefix it with an underscore: `_sql`
+   |
+   = note: `#[warn(unused_variables)]` on by default
+
+warning: unreachable statement
+   --> perf/memory/src/main.rs:113:5
+    |
+108 |           std::process::exit(2);
+    |           --------------------- any code following this expression is unreachable
+...
+113 | /     tracing_subscriber::fmt()
+114 | |         .with_env_filter(tracing_subscriber::EnvFilter::from_default_env())
+115 | |         .init();
+    | |________________^ unreachable statement
+    |
+    = note: `#[warn(unreachable_code)]` on by default
+
+warning: `memory-benchmark` (bin "mvcc-row-memory") generated 2 warnings
+warning: `memory-benchmark` (bin "memory-benchmark") generated 1 warning
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.57s

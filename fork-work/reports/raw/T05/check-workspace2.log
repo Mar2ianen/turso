@@ -1,0 +1,70 @@
+    Checking memory-benchmark v0.1.0 (/home/arch/turso-work/wt/t05-memory/perf/memory)
+    Checking turso-txn-latency v0.9.0-pre.8 (/home/arch/turso-work/wt/t05-memory/perf/latency)
+    Checking tatp v0.9.0-pre.8 (/home/arch/turso-work/wt/t05-memory/perf/tatp)
+    Checking txn-throughput v0.1.0 (/home/arch/turso-work/wt/t05-memory/perf/throughput)
+    Checking encryption-throughput v0.1.0 (/home/arch/turso-work/wt/t05-memory/perf/encryption)
+    Checking turso_ext_tests v0.9.0-pre.8 (/home/arch/turso-work/wt/t05-memory/extensions/tests)
+    Checking fts-benchmark v0.1.0 (/home/arch/turso-work/wt/t05-memory/perf/fts)
+error[E0433]: failed to resolve: use of unresolved module or unlinked crate `dhat`
+   --> perf/memory/src/fts_memory.rs:190:31
+    |
+190 |             self.stats = Some(dhat::HeapStats::get());
+    |                               ^^^^ use of unresolved module or unlinked crate `dhat`
+    |
+    = help: if you wanted to use a crate named `dhat`, use `cargo add dhat` to add it to your `Cargo.toml`
+
+error[E0433]: failed to resolve: use of unresolved module or unlinked crate `dhat`
+   --> perf/memory/src/fts_memory.rs:213:38
+    |
+213 |                 self.profiler = Some(dhat::Profiler::builder().file_name(&self.path).build());
+    |                                      ^^^^ use of unresolved module or unlinked crate `dhat`
+    |
+    = help: if you wanted to use a crate named `dhat`, use `cargo add dhat` to add it to your `Cargo.toml`
+
+error[E0433]: failed to resolve: use of unresolved module or unlinked crate `dhat`
+   --> perf/memory/src/fts_memory.rs:222:31
+    |
+222 |             live_query_bytes: dhat::HeapStats::get().curr_bytes,
+    |                               ^^^^ use of unresolved module or unlinked crate `dhat`
+    |
+    = help: if you wanted to use a crate named `dhat`, use `cargo add dhat` to add it to your `Cargo.toml`
+
+error[E0433]: failed to resolve: use of unresolved module or unlinked crate `dhat`
+  --> perf/memory/src/fts_memory.rs:63:22
+   |
+63 |     profiler: Option<dhat::Profiler>,
+   |                      ^^^^ use of unresolved module or unlinked crate `dhat`
+   |
+   = help: if you wanted to use a crate named `dhat`, use `cargo add dhat` to add it to your `Cargo.toml`
+
+error[E0433]: failed to resolve: use of unresolved module or unlinked crate `dhat`
+  --> perf/memory/src/fts_memory.rs:64:19
+   |
+64 |     stats: Option<dhat::HeapStats>,
+   |                   ^^^^ use of unresolved module or unlinked crate `dhat`
+   |
+   = help: if you wanted to use a crate named `dhat`, use `cargo add dhat` to add it to your `Cargo.toml`
+
+For more information about this error, try `rustc --explain E0433`.
+error: could not compile `memory-benchmark` (bin "fts-memory") due to 5 previous errors
+warning: build failed, waiting for other jobs to finish...
+warning: unreachable statement
+   --> perf/memory/src/mvcc_row_memory.rs:101:5
+    |
+97  |         std::process::exit(2);
+    |         --------------------- any code following this expression is unreachable
+...
+101 |     conn.execute("BEGIN", ()).await?;
+    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unreachable statement
+    |
+    = note: `#[warn(unreachable_code)]` on by default
+
+warning: unused variable: `sql`
+  --> perf/memory/src/mvcc_row_memory.rs:86:9
+   |
+86 |     let sql = match args.statement {
+   |         ^^^ help: if this is intentional, prefix it with an underscore: `_sql`
+   |
+   = note: `#[warn(unused_variables)]` on by default
+
+warning: `memory-benchmark` (bin "mvcc-row-memory") generated 2 warnings

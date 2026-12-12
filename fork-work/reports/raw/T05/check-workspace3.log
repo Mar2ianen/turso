@@ -1,0 +1,50 @@
+    Checking memory-benchmark v0.1.0 (/home/arch/turso-work/wt/t05-memory/perf/memory)
+warning: unreachable statement
+   --> perf/memory/src/mvcc_row_memory.rs:101:5
+    |
+97  |         std::process::exit(2);
+    |         --------------------- any code following this expression is unreachable
+...
+101 |     conn.execute("BEGIN", ()).await?;
+    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unreachable statement
+    |
+    = note: `#[warn(unreachable_code)]` on by default
+
+warning: unused variable: `sql`
+  --> perf/memory/src/mvcc_row_memory.rs:86:9
+   |
+86 |     let sql = match args.statement {
+   |         ^^^ help: if this is intentional, prefix it with an underscore: `_sql`
+   |
+   = note: `#[warn(unused_variables)]` on by default
+
+warning: `memory-benchmark` (bin "mvcc-row-memory") generated 2 warnings
+    Checking turso-join-benchmark v0.9.0-pre.8 (/home/arch/turso-work/wt/t05-memory/perf/join-benchmark)
+error[E0308]: mismatched types
+   --> perf/memory/src/main.rs:178:23
+    |
+178 |         total_allocs: dhat_stats.total_blocks,
+    |                       ^^^^^^^^^^^^^^^^^^^^^^^ expected `u64`, found `usize`
+
+error[E0308]: mismatched types
+   --> perf/memory/src/main.rs:179:32
+    |
+179 |         total_bytes_allocated: dhat_stats.total_bytes,
+    |                                ^^^^^^^^^^^^^^^^^^^^^^ expected `u64`, found `usize`
+
+warning: unreachable statement
+   --> perf/memory/src/main.rs:113:5
+    |
+108 |           std::process::exit(2);
+    |           --------------------- any code following this expression is unreachable
+...
+113 | /     tracing_subscriber::fmt()
+114 | |         .with_env_filter(tracing_subscriber::EnvFilter::from_default_env())
+115 | |         .init();
+    | |________________^ unreachable statement
+    |
+    = note: `#[warn(unreachable_code)]` on by default
+
+For more information about this error, try `rustc --explain E0308`.
+warning: `memory-benchmark` (bin "memory-benchmark") generated 1 warning
+error: could not compile `memory-benchmark` (bin "memory-benchmark") due to 2 previous errors; 1 warning emitted

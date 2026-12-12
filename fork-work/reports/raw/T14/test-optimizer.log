@@ -1,0 +1,70 @@
+   Compiling turso_core v0.9.0-pre.8 (/home/arch/turso-work/wt/t14-query-ir/core)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 8.26s
+     Running unittests lib.rs (/home/arch/turso-work/.shared-target/debug/deps/turso_core-9aed88cfac10577d)
+
+running 62 tests
+test translate::optimizer::access_method::tests::access_method_stays_small ... ok
+test translate::optimizer::cost::tests::repeated_point_seeks_keep_non_root_page_costs ... ok
+test translate::optimizer::cost::tests::lower_cache_reuse_factor_reduces_repeated_read_cost ... ok
+test translate::optimizer::cost::tests::repeated_range_seeks_reuse_cached_root_and_leaf_pages ... ok
+test translate::optimizer::constraints::tests::not_in_empty_list_does_not_imply_not_null ... ok
+test translate::optimizer::join::tests::hash_join_cost_includes_probe_scan ... ok
+test translate::optimizer::join::tests::test_compute_best_join_order_empty ... ok
+test translate::optimizer::join::tests::equality_class_does_not_link_rowid_aliases ... ok
+test translate::optimizer::join::tests::equality_class_does_not_cross_column_affinities ... ok
+test translate::optimizer::join::tests::equality_class_connects_columns_through_a_third_table ... ok
+test translate::optimizer::join::tests::test_compute_best_join_order_single_table_no_indexes ... ok
+test translate::optimizer::join::tests::automatic_index_puts_equalities_before_ranges ... ok
+test translate::optimizer::join::tests::full_rowid_scan_costs_the_same_with_and_without_order_by ... ok
+test translate::optimizer::join::tests::test_compute_best_join_order_single_table_pk_eq ... ok
+test translate::optimizer::join::tests::indexed_hash_build_requires_unfiltered_probe_or_in_seek ... ok
+test translate::optimizer::join::tests::test_compute_best_join_order_single_table_rowid_eq ... ok
+test translate::optimizer::join::tests::test_generate_bitmasks ... ok
+test translate::optimizer::join::tests::plan_cost_counts_long_where_condition ... ok
+test translate::optimizer::join::tests::connected_component_finishes_before_a_cross_join ... ok
+test translate::optimizer::join::tests::test_index_second_column_only ... ok
+test translate::optimizer::join::tests::test_index_skips_middle_column ... ok
+test translate::optimizer::join::tests::test_compute_best_join_order_two_tables ... ok
+test translate::optimizer::join::tests::where_work_runs_after_the_needed_tables ... ok
+test translate::optimizer::lift_common_subexpressions::tests::column_missing_from_one_branch_does_not_add_in_filter ... ok
+test translate::optimizer::join::tests::test_compute_best_join_order_linked_list ... ok
+test translate::optimizer::join::tests::test_index_stops_at_range_operator ... ok
+test translate::optimizer::join::tests::test_prefer_index_lookup_over_hash_join ... ok
+test translate::optimizer::lift_common_subexpressions::tests::column_to_column_equality_does_not_add_in_filter ... ok
+test translate::optimizer::join::tests::test_compute_best_join_order_three_tables_indexed ... ok
+test translate::optimizer::join::tests::test_seek_score_accounts_for_composite_index_prefix ... ok
+test translate::optimizer::lift_common_subexpressions::tests::common_and_terms_move_out_of_three_or_branches ... ok
+test translate::optimizer::lift_common_subexpressions::tests::common_and_terms_move_out_of_two_or_branches ... ok
+test translate::optimizer::join::tests::test_join_order_three_tables_no_indexes ... ok
+test translate::optimizer::lift_common_subexpressions::tests::inner_join_in_filter_keeps_join_origin ... ok
+test translate::optimizer::lift_common_subexpressions::tests::non_or_term_stays_unchanged ... ok
+test translate::optimizer::lift_common_subexpressions::tests::moved_outer_join_terms_keep_their_source_join ... ok
+test translate::optimizer::lift_common_subexpressions::tests::or_is_removed_when_one_branch_only_has_common_terms ... ok
+test translate::optimizer::lift_common_subexpressions::tests::or_without_common_terms_stays_unchanged ... ok
+test translate::optimizer::lift_common_subexpressions::tests::one_column_from_each_table_adds_both_in_filters ... ok
+test translate::optimizer::lift_common_subexpressions::tests::outer_join_in_filter_keeps_join_origin ... ok
+test translate::optimizer::lift_common_subexpressions::tests::two_columns_from_one_table_do_not_add_independent_in_filters ... ok
+test translate::optimizer::tests::null_rejection_detection_case_with_is_null_check_not_rejecting ... ok
+test translate::optimizer::tests::constant_classifier_for_quote_of_column ... ok
+test translate::optimizer::multi_index::tests::test_multi_index_intersection_supports_rowid_and_secondary_index_branches ... ok
+test translate::optimizer::tests::constant_classifier_for_coalesce_with_in_list ... ok
+test translate::optimizer::tests::null_rejection_detection_case_without_null_check_is_rejecting ... ok
+test translate::optimizer::tests::null_rejection_detection_handles_nested_null_masking_functions ... ok
+test translate::optimizer::tests::null_rejection_detection_ignores_function_calls ... ok
+test translate::optimizer::multi_index::tests::test_multi_index_union_rejects_residuals_on_future_tables ... ok
+test translate::optimizer::tests::null_rejection_detection_iif_with_is_null_check_not_rejecting ... ok
+test translate::optimizer::tests::null_rejection_detection_null_test_nested_in_comparison_not_rejecting ... ok
+test translate::optimizer::tests::null_rejection_detection_or_needs_both_arms ... ok
+test translate::optimizer::tests::null_rejection_detection_requires_target_table_reference ... ok
+test translate::optimizer::tests::null_rejection_detection_treats_empty_not_in_as_non_rejecting ... ok
+test translate::optimizer::tests::null_rejection_detection_treats_is_between_columns_as_non_rejecting ... ok
+test translate::optimizer::tests::null_rejection_detection_treats_is_not_with_non_null_literal_as_non_rejecting ... ok
+test translate::optimizer::multi_index::tests::test_multi_index_union_branch_reuses_compound_seek_analysis ... ok
+test translate::optimizer::tests::null_rejection_detection_treats_is_operator_as_non_rejecting ... ok
+test translate::optimizer::tests::null_rejection_detection_treats_is_with_non_null_literal_as_non_rejecting ... ok
+test translate::optimizer::tests::null_rejection_detection_uses_function_resolution ... ok
+test translate::optimizer::multi_index::tests::test_multi_index_union_residual_selectivity_reduces_row_estimate ... ok
+test translate::optimizer::join::tests::test_compute_best_join_order_star_schema ... ok
+
+test result: ok. 62 passed; 0 failed; 0 ignored; 0 measured; 1906 filtered out; finished in 0.04s
+

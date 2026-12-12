@@ -1,0 +1,58 @@
+   Compiling turso_core v0.9.0-pre.8 (/home/arch/turso-work/wt/t13-embedding/core)
+warning: variable does not need to be mutable
+   --> core/embedding/mod.rs:206:13
+    |
+206 |         let mut flush = |chunk: &mut Vec<(Vec<usize>, &str)>,
+    |             ----^^^^^
+    |             |
+    |             help: remove this `mut`
+    |
+    = note: `#[warn(unused_mut)]` on by default
+
+warning: variable does not need to be mutable
+   --> core/embedding/mod.rs:450:13
+    |
+450 |         let mut provider = MockProvider::new("v1");
+    |             ----^^^^^^^^
+    |             |
+    |             help: remove this `mut`
+
+warning: type `embedding::cache::ContentKey` is more private than the item `embedding::cache::EmbeddingCache::get`
+  --> core/embedding/cache.rs:66:5
+   |
+66 |     pub fn get(&self, key: &ContentKey) -> Option<Arc<Vec<f32>>> {
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ method `embedding::cache::EmbeddingCache::get` is reachable at visibility `pub`
+   |
+note: but type `embedding::cache::ContentKey` is only usable at visibility `pub(crate)`
+  --> core/embedding/cache.rs:14:1
+   |
+14 | pub(crate) struct ContentKey {
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = note: `#[warn(private_interfaces)]` on by default
+
+warning: type `embedding::cache::ContentKey` is more private than the item `embedding::cache::EmbeddingCache::insert`
+  --> core/embedding/cache.rs:76:5
+   |
+76 |     pub fn insert(&self, key: ContentKey, vector: Arc<Vec<f32>>) {
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ method `embedding::cache::EmbeddingCache::insert` is reachable at visibility `pub`
+   |
+note: but type `embedding::cache::ContentKey` is only usable at visibility `pub(crate)`
+  --> core/embedding/cache.rs:14:1
+   |
+14 | pub(crate) struct ContentKey {
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: `turso_core` (lib test) generated 4 warnings (run `cargo fix --lib -p turso_core --tests` to apply 2 suggestions)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 36.39s
+     Running unittests lib.rs (/home/arch/turso-work/.shared-target/debug/deps/turso_core-9aed88cfac10577d)
+
+running 6 tests
+test embedding::cache::tests::lru_evicts_oldest_and_respects_version ... ok
+test embedding::tests::cancel_and_backpressure ... ok
+test embedding::tests::async_shape_wraps_sync_mock ... ok
+test embedding::tests::validation_failures_not_cached_and_retry_succeeds ... ok
+test embedding::tests::model_version_bump_misses_shared_cache ... ok
+test embedding::tests::order_dedup_cache_and_chunking ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 1963 filtered out; finished in 0.00s
+
