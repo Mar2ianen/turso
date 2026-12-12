@@ -10,7 +10,10 @@
         vec_push_within_capacity
     )
 )]
-#![cfg_attr(feature = "avx512", feature(stdarch_x86_avx512, avx512_target_feature))]
+#![cfg_attr(
+    all(feature = "avx512", any(nightly, avx512_unstable)),
+    feature(stdarch_x86_avx512, avx512_target_feature)
+)] // avx512 kernels also gated on nightly/avx512_unstable: stable --all-features must compile
 #![recursion_limit = "256"]
 
 pub mod alloc;

@@ -12,7 +12,11 @@
 
 #[cfg(any(
     all(target_arch = "x86_64", feature = "simd"),
-    all(target_arch = "x86_64", feature = "avx512"),
+    all(
+        target_arch = "x86_64",
+        feature = "avx512",
+        any(nightly, avx512_unstable)
+    ),
     target_arch = "aarch64",
     all(target_arch = "wasm32", target_feature = "simd128")
 ))]
@@ -40,7 +44,11 @@ fn avx2_available() -> bool {
     *AVAILABLE.get_or_init(|| std::is_x86_feature_detected!("avx2"))
 }
 
-#[cfg(all(target_arch = "x86_64", feature = "avx512"))]
+#[cfg(all(
+    target_arch = "x86_64",
+    feature = "avx512",
+    any(nightly, avx512_unstable)
+))]
 fn avx512_available() -> bool {
     static AVAILABLE: OnceLock<bool> = OnceLock::new();
     *AVAILABLE.get_or_init(|| {
@@ -68,7 +76,11 @@ fn simd128_available() -> bool {
 /// WASM SIMD128 when compiled for it; scalar oracle otherwise. Every
 /// path is exact in u64, so results are identical on all platforms.
 pub fn f8_stats(q1: &[u8], q2: &[u8]) -> F8Stats {
-    #[cfg(all(target_arch = "x86_64", feature = "avx512"))]
+    #[cfg(all(
+        target_arch = "x86_64",
+        feature = "avx512",
+        any(nightly, avx512_unstable)
+    ))]
     {
         // SAFETY: availability was just checked with the runtime
         // feature detection above; the kernel only reads within the
@@ -159,7 +171,11 @@ unsafe fn f8_stats_avx2(q1: &[u8], q2: &[u8]) -> F8Stats {
     (sum1, sum2, sumsq1, sumsq2, dot)
 }
 
-#[cfg(all(target_arch = "x86_64", feature = "avx512"))]
+#[cfg(all(
+    target_arch = "x86_64",
+    feature = "avx512",
+    any(nightly, avx512_unstable)
+))]
 #[target_feature(enable = "avx512f,avx512bw")]
 unsafe fn f8_stats_avx512(q1: &[u8], q2: &[u8]) -> F8Stats {
     use std::arch::x86_64::*;
