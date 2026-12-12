@@ -1,6 +1,6 @@
 # T22 — NedoBot production: slice 1a verification-only results
 
-Status: REVIEW (slice 1a scratch verification done; importer rewiring and production switch NOT done and not attempted without owner permission).
+Status: REVIEW (slice 1a verification + slice 1c RuBQ hybrid bench done in scratch; importer rewiring/production switch NOT done and not attempted without owner permission).
 
 Scratch: `/home/arch/turso-work/.downstream/t22-slice1/` (lab tree untouched; `rustc 1.95.0`, `CARGO_BUILD_JOBS=4`, per-scratch target dir 1.2 GiB). Integration measured: `eb9fba94fd` (harness path-dep swapped from lab `src/turso` `ca7c4b4d8` to integration `bindings/rust` in the scratch copy only). Goal `goals/T22-nedobot-production.md`. **Production switch was not performed** (goal requires owner permission) and no lab source or DB original was modified (sha256 verified before/after).
 
@@ -17,6 +17,19 @@ Scratch: `/home/arch/turso-work/.downstream/t22-slice1/` (lab tree untouched; `r
 - tursopg PG-wire path for sqlx migrator (lab T15 probes predate integration; `to_regclass` catalog entry exists now but implementation unverified).
 - RuBQ hybrid bench (T12 deferral): NPZ↔CSV id alignment independently verified (56,826 ids, symmetric difference 0, both dumps); bench itself not run in slice 1a.
 - `/userstats` bottleneck reproduction on Turso, shadow-read differential, rollback drill, replication/isolation measurements.
+
+
+## Slice 1c: RuBQ hybrid bench (scratch bin `rubq_hybrid`)
+
+New scratch-only harness bin (never in lab): ingests RuBQ corpus + e5-small 384-d vectors (NPZ ids verified == CSV doc_id order, symmetric diff 0) into a scratch Turso DB with `ru_stem` FTS + `toy_vector_dense(emb) WITH (oversample = 10, prefix = 128)`, then evaluates BM25-only, dense-approx-only, and RRF-fused (k=60, branch LIMIT 100) over all 1,692 queries (macro metrics, same formulas as lab baseline):
+
+| Arm | NDCG@10 | MRR@10 | Recall@10 | Recall@100 | Latency p50 |
+|---|---|---|---|---|---|
+| BM25 only | 0.3690 | 0.3701 | 0.5201 | 0.7672 | 38 ms |
+| Dense approx only | **0.6560** | **0.6623** | **0.8056** | 0.9160 | 12.5 ms |
+| RRF fused (equal weight) | 0.5161 | 0.5135 | 0.6930 | **0.9290** | ~0 ms (fusion itself) |
+
+Honest negative for equal-weight RRF at the top of the ranking on this corpus: fusing weak BM25 (0.369) with strong dense (0.656) at equal weight *hurts* NDCG@10/MRR (0.516/0.513) while improving deep recall@100 (0.929, best of the three). Weighted fusion (dense-heavy) is the obvious follow-up; slice-1 RRF as documented in T12 is not a free win here. BM25 numbers reproduce the slice-1a standalone rerun exactly. Raw: `reports/raw/T22/rubq-hybrid.jsonl`, `T22-rubq-hybrid.log`.
 
 ## Evidence
 

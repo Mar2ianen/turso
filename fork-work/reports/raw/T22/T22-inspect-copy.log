@@ -1,0 +1,6 @@
+tables:
+  bench_chats
+  bench_messages
+messages_columns:
+messages_indexes:
+Error: no such table: messages

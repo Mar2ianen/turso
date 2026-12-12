@@ -1,0 +1,10 @@
+tables:
+  __turso_internal_fts_dir_messages_fts
+  messages
+messages_columns:
+  id INTEGER
+  chat_id INTEGER
+  text TEXT
+messages_indexes:
+  messages_fts unique=0
+row_summary count=2260410 distinct_chats=8 min_id=1002690 max_id=3342815

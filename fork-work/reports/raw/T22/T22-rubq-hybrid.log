@@ -1,0 +1,10 @@
+indexed 56826 docs in 14988ms, db_bytes=210010112
+queries 200
+queries 400
+queries 600
+queries 800
+queries 1000
+queries 1200
+queries 1400
+queries 1600
+{"arms":{"bm25_only":{"latency_ms":{"max_ms":85.129124,"n":1692,"p50_ms":38.437348,"p90_ms":70.450235,"p95_ms":71.312785,"p99_ms":81.99989500000001},"quality_metrics_macro":{"hit_rate@10":0.6382978723404256,"mrr@10":0.3701079308792082,"ndcg@10":0.36896545559267385,"ndcg@20":0.39750435708772536,"recall@10":0.5200607902735563,"recall@100":0.7671591804570526}},"dense_approx_only":{"latency_ms":{"max_ms":129.686293,"n":1692,"p50_ms":12.494145999999999,"p90_ms":12.800677,"p95_ms":12.984462,"p99_ms":13.390044},"quality_metrics_macro":{"hit_rate@10":0.8930260047281324,"mrr@10":0.6623351251454092,"ndcg@10":0.6560010874923284,"ndcg@20":0.6716650627544563,"recall@10":0.8056216931216935,"recall@100":0.9159912191827089}},"rrf_fused":{"latency_ms":{"max_ms":0.034697,"n":1692,"p50_ms":0.021932,"p90_ms":0.023375,"p95_ms":0.024315999999999997,"p99_ms":0.026750999999999997},"quality_metrics_macro":{"hit_rate@10":0.7990543735224587,"mrr@10":0.513468844984804,"ndcg@10":0.5161412326513082,"ndcg@20":0.5492987530979531,"recall@10":0.6930231903636157,"recall@100":0.9290189125295512}}},"dataset":"mteb/RuBQRetrieval e5-small 384d","dataset_files":{"corpus":{"sha256":"4925bddcb59131caa30191806a69708f2fb12aa435860ee14566aee0d4c25545"},"qrels":{"sha256":"9b435443f21544679a3b1cf390d73cb690f4379b451a11f452543a7533dd15ed"},"queries":{"sha256":"67f0d63d84cabe55fdf2d6dea61c6b83fbc9cb074dfa44ef7ed3bb571e095950"}},"engine":"turso fts ru_stem BM25 + toy_vector_dense approx(oversample=10,prefix=128) + RRF k=60","indexing":{"db_bytes_after_vacuum":210010112,"documents_per_second":3791.4928379914613,"wall_ms":14987.764036},"row_counts":{"documents":56826,"qrels":2845,"queries":1692},"schema_version":1,"task":"T22-hybrid-RuBQ","timestamp_unix_ms":1797080638849}
