@@ -1,0 +1,30 @@
+   Compiling turso_core v0.9.0-pre.8 (/home/arch/turso-work/wt/t10-ann/core)
+   Compiling turso_sqlite v0.9.0-pre.8 (/home/arch/turso-work/wt/t10-ann/sqlite/frontend)
+   Compiling sql_generation v0.9.0-pre.8 (/home/arch/turso-work/wt/t10-ann/sql_generation)
+   Compiling turso-dbhash v0.9.0-pre.8 (/home/arch/turso-work/wt/t10-ann/tools/dbhash)
+   Compiling turso_sdk_kit v0.9.0-pre.8 (/home/arch/turso-work/wt/t10-ann/sdk-kit)
+   Compiling turso v0.9.0-pre.8 (/home/arch/turso-work/wt/t10-ann/bindings/rust)
+   Compiling core_tester v0.9.0-pre.8 (/home/arch/turso-work/wt/t10-ann/tests)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 31.97s
+     Running integration/mod.rs (/home/arch/turso-work/.shared-target/debug/deps/integration_tests-d94f2da2e2f9beca)
+
+running 1 test
+test index_method::test_vector_dense_wal_rollback_no_dirty_publish ... FAILED
+
+failures:
+
+---- index_method::test_vector_dense_wal_rollback_no_dirty_publish stdout ----
+
+thread 'index_method::test_vector_dense_wal_rollback_no_dirty_publish' panicked at tests/integration/index_method/mod.rs:7838:5:
+assertion `left == right` failed
+  left: [[Integer(2)]]
+ right: [[Integer(1)]]
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    index_method::test_vector_dense_wal_rollback_no_dirty_publish
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 2556 filtered out; finished in 0.01s
+
+error: test failed, to rerun pass `-p core_tester --test integration_tests`

@@ -1,8 +1,8 @@
 # T10 — Adaptive ANN planner (toy_vector_dense slice 1)
 
-Status: REVIEW (slice 1 dense index method; independent review pending).
+Status: REVIEW (slice 1; review BLOCK B1 fixed in `cb74bdffe7` — see below).
 
-Branch: `t10-ann-planner` = `51666859cc` + `841474e103`, stacked on `t09-dense-cache` (`debe69bb93`, which stacks T08 on T06). Worktree `wt/t10-ann`. Base pin `0a340583ea`. Goal `goals/T10-adaptive-ann.md`.
+Branch: `t10-ann-planner` = `51666859cc` + `841474e103` + `cb74bdffe7`, stacked on `t09-dense-cache` (`debe69bb93`, which stacks T08 on T06). Merged into `integration` at `05dde7a8bb` (12/12 dense tests pass there). Worktree `wt/t10-ann`. Base pin `0a340583ea`. Goal `goals/T10-adaptive-ann.md`.
 
 ## Audit summary (design inputs)
 
@@ -22,7 +22,11 @@ New `core/index_method/toy_vector_dense.rs` (`toy_vector_dense`):
 - Error parity with scalar path: NULL/non-blob stored values → `ConversionError("Invalid vector type")`; dimension mismatch → `"Vectors must have the same dimensions"`; non-`Float32Dense` stored/query → `"Vectors must be of the same type"`. NULL rows are **not** silently skipped.
 - `DensePrefixCache` gained a `Debug` impl (attachment trait bound).
 
-## Tests (8/8 PASS, `reports/raw/T10/test-dense4.log`)
+## Review BLOCK B1 fix (`cb74bdffe7`)
+
+Independent review found a silent-wrong-results hole: a segment built from uncommitted writes inside a WAL write transaction was published under the last-committed snapshot token, poisoning post-ROLLBACK readers. Fixed by capturing `transaction_mode` at `open_read` and skipping publish unless `Read`, plus rollback/savepoint/abort hooks invalidating the cache. Regression tests reproduce the exact scenario (WAL DELETE/INSERT inside tx, MVCC savepoint): they fail with both protections disabled (`[[2]]` vs `[[1]]`, `test-b1-without-fix3.log`) and pass with the fix. Also landed: per-metric/reversed-arg EQP asserts, integral-real LIMIT cast, BuildRead-missing-row = Corrupt, predicate-path EQP suffix, manual Float32-blob-only restriction. 12/12 PASS (`test-dense7.log`).
+
+## Tests (12/12 PASS, `reports/raw/T10/test-dense7.log`)
 
 - exact-by-default equals `NOT INDEXED` scan+sort (ids and distances) for cos/l2/dot;
 - EQP positive (`QUERY INDEX METHOD toy_vector_dense`), own-row-arg negative, OFFSET fallback negative;
@@ -39,8 +43,8 @@ Caught during development: an early version of the test setup skipped `CREATE IN
 
 `benches/toy_vector_dense_benchmark.rs` (`bench-run3.log`):
 
-- exact indexed: **16.5 ms** vs exact scan (`NOT INDEXED`): **15.2 ms** — exact mode does per-candidate seeks for rerank, so parity/slightly slower is expected and recorded honestly (no exact speedup claimed);
-- approx indexed (oversample=10, prefix=128): **3.18 ms** (−79% vs scan).
+- exact indexed: **16.5 ms** vs exact scan (`NOT INDEXED`): **15.2 ms** — exact mode is currently *slower* (CIs disjoint): rerank uses per-candidate eq-only seeks vs sequential scan. No exact speedup is claimed; fixing this needs the cos/l2 prefix bound (deferred) or scan-style rerank.
+- approx indexed (oversample=10, prefix=128): **3.18 ms** (−79% vs scan; bench asserts no recall — recall evidence is the clustered-corpus test).
 
 ## Limitations / deferred
 
