@@ -5,6 +5,14 @@ use crate::{
 };
 
 pub fn vector_distance_dot(v1: &Vector, v2: &Vector) -> Result<f64> {
+    // Mixed Float8 x Float32Dense: exact dequantized dot (kernel
+    // convention: negated dot, like the f8 x f8 path).
+    if v1.vector_type == VectorType::Float8 && v2.vector_type == VectorType::Float32Dense {
+        return Ok(vector_f8_f32_distance_dot(v1, v2.as_f32_slice()));
+    }
+    if v2.vector_type == VectorType::Float8 && v1.vector_type == VectorType::Float32Dense {
+        return Ok(vector_f8_f32_distance_dot(v2, v1.as_f32_slice()));
+    }
     check_distance_operands(v1, v2)?;
     match v1.vector_type {
         VectorType::Float32Dense => Ok(vector_f32_distance_dot_simsimd(
@@ -30,6 +38,17 @@ fn vector_1bit_distance_dot(v1: &Vector, v2: &Vector) -> f64 {
     // Return negated (consistent with existing dot distance convention).
     let hamming = hamming_distance(v1, v2);
     let dot = v1.dims as f64 - 2.0 * hamming as f64;
+    -dot
+}
+
+fn vector_f8_f32_distance_dot(f8: &Vector, f32_vals: &[f32]) -> f64 {
+    let (data, alpha, shift) = f8.as_f8_data();
+    let a = alpha as f64;
+    let s = shift as f64;
+    let mut dot = 0.0f64;
+    for i in 0..f8.dims {
+        dot += (a * data[i] as f64 + s) * (f32_vals[i] as f64);
+    }
     -dot
 }
 
@@ -248,6 +267,32 @@ mod tests {
         let v2_deq = vector_convert(v2_f8, VectorType::Float32Dense).unwrap();
         let d_deq = vector_distance_dot(&v1_deq, &v2_deq).unwrap();
         (d_f8.is_nan() && d_deq.is_nan()) || (d_f8 - d_deq).abs() < 1e-3
+    }
+
+    /// Mixed Float8 x Float32 dot matches dequantized Float32 dot.
+    #[quickcheck]
+    fn prop_vector_distance_dot_f8_f32_vs_dequantized(
+        v1: ArbitraryVector<100>,
+        v2: ArbitraryVector<100>,
+    ) -> bool {
+        let v1 = vector_convert(
+            v1.try_into().expect("generated vector must be valid"),
+            VectorType::Float32Dense,
+        )
+        .unwrap();
+        let v2 = vector_convert(
+            v2.try_into().expect("generated vector must be valid"),
+            VectorType::Float32Dense,
+        )
+        .unwrap();
+        let v2_slice: Vec<f32> = v2.as_f32_slice().to_vec();
+        let v1_f8 = vector_convert(v1, VectorType::Float8).unwrap();
+        let v2_f32 = Vector::from_f32(v2_slice);
+        let d_mixed = vector_distance_dot(&v1_f8, &v2_f32).unwrap();
+        let v1_deq = vector_convert(v1_f8, VectorType::Float32Dense).unwrap();
+        let v2 = v2_f32;
+        let d_deq = vector_distance_dot(&v1_deq, &v2).unwrap();
+        (d_mixed.is_nan() && d_deq.is_nan()) || (d_mixed - d_deq).abs() < 1e-3
     }
 
     /// Float1Bit dot distance matches dequantized ±1 Float32 dot distance.

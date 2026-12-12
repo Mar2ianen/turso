@@ -774,8 +774,10 @@ mod tests {
             TurboQuantCodec::new(4, TurboQuantConfig::default()),
             Err(TurboQuantError::InvalidDims)
         ));
-        let mut bad = TurboQuantConfig::default();
-        bad.bits = 5;
+        let bad = TurboQuantConfig {
+            bits: 5,
+            ..TurboQuantConfig::default()
+        };
         assert!(matches!(
             TurboQuantCodec::new(64, bad),
             Err(TurboQuantError::InvalidBits)
@@ -1214,13 +1216,12 @@ mod tests {
                 // Q4 bytes (128 B) serve as the first stage; the
                 // 128-dim stage reuses the same bytes' first half.
                 let mut matryoshka_recall = 0.0f64;
-                let mut cascade_bytes = 0usize;
+                let cascade_bytes = 256 / 2 + 8; // Q4@256 side bytes/doc
                 {
                     // Precompute Q4 codes truncated to 256 dims.
                     let q4_256: Vec<(Vec<u8>, f32, f32)> = (0..rows)
                         .map(|i| q4_quantize(&corpus[i * dims..i * dims + 256]))
                         .collect();
-                    cascade_bytes = 256 / 2 + 8; // Q4@256 side bytes/doc
                     for &qi in &eval_queries {
                         let q = &queries[qi * dims..(qi + 1) * dims];
                         let exact = exact_top10(q);
@@ -1271,6 +1272,76 @@ mod tests {
                 );
             }
         }
+    }
+
+    /// f32 -> f16 bits (round-to-nearest-even for the normal range;
+    /// subnormals flushed through the generic path via f32 arithmetic
+    /// fallback is unnecessary for embedding-scale values) and back.
+    /// Used by the PBQ eval so the Fp16 preset measures *stored* f16
+    /// precision, not in-memory f32.
+    fn f32_to_f16_bits(x: f32) -> u16 {
+        let bits = x.to_bits();
+        let sign = ((bits >> 16) & 0x8000) as u16;
+        let exp = ((bits >> 23) & 0xff) as i32;
+        let mant = bits & 0x7fffff;
+        if exp == 0xff {
+            // Inf/NaN
+            return sign | 0x7c00 | if mant != 0 { 0x200 } else { 0 };
+        }
+        let e = exp - 127 + 15;
+        if e >= 31 {
+            return sign | 0x7c00;
+        }
+        if e <= 0 {
+            if e < -10 {
+                return sign;
+            }
+            // Subnormal f16: shift mantissa with rounding.
+            let m = mant | 0x800000;
+            let shift = 14 - e;
+            let half_m = (m >> shift) + ((1u32 << (shift - 1)) & m >> (shift - 1) & 1);
+            let _ = half_m;
+            let rounded = (m + (1u32 << (shift - 1))) >> shift;
+            return sign | rounded as u16;
+        }
+        // Normal: round mantissa 23->10 bits (nearest-even).
+        let mut m10 = mant >> 13;
+        let rem = mant & 0x1fff;
+        if rem > 0x1000 || (rem == 0x1000 && (m10 & 1) == 1) {
+            m10 += 1;
+            if m10 == 0x400 {
+                return sign | (((e + 1) as u16) << 10);
+            }
+        }
+        sign | (((e as u16) & 0x1f) << 10) | (m10 as u16)
+    }
+
+    fn f16_bits_to_f32(h: u16) -> f32 {
+        let sign = ((h as u32) & 0x8000) << 16;
+        let exp = ((h >> 10) & 0x1f) as u32;
+        let mant = (h & 0x3ff) as u32;
+        if exp == 0 {
+            if mant == 0 {
+                return f32::from_bits(sign);
+            }
+            // Subnormal: normalize.
+            let mut e = 127 - 14;
+            let mut m = mant;
+            while m & 0x400 == 0 {
+                m <<= 1;
+                e -= 1;
+            }
+            m &= 0x3ff;
+            return f32::from_bits(sign | (e << 23) | (m << 13));
+        }
+        if exp == 31 {
+            return f32::from_bits(sign | 0x7f80_0000 | (mant << 13));
+        }
+        f32::from_bits(sign | ((exp + 112) << 23) | (mant << 13))
+    }
+
+    fn round_to_fp16(x: f32) -> f32 {
+        f16_bits_to_f32(f32_to_f16_bits(x))
     }
 
     /// Progressive Blockwise TurboQuant (owner experiment): blocks of
@@ -1384,7 +1455,7 @@ mod tests {
         let reprs_for = |preset: &[Repr]| -> Vec<Repr> {
             // preset indexed by block position; last repeats.
             (0..blocks.len())
-                .map(|b| *preset.get(b).unwrap_or(preset.last().unwrap()))
+                .map(|b| *preset.get(b).unwrap_or_else(|| preset.last().unwrap()))
                 .collect()
         };
 
@@ -1429,7 +1500,9 @@ mod tests {
                 .map(|(b, (start, len))| {
                     let seg = &row[*start..*start + *len];
                     match codecs[b].repr {
-                        Repr::Fp16 => Encoded::Fp16(seg.to_vec()),
+                        Repr::Fp16 => {
+                            Encoded::Fp16(seg.iter().map(|&x| round_to_fp16(x)).collect())
+                        }
                         Repr::Fp8 => {
                             let (mn, mx) = seg
                                 .iter()
@@ -1524,11 +1597,51 @@ mod tests {
                     Repr::Tq(_) => codecs[b].tq.as_ref().unwrap().packed_len() + 8,
                 })
                 .sum();
+            // Per-row per-block squared norms of the *encoded*
+            // representation (drives prefix-cosine denominators).
+            let block_norm_sq: Vec<Vec<f64>> = (0..rows)
+                .map(|i| {
+                    blocks
+                        .iter()
+                        .enumerate()
+                        .map(|(b, _)| match &encoded[i][b] {
+                            Encoded::Fp16(v) => v.iter().map(|x| (*x as f64) * (*x as f64)).sum(),
+                            Encoded::Fp8 {
+                                q: qb,
+                                alpha,
+                                shift,
+                            } => qb
+                                .iter()
+                                .map(|&x| {
+                                    let v = (*alpha * x as f32 + *shift) as f64;
+                                    v * v
+                                })
+                                .sum(),
+                            Encoded::Tq(code) => (code.norm as f64) * (code.norm as f64),
+                        })
+                        .collect()
+                })
+                .collect();
             let mut total_recall = 0.0f64;
             for &qi in &eval_queries {
                 let q = &queries[qi * dims..(qi + 1) * dims];
-                // Funnel: cumulative dot over blocks with shortlist cuts.
-                let mut candidates: Vec<(f64, usize)> = (0..rows)
+                // Funnel with prefix-cosine scoring: at every stage the
+                // score is raw_partial_dot / (||doc prefix|| * ||q prefix||)
+                // reusing accumulated partial dots and prefix norms.
+                let q_prefix_norm = |upto: usize| -> f64 {
+                    blocks[..=upto]
+                        .iter()
+                        .map(|(s, l)| {
+                            q[*s..*s + *l]
+                                .iter()
+                                .map(|x| (*x as f64) * (*x as f64))
+                                .sum::<f64>()
+                        })
+                        .sum::<f64>()
+                        .sqrt()
+                };
+                // (raw_dot, doc_prefix_norm_sq, idx)
+                let mut candidates: Vec<(f64, f64, usize)> = (0..rows)
                     .map(|i| {
                         (
                             block_dot(
@@ -1537,22 +1650,40 @@ mod tests {
                                 0,
                                 &q[blocks[0].0..blocks[0].0 + blocks[0].1],
                             ),
+                            block_norm_sq[i][0],
                             i,
                         )
                     })
                     .collect();
-                candidates.sort_by(|a, b| b.0.total_cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
+                let score_of = |raw: f64, dnsq: f64, qn: f64| -> f64 {
+                    let dn = dnsq.sqrt() * qn;
+                    if dn > 0.0 {
+                        raw / dn
+                    } else {
+                        0.0
+                    }
+                };
+                candidates.sort_by(|a, b| {
+                    score_of(b.0, b.1, q_prefix_norm(0))
+                        .total_cmp(&score_of(a.0, a.1, q_prefix_norm(0)))
+                        .then_with(|| a.2.cmp(&b.2))
+                });
                 if blocks.len() > 1 {
                     candidates.truncate(*shortlists.first().unwrap_or(&2000));
                 }
                 for b in 1..blocks.len() {
-                    // add block b contribution to current partials
-                    let mut next: Vec<(f64, usize)> = Vec::with_capacity(candidates.len());
-                    for (partial, i) in candidates.drain(..) {
+                    let qn = q_prefix_norm(b);
+                    let mut next: Vec<(f64, f64, usize)> = Vec::with_capacity(candidates.len());
+                    for (raw, dnsq_prev, i) in candidates.drain(..) {
                         let seg = &q[blocks[b].0..blocks[b].0 + blocks[b].1];
-                        next.push((partial + block_dot(&codecs, &encoded[i], b, seg), i));
+                        let dot = raw + block_dot(&codecs, &encoded[i], b, seg);
+                        next.push((dot, dnsq_prev + block_norm_sq[i][b], i));
                     }
-                    next.sort_by(|a, b2| b2.0.total_cmp(&a.0).then_with(|| a.1.cmp(&b2.1)));
+                    next.sort_by(|a, b2| {
+                        score_of(b2.0, b2.1, qn)
+                            .total_cmp(&score_of(a.0, a.1, qn))
+                            .then_with(|| a.2.cmp(&b2.2))
+                    });
                     if b + 1 < blocks.len() {
                         next.truncate(shortlists.get(b).copied().unwrap_or(200));
                     } else {
@@ -1560,7 +1691,8 @@ mod tests {
                     }
                     candidates = next;
                 }
-                let est: Vec<usize> = candidates.iter().map(|(_, i)| *i).collect();
+
+                let est: Vec<usize> = candidates.iter().map(|(_, _, i)| *i).collect();
                 total_recall += recall(&est, &exact_top10(q));
             }
             let mean = total_recall / eval_queries.len() as f64;
