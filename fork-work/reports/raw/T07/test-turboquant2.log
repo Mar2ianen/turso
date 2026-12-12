@@ -1,0 +1,41 @@
+   Compiling turso_core v0.9.0-pre.8 (/home/arch/turso-work/wt/t07-turboquant/core)
+error[E0412]: cannot find type `TurboResult` in this scope
+   --> core/vector/turboquant.rs:399:65
+    |
+399 |     pub(crate) fn new(dims: usize, config: TurboQuantConfig) -> TurboResult<Self> {
+    |                                                                 ^^^^^^^^^^^ not found in this scope
+
+error[E0412]: cannot find type `TurboResult` in this scope
+   --> core/vector/turboquant.rs:443:47
+    |
+443 |     pub(crate) fn encode(&self, x: &[f32]) -> TurboResult<TurboQuantCode> {
+    |                                               ^^^^^^^^^^^ not found in this scope
+
+error[E0412]: cannot find type `TurboResult` in this scope
+   --> core/vector/turboquant.rs:510:80
+    |
+510 |     pub(crate) fn decode_mse(&self, code: &TurboQuantCode, out: &mut [f32]) -> TurboResult<()> {
+    |                                                                                ^^^^^^^^^^^ not found in this scope
+
+error[E0412]: cannot find type `TurboResult` in this scope
+   --> core/vector/turboquant.rs:520:80
+    |
+520 |     pub(crate) fn estimate_dot(&self, code: &TurboQuantCode, query: &[f32]) -> TurboResult<f64> {
+    |                                                                                ^^^^^^^^^^^ not found in this scope
+
+error[E0107]: enum takes 2 generic arguments but 1 generic argument was supplied
+  --> core/vector/turboquant.rs:78:41
+   |
+78 | type TurboTurboResult<T> = std::result::Result<T>;
+   |                                         ^^^^^^ - supplied 1 generic argument
+   |                                         |
+   |                                         expected 2 generic arguments
+   |
+help: add missing generic argument
+   |
+78 | type TurboTurboResult<T> = std::result::Result<T, E>;
+   |                                                 +++
+
+Some errors have detailed explanations: E0107, E0412.
+For more information about an error, try `rustc --explain E0107`.
+error: could not compile `turso_core` (lib test) due to 5 previous errors

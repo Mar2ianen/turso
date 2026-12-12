@@ -1,0 +1,30 @@
+   Compiling turso_core v0.9.0-pre.8 (/home/arch/turso-work/wt/t18-batch/core)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 36.54s
+     Running unittests lib.rs (/home/arch/turso-work/.shared-target/debug/deps/turso_core-964d0e2ca17b297b)
+
+running 7 tests
+test batch_compute::tests::batch_shape_validation ... ok
+test batch_compute::kernels::tests::kernels_handle_nonfinite_and_empty ... ok
+test batch_compute::tests::zero_vector_cosine_conventions ... ok
+test batch_compute::tests::top_k_matches_sorted_oracle ... ok
+test batch_compute::tests::distance_batch_matches_per_row_kernels ... ok
+test batch_compute::tests::project_and_filter_roundtrip ... FAILED
+test batch_compute::kernels::tests::kernels_match_scalar_on_length_sweep ... ok
+
+failures:
+
+---- batch_compute::tests::project_and_filter_roundtrip stdout ----
+
+thread 'batch_compute::tests::project_and_filter_roundtrip' panicked at core/batch_compute/mod.rs:249:9:
+assertion `left == right` failed
+  left: [2.0, 20.0]
+ right: [3.0, 30.0]
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    batch_compute::tests::project_and_filter_roundtrip
+
+test result: FAILED. 6 passed; 1 failed; 0 ignored; 0 measured; 1963 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p turso_core --lib`

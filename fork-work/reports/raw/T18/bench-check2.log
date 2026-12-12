@@ -1,0 +1,42 @@
+    Checking turso_core v0.9.0-pre.8 (/home/arch/turso-work/wt/t18-batch/core)
+    Checking turso_sqlite v0.9.0-pre.8 (/home/arch/turso-work/wt/t18-batch/sqlite/frontend)
+    Checking turso_benches v0.9.0-pre.8 (/home/arch/turso-work/wt/t18-batch/benches)
+warning: unused import: `turso_core::NamespaceId`
+  --> benches/fts_benchmark.rs:15:5
+   |
+15 | use turso_core::NamespaceId;
+   |     ^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: `#[warn(unused_imports)]` on by default
+
+warning: `turso_benches` (bench "fts_benchmark") generated 1 warning (run `cargo fix --bench "fts_benchmark"` to apply 1 suggestion)
+error[E0603]: module `batch_compute` is private
+  --> benches/batch_compute_benchmark.rs:8:17
+   |
+8  | use turso_core::batch_compute::{
+   |                 ^^^^^^^^^^^^^ private module
+   |
+note: the module `batch_compute` is defined here
+  --> /home/arch/turso-work/wt/t18-batch/core/lib.rs:21:1
+   |
+21 | pub(crate) mod batch_compute;
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error[E0603]: module `batch_compute` is private
+  --> benches/batch_compute_benchmark.rs:8:17
+   |
+8  | use turso_core::batch_compute::{
+   |                 ^^^^^^^^^^^^^ private module
+9  |     count_gt, distance_batch, filter_values_gt, project_rows, reduce_sum, top_k_smallest,
+10 |     DistanceKind, F32Batch,
+   |     ------------ enum `DistanceKind` is not publicly re-exported
+   |
+note: the module `batch_compute` is defined here
+  --> /home/arch/turso-work/wt/t18-batch/core/lib.rs:21:1
+   |
+21 | pub(crate) mod batch_compute;
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+For more information about this error, try `rustc --explain E0603`.
+error: could not compile `turso_benches` (bench "batch_compute_benchmark") due to 2 previous errors
+warning: build failed, waiting for other jobs to finish...

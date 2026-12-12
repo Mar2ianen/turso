@@ -1,0 +1,15 @@
+   Compiling turso_core v0.9.0-pre.8 (/home/arch/turso-work/wt/t18-batch/core)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 7.80s
+     Running unittests lib.rs (/home/arch/turso-work/.shared-target/debug/deps/turso_core-964d0e2ca17b297b)
+
+running 7 tests
+test batch_compute::tests::batch_shape_validation ... ok
+test batch_compute::kernels::tests::kernels_handle_nonfinite_and_empty ... ok
+test batch_compute::tests::project_and_filter_roundtrip ... ok
+test batch_compute::tests::zero_vector_cosine_conventions ... ok
+test batch_compute::tests::top_k_matches_sorted_oracle ... ok
+test batch_compute::tests::distance_batch_matches_per_row_kernels ... ok
+test batch_compute::kernels::tests::kernels_match_scalar_on_length_sweep ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 1963 filtered out; finished in 0.00s
+
