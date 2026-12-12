@@ -12,7 +12,7 @@
 //! Determinism: rotations come from an in-module SplitMix64-seeded
 //! xoshiro256** stream (frozen by `FORMAT_VERSION`), codebooks are
 //! derived by a fixed-grid Lloyd-Max solver in f64, and all loops use
-//! fixed order scalar arithmetic, so encoded bytes are reproducible
+//! fixed order scalar arithmetic, so encoded bytes are reproducible on the same platform/libm (cross-platform byte identity is not claimed: Box-Muller and grid transcendentals may differ at ulp level across libms)
 //! across platforms for the same (dims, config, input).
 
 use crate::alloc::Vec;
@@ -540,14 +540,17 @@ impl TurboQuantCodec {
                 sign_sum += if bit { v as f64 } else { -(v as f64) };
             }
             let d2 = res_rotation.padded_dims(self.dims) as f64;
-            estimate +=
-                (std::f64::consts::PI / 2.0).sqrt() * code.residual_norm as f64 * sign_sum / d2;
+            estimate += (std::f64::consts::PI / 2.0).sqrt() * code.residual_norm as f64 * sign_sum
+                / d2.sqrt();
         }
         Ok(estimate)
     }
 
+    /// Packed code bytes excluding the two f32 norms (8 B/vector,
+    /// charged separately in any bit-budget comparison). Padding to
+    /// the Hadamard size is included in the count.
     pub fn packed_len(&self) -> usize {
-        self.padded_dims * self.stage_bits as usize / 8
+        (self.padded_dims * self.stage_bits as usize).div_ceil(8)
             + if self.config.mode == TurboQuantMode::InnerProduct {
                 self.padded_dims.div_ceil(8)
             } else {
@@ -632,7 +635,6 @@ mod tests {
     #[test]
     fn mse_ordering_by_bits() {
         let dims = 384;
-        let mut total_rel = [0.0f64; 2]; // index by bits-2 for 2,3,4 -> use map below
         let mut rel = std::collections::HashMap::new();
         for bits in [2u8, 3, 4] {
             let codec = TurboQuantCodec::new(
@@ -658,7 +660,6 @@ mod tests {
             }
             rel.insert(bits, sum / 32.0);
         }
-        let _ = total_rel;
         assert!(rel[&4] < rel[&3], "4bit {} !< 3bit {}", rel[&4], rel[&3]);
         assert!(rel[&3] < rel[&2], "3bit {} !< 2bit {}", rel[&3], rel[&2]);
     }
@@ -674,8 +675,16 @@ mod tests {
         let codec_mse =
             TurboQuantCodec::new(dims, config(3, TurboQuantMode::Mse, RotationKind::Hadamard))
                 .unwrap();
+        // Stage-1-only at the same total bit budget as IP mode (3 bits):
+        // MSE mode with 2 bits. The QJL correction must beat it.
+        let codec_stage1 =
+            TurboQuantCodec::new(dims, config(2, TurboQuantMode::Mse, RotationKind::Hadamard))
+                .unwrap();
         let mut ip_errors = Vec::new();
         let mut mse_errors = Vec::new();
+        let mut stage1_errors = Vec::new();
+        let mut truths = Vec::new();
+        let mut estimates = Vec::new();
         for s in 0..200u64 {
             let x = pseudo_random_unit(dims, 500 + s);
             let q = pseudo_random_unit(dims, 900 + s);
@@ -684,26 +693,67 @@ mod tests {
                 .zip(&q)
                 .map(|(a, b)| (*a as f64) * (*b as f64))
                 .sum();
+            truths.push(truth);
             let code_ip = codec_ip.encode(&x).unwrap();
             let est_ip = codec_ip.estimate_dot(&code_ip, &q).unwrap();
+            estimates.push(est_ip);
             ip_errors.push(est_ip - truth);
             let code_mse = codec_mse.encode(&x).unwrap();
             let est_mse = codec_mse.estimate_dot(&code_mse, &q).unwrap();
             mse_errors.push(est_mse - truth);
+            let code_s1 = codec_stage1.encode(&x).unwrap();
+            let est_s1 = codec_stage1.estimate_dot(&code_s1, &q).unwrap();
+            stage1_errors.push(est_s1 - truth);
         }
         let mean = |v: &[f64]| v.iter().sum::<f64>() / v.len() as f64;
         let rmse = |v: &[f64]| (v.iter().map(|e| e * e).sum::<f64>() / v.len() as f64).sqrt();
+        // Conditional calibration: regression slope of estimate on truth.
+        // A mis-scaled QJL term (e.g. dividing by D instead of sqrt(D))
+        // leaves slope near the stage-1 shrinkage (~0.88) while the
+        // unconditional mean error stays ~0 on symmetric pairs, so the
+        // slope — not the mean — is the load-bearing assertion.
+        let mt = mean(&truths);
+        let me = mean(&estimates);
+        let slope = truths
+            .iter()
+            .zip(&estimates)
+            .map(|(t, e)| (t - mt) * (e - me))
+            .sum::<f64>()
+            / truths.iter().map(|t| (t - mt).powi(2)).sum::<f64>();
+        // Aligned pairs (q == x, truth == 1): a shrinking estimator
+        // shows up directly as mean < 1.
+        let mut aligned_sum = 0.0f64;
+        for s in 0..50u64 {
+            let x = pseudo_random_unit(dims, 2000 + s);
+            let code = codec_ip.encode(&x).unwrap();
+            aligned_sum += codec_ip.estimate_dot(&code, &x).unwrap();
+        }
+        let aligned_mean = aligned_sum / 50.0;
         eprintln!(
-            "IP bias={:.5} rmse={:.5} | MSE bias={:.5} rmse={:.5}",
+            "IP bias={:.5} rmse={:.5} slope={:.4} aligned={:.4} | MSE3 rmse={:.5} | S1-2bit rmse={:.5}",
             mean(&ip_errors),
             rmse(&ip_errors),
-            mean(&mse_errors),
-            rmse(&mse_errors)
+            slope,
+            aligned_mean,
+            rmse(&mse_errors),
+            rmse(&stage1_errors)
         );
         let ip_bias = mean(&ip_errors).abs();
         let se = rmse(&ip_errors) / (ip_errors.len() as f64).sqrt();
         assert!(ip_bias < 3.0 * se + 0.005, "IP bias {ip_bias} vs 3SE {se}");
         assert!(rmse(&ip_errors) < 0.08, "IP rmse {}", rmse(&ip_errors));
+        assert!(
+            (0.95..=1.05).contains(&slope),
+            "IP estimator slope {slope} outside [0.95, 1.05]"
+        );
+        assert!(
+            aligned_mean > 0.95,
+            "aligned-pair mean estimate {aligned_mean} must be near 1"
+        );
+        assert!(
+            rmse(&ip_errors) < rmse(&stage1_errors),
+            "QJL correction must beat stage-1-only at equal total bits"
+        );
     }
 
     #[test]
