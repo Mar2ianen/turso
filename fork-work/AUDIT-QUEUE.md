@@ -23,7 +23,7 @@ Statuses: TODO / CLAIMED / BLOCKED / REVIEW / VERIFIED. Claim in a coordinated u
 | T16 | PGO | T14,T15 | BLOCKED |
 | T17 | Query fusion | T03,T14,T15,T16 | TODO |
 | T18 | Compute API | T06 | REVIEW |
-| T19 | Elasticsearch frontend | T04,T11,T12 | TODO |
+| T19 | Elasticsearch frontend | T04,T11,T12 | REVIEW |
 | T20 | MVCC/recovery | T00,T01 for final verification | REVIEW |
 | T21 | Observability | T00 | REVIEW |
 | T22 | NedoBot | T00,T01,T11,T12,T20 for production | TODO |
@@ -80,3 +80,5 @@ Coordination log:
 - T16: slice-1 PGO experiment started on t16-pgo (from integration 8643744a0c): llvm-tools-preview installed for 1.88 (LLVM 20.1.5), baseline+instrument builds OK, but instrumented tursodb segfaults during profile flush at exit (also SELECT 1, also -Clto=no) leaving unmergeable profraw. Use-stage/eval pending diagnosis. Goal acceptance (in-engine profiler) NOT met by compiler PGO alone.
 - T12: slice 1 e519e9fead+7e77ff3db6 pushed on t12-hybrid-search, merged to integration eb9fba94fd. SQL-level RRF recipe (zero core changes), 9/9 oracle/EQP/negative/MVCC/NULL tests PASS, hybrid.sqltest 2 PASS, manual section. Review APPROVE-WITH-FIXES applied (manual wording, dense-WHERE test, oracle tiebreaks). Remains REVIEW; weighted fusion/pushdown/adaptive Top-K/RuBQ bench deferred. Evidence fork-work/reports/T12-hybrid-search.md.
 - T16: compiler-PGO experiment BLOCKED — instrumented tursodb segfaults in compiler-rt profile flush at exit (1.88 and 1.95, +/-LTO/mimalloc/nodelete), profraw unmergeable; use/eval never ran, no perf claim. In-engine profiler goal acceptance unimplemented. Evidence fork-work/reports/T16-workload-pgo.md + branch t16-pgo logs.
+- T19: slice 1 f65233ce40+3ee1066e49 pushed on t19-elasticsearch-frontend, merged to integration eaf78042d2. New opt-in turso_search_http crate (ES subset: CRUD/bulk/mappings/_search match/term/bool/range/query_string-subset/sort/pagination/exact knn; explicit 400s elsewhere; zero core diff). Review BLOCK (mutex not held across handle, token fail-open, silent ignores) fixed with regression tests; 14/14 PASS, clippy clean, socket bench bulk 657 docs/s + search p50 2.5ms. Remains REVIEW (aggs/hybrid/per-field analyzers deferred). Evidence fork-work/reports/T19-elasticsearch-frontend.md.
+- T17/T22 audits done; T22 slice1a verification pushed to main reports (RuBQ NDCG 0.3690 vs 0.3637 baseline, lab DB copy opens with 2,260,410 rows, originals untouched).

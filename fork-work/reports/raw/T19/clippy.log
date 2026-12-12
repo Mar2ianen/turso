@@ -1,0 +1,25 @@
+   Compiling turso_macros v0.9.0-pre.8 (/home/arch/turso-work/wt/t19-es/macros)
+   Compiling turso_ext v0.9.0-pre.8 (/home/arch/turso-work/wt/t19-es/extensions/core)
+   Compiling turso_core v0.9.0-pre.8 (/home/arch/turso-work/wt/t19-es/core)
+    Checking turso_ast v0.9.0-pre.8 (/home/arch/turso-work/wt/t19-es/ast)
+    Checking turso_parser v0.9.0-pre.8 (/home/arch/turso-work/wt/t19-es/sqlite/parser)
+    Checking turso_sqlite v0.9.0-pre.8 (/home/arch/turso-work/wt/t19-es/sqlite/frontend)
+    Checking turso_search_http v0.9.0-pre.8 (/home/arch/turso-work/wt/t19-es/elasticsearch)
+error: redundant guard
+    --> elasticsearch/src/lib.rs:1167:37
+     |
+1167 |                 Err((status, _)) if status == 404 => not_found_index(index),
+     |                                     ^^^^^^^^^^^^^
+     |
+     = help: for further information visit https://rust-lang.github.io/rust-clippy/master/index.html#redundant_guards
+     = note: `-D clippy::redundant-guards` implied by `-D warnings`
+     = help: to override `-D warnings` add `#[allow(clippy::redundant_guards)]`
+help: try
+     |
+1167 -                 Err((status, _)) if status == 404 => not_found_index(index),
+1167 +                 Err((404, _)) => not_found_index(index),
+     |
+
+error: could not compile `turso_search_http` (lib) due to 1 previous error
+warning: build failed, waiting for other jobs to finish...
+error: could not compile `turso_search_http` (lib test) due to 1 previous error

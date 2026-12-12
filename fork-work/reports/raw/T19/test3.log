@@ -1,0 +1,20 @@
+   Compiling turso_search_http v0.9.0-pre.8 (/home/arch/turso-work/wt/t19-es/elasticsearch)
+error[E0382]: use of partially moved value: `count_res`
+   --> elasticsearch/src/lib.rs:834:17
+    |
+831 |         Err(e) => Err(e),
+    |             - value partially moved here
+...
+834 |     let total = count_res?;
+    |                 ^^^^^^^^^ value used here after partial move
+    |
+    = note: partial move occurs because value has type `(u16, serde_json::Value)`, which does not implement the `Copy` trait
+help: borrow this binding in the pattern to avoid moving the value
+    |
+831 |         Err(ref e) => Err(e),
+    |             +++
+
+For more information about this error, try `rustc --explain E0382`.
+error: could not compile `turso_search_http` (lib) due to 1 previous error
+warning: build failed, waiting for other jobs to finish...
+error: could not compile `turso_search_http` (lib test) due to 1 previous error

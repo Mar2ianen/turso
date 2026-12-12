@@ -1,0 +1,35 @@
+warning: unused import: `std::collections::BTreeMap`
+  --> elasticsearch/src/lib.rs:15:5
+   |
+15 | use std::collections::BTreeMap;
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: `#[warn(unused_imports)]` on by default
+
+warning: function `core_to_json` is never used
+  --> elasticsearch/src/lib.rs:91:4
+   |
+91 | fn core_to_json(v: &Value) -> Json {
+   |    ^^^^^^^^^^^^
+   |
+   = note: `#[warn(dead_code)]` on by default
+
+warning: function `hex_string` is never used
+   --> elasticsearch/src/lib.rs:103:4
+    |
+103 | fn hex_string(b: &[u8]) -> String {
+    |    ^^^^^^^^^^
+
+warning: `turso_search_http` (lib) generated 3 warnings (run `cargo fix --lib -p turso_search_http` to apply 1 suggestion)
+    Checking turso_search_http v0.9.0-pre.8 (/home/arch/turso-work/wt/t19-es/elasticsearch)
+warning: `turso_search_http` (lib test) generated 2 warnings (2 duplicates)
+error[E0433]: failed to resolve: use of unresolved module or unlinked crate `turso_sqlite`
+  --> elasticsearch/src/main.rs:49:18
+   |
+49 |         Arc::new(turso_sqlite::SqliteDialect),
+   |                  ^^^^^^^^^^^^ use of unresolved module or unlinked crate `turso_sqlite`
+   |
+   = help: if you wanted to use a crate named `turso_sqlite`, use `cargo add turso_sqlite` to add it to your `Cargo.toml`
+
+For more information about this error, try `rustc --explain E0433`.
+error: could not compile `turso_search_http` (bin "tursodb-search-http") due to 1 previous error

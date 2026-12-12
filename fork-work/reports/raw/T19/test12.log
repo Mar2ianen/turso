@@ -1,0 +1,42 @@
+   Compiling turso_core v0.9.0-pre.8 (/home/arch/turso-work/wt/t19-es/core)
+   Compiling turso_sqlite v0.9.0-pre.8 (/home/arch/turso-work/wt/t19-es/sqlite/frontend)
+   Compiling turso_search_http v0.9.0-pre.8 (/home/arch/turso-work/wt/t19-es/elasticsearch)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 6.54s
+     Running unittests src/lib.rs (/home/arch/turso-work/.shared-target/debug/deps/turso_search_http-225b383c10ef2bb4)
+
+running 6 tests
+test tests::valid_index_name_rules ... ok
+test tests::unauthenticated_is_401 ... ok
+test tests::errors_for_missing_index_and_unsupported_aggs ... ok
+test tests::truncated_bulk_is_atomic ... ok
+test tests::knn_exact_and_num_candidates_rejected ... ok
+test tests::create_index_and_bulk_match_oracle ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+
+     Running unittests src/main.rs (/home/arch/turso-work/.shared-target/debug/deps/tursodb_search_http-ad98a5e3bc6af421)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/api.rs (/home/arch/turso-work/.shared-target/debug/deps/api-5770fc3aa8d15523)
+
+running 8 tests
+test knn_pagination_and_field_validation ... ok
+test query_string_subset_and_rejections ... ok
+test match_plus_term_residual_and_score_sort ... ok
+test create_conflict_and_persistence_reopen ... ok
+test term_range_bool_and_pagination ... ok
+test token_env_missing_fails_startup ... ok
+test socket_smoke_real_http ... ok
+test concurrent_socket_requests_are_serialized ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.43s
+
+   Doc-tests turso_search_http
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+

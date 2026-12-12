@@ -1,0 +1,26 @@
+   Compiling turso_search_http v0.9.0-pre.8 (/home/arch/turso-work/wt/t19-es/elasticsearch)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.13s
+     Running unittests src/lib.rs (/home/arch/turso-work/.shared-target/debug/deps/turso_search_http-225b383c10ef2bb4)
+
+running 6 tests
+test tests::valid_index_name_rules ... ok
+test tests::unauthenticated_is_401 ... ok
+test tests::errors_for_missing_index_and_unsupported_aggs ... ok
+test tests::truncated_bulk_is_atomic ... ok
+test tests::knn_exact_and_num_candidates_rejected ... ok
+test tests::create_index_and_bulk_match_oracle ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+
+     Running unittests src/main.rs (/home/arch/turso-work/.shared-target/debug/deps/tursodb_search_http-ad98a5e3bc6af421)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests turso_search_http
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+

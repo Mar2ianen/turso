@@ -1,0 +1,29 @@
+   Compiling turso_search_http v0.9.0-pre.8 (/home/arch/turso-work/wt/t19-es/elasticsearch)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.11s
+     Running unittests src/lib.rs (/home/arch/turso-work/.shared-target/debug/deps/turso_search_http-225b383c10ef2bb4)
+
+running 6 tests
+test tests::valid_index_name_rules ... ok
+test tests::unauthenticated_is_401 ... ok
+test tests::errors_for_missing_index_and_unsupported_aggs ... ok
+test tests::truncated_bulk_is_atomic ... ok
+test tests::knn_exact_and_num_candidates_rejected ... ok
+test tests::create_index_and_bulk_match_oracle ... FAILED
+
+failures:
+
+---- tests::create_index_and_bulk_match_oracle stdout ----
+
+thread 'tests::create_index_and_bulk_match_oracle' panicked at elasticsearch/src/lib.rs:1203:9:
+assertion `left == right` failed: {"error":{"reason":"search execution failed","type":"internal_server_error"},"status":500}
+  left: 500
+ right: 200
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    tests::create_index_and_bulk_match_oracle
+
+test result: FAILED. 5 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+
+error: test failed, to rerun pass `-p turso_search_http --lib`

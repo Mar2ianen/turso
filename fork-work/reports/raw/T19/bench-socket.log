@@ -1,0 +1,1 @@
+{"bulk_docs": 5000, "bulk_requests": 10, "bulk_wall_s": 7.612, "bulk_docs_per_s": 656.9, "search_reps": 100, "search_p50_ms": 2.517, "search_p95_ms": 2.656, "search_min_ms": 2.177, "search_max_ms": 2.783, "db_bytes": 4096}

@@ -1,0 +1,21 @@
+   Compiling turso_search_http v0.9.0-pre.8 (/home/arch/turso-work/wt/t19-es/elasticsearch)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.04s
+     Running unittests src/lib.rs (/home/arch/turso-work/.shared-target/debug/deps/turso_search_http-225b383c10ef2bb4)
+
+running 1 test
+
+thread 'tests::create_index_and_bulk_match_oracle' panicked at elasticsearch/src/lib.rs:1203:9:
+assertion `left == right` failed: {"error":{"reason":"prepare failed: fts_score requires columns and query from the selected FTS index","type":"internal_server_error"},"status":500}
+  left: 500
+ right: 200
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test tests::create_index_and_bulk_match_oracle ... FAILED
+
+failures:
+
+failures:
+    tests::create_index_and_bulk_match_oracle
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 5 filtered out; finished in 0.02s
+
+error: test failed, to rerun pass `-p turso_search_http --lib`
