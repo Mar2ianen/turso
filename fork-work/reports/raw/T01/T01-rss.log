@@ -1,0 +1,32 @@
+[
+  {
+    "rows": 1000000,
+    "exit": 0,
+    "wall_s": 0.68,
+    "peak_rss_mib": 50.4,
+    "user_s": 0.55,
+    "sys_s": 0.06,
+    "db_bytes": 47583232,
+    "wal_bytes_after_exit": 0
+  },
+  {
+    "rows": 5000000,
+    "exit": 0,
+    "wall_s": 4.63,
+    "peak_rss_mib": 62.9,
+    "user_s": 2.93,
+    "sys_s": 0.27,
+    "db_bytes": 244240384,
+    "wal_bytes_after_exit": 0
+  },
+  {
+    "rows": 10000000,
+    "exit": 0,
+    "wall_s": 9.79,
+    "peak_rss_mib": 78.8,
+    "user_s": 5.88,
+    "sys_s": 0.53,
+    "db_bytes": 493645824,
+    "wal_bytes_after_exit": 0
+  }
+]

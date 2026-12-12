@@ -63,3 +63,15 @@ capacity release, test-helper fix) + `62c65c3fd1` (review fixes). Worktree `wt/t
   remains O(distinct keys) by design (now charged, not eliminated).
 - Cancellation mid-spill and TempStore::Memory unlimited-budget path
   not specifically tested in this slice.
+
+## RSS measurement (gate closure)
+
+Release `tursodb`, 5M rows / 1000 distinct keys (`grp`, short payload), `wait4` peak RSS:
+
+| Shape | Wall | Peak RSS |
+|---|---|---|
+| `SELECT DISTINCT grp ... ORDER BY grp` (covering index) | 0.154 s | 42.0 MiB |
+| `SELECT count(DISTINCT grp)` (covering) | 0.152 s | 42.0 MiB |
+| DISTINCT without covering index | 0.40 s | 43.6 MiB |
+
+Covering-index distinct (planner slice) is 2.6× faster at equal RSS in this shape. Raw: `reports/raw/T02/gates-t02-t03.json`. Radix-port remains deferred.

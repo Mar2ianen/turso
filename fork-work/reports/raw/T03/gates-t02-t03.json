@@ -1,0 +1,75 @@
+{
+  "t02_setup": {
+    "exit": 0,
+    "wall_s": 10.767,
+    "peak_rss_mib": 124.4
+  },
+  "t02_distinct_covering": [
+    {
+      "exit": 0,
+      "wall_s": 0.154,
+      "peak_rss_mib": 42.0
+    },
+    {
+      "exit": 0,
+      "wall_s": 0.153,
+      "peak_rss_mib": 42.1
+    }
+  ],
+  "t02_count_distinct": {
+    "exit": 0,
+    "wall_s": 0.152,
+    "peak_rss_mib": 42.0
+  },
+  "t02_distinct_nocover": [
+    {
+      "exit": 0,
+      "wall_s": 0.403,
+      "peak_rss_mib": 43.6
+    },
+    {
+      "exit": 0,
+      "wall_s": 0.398,
+      "peak_rss_mib": 44.0
+    }
+  ],
+  "t03_setup": {
+    "exit": 0,
+    "wall_s": 0.497,
+    "peak_rss_mib": 48.7
+  },
+  "t03_sorter": [
+    {
+      "exit": 0,
+      "wall_s": 0.25,
+      "peak_rss_mib": 92.6
+    },
+    {
+      "exit": 0,
+      "wall_s": 0.248,
+      "peak_rss_mib": 98.1
+    },
+    {
+      "exit": 0,
+      "wall_s": 0.249,
+      "peak_rss_mib": 92.0
+    }
+  ],
+  "t03_hashagg": [
+    {
+      "exit": 0,
+      "wall_s": 0.138,
+      "peak_rss_mib": 44.3
+    },
+    {
+      "exit": 0,
+      "wall_s": 0.14,
+      "peak_rss_mib": 44.0
+    },
+    {
+      "exit": 0,
+      "wall_s": 0.139,
+      "peak_rss_mib": 44.7
+    }
+  ]
+}

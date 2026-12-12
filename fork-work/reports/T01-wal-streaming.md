@@ -61,3 +61,15 @@ applies cleanly (verified in audit by dry-run and by the cherry-pick).
 
 Cherry-pick is one commit on the pinned base; rebase risk on future
 upstream sync is in pager.rs/wal.rs commit paths. Push target fork only.
+
+## RSS-at-scale measurement (gate closure, integration `ff8a354137` lineage binary)
+
+Single-transaction bulk insert (`BEGIN; INSERT ... generate_series; COMMIT`, WAL mode, release `tursodb`, peak RSS via `wait4` rusage; binary sha256 `4089e5f0…`, `core/storage/` unchanged since the build base `eb9fba94fd`):
+
+| Rows | Wall | Peak RSS | DB bytes |
+|---|---|---|---|
+| 1M | 0.68 s | 50.4 MiB | 47,583,232 |
+| 5M | 4.63 s | 62.9 MiB | 244,240,384 |
+| 10M | 9.79 s | 78.8 MiB | 493,645,824 |
+
+Peak RSS grows ~3 MiB per additional 1M rows (50→79 MiB over a 10× data increase), consistent with bounded streaming metadata (1024-page batches) plus page-cache/allocator growth — not O(rows) frame metadata retention. Raw: `reports/raw/T01/T01-rss.{json,log}`. Remaining T01 gates: Quint/lost-ack formal verification (unchanged).
