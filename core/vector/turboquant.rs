@@ -975,6 +975,38 @@ mod tests {
                     reranked_recall / eval_queries.len() as f64,
                     eval_queries.len()
                 );
+                // Compressed rerank: same ip3 codes decoded (stage-1
+                // MSE reconstruction), no fp32 side storage.
+                let mut mse_recall = 0.0;
+                let mut decoded = vec![0.0f32; dims];
+                for &qi in &eval_queries {
+                    let q = &queries[qi * dims..(qi + 1) * dims];
+                    let mut scored: Vec<(f64, usize)> = Vec::with_capacity(rows);
+                    for (i, code) in codes.iter().enumerate() {
+                        scored.push((codec.estimate_dot(code, q).unwrap(), i));
+                    }
+                    scored.sort_by(|a, b| b.0.total_cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
+                    scored.truncate(100);
+                    let mut rescored: Vec<(f64, usize)> = Vec::with_capacity(100);
+                    for &i in scored.iter().map(|(_, i)| i) {
+                        codec.decode_mse(&codes[i], &mut decoded).unwrap();
+                        let d: f64 = q
+                            .iter()
+                            .zip(decoded.iter())
+                            .map(|(a, b)| (*a as f64) * (*b as f64))
+                            .sum();
+                        rescored.push((d, i));
+                    }
+                    rescored.sort_by(|a, b| b.0.total_cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
+                    rescored.truncate(10);
+                    let top10: Vec<usize> = rescored.into_iter().map(|(_, i)| i).collect();
+                    mse_recall += recall(&top10, &exact_top10(q));
+                }
+                eprintln!(
+                    "turboquant ip3 two-stage mse-decode rerank recall@10 = {:.4} over {} queries",
+                    mse_recall / eval_queries.len() as f64,
+                    eval_queries.len()
+                );
             }
         }
     }
