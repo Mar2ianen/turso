@@ -1317,11 +1317,11 @@ fn parse_knn(
 }
 
 /// Hybrid `query` + `knn` via one SQL RRF statement (T12 recipe shape):
-/// both branches keep their exact pattern forms inside subqueries,
-/// the outer query fuses ranks with SUM(1.0/(60+rank)). The dense
-/// branch is exact (no oversample index option is consulted here —
-/// the pattern still matches and reranks exactly; approx indexes
-/// disclose via EQP at the SQL level, documented in the manual).
+/// both branches keep their exact pattern shapes inside subqueries,
+/// the outer query fuses ranks with SUM(1.0/(60+rank)). With bound
+/// parameters the planner may fall back to scan+sort for a branch;
+/// results stay exact either way (approx dense indexes disclose via
+/// EQP at the SQL level, documented in the manual).
 fn run_hybrid(
     conn: &Arc<Connection>,
     index: &str,
@@ -1341,6 +1341,15 @@ fn run_hybrid(
             "hybrid [query]+[knn] requires a [match] or [query_string] query in slice 1",
         ));
     };
+    if k == 0 {
+        // Explicit k=0: honoured as an empty candidate set, matching
+        // the knn-only path (total 0), never widened.
+        return Ok(SearchPage {
+            total: 0,
+            hits: Vec::new(),
+            aggregations: None,
+        });
+    }
     let branch_k = k.max(from + size).min(MAX_WINDOW);
     let lit = fts_q.replace('\'', "''");
     let residual_sql = if compiled.residual.is_empty() {
@@ -1348,31 +1357,48 @@ fn run_hybrid(
     } else {
         format!(" AND {}", compiled.residual.join(" AND "))
     };
+    let branches = format!(
+        "SELECT id, ROW_NUMBER() OVER (ORDER BY score DESC, id ASC) AS rank FROM (\
+         SELECT id, fts_score(doc, '{lit}') AS score FROM \"{table}\" \
+         WHERE fts_match(doc, '{lit}'){residual_sql} ORDER BY score DESC, id ASC LIMIT ?)\
+       UNION ALL \
+       SELECT id, ROW_NUMBER() OVER (ORDER BY d ASC, id ASC) AS rank FROM (\
+         SELECT id, vector_distance_cos(emb, vector32(?)) AS d FROM \"{table}\" \
+         ORDER BY d ASC LIMIT ?)"
+    );
     let sql = format!(
-        "WITH fused AS (\
-         SELECT id, SUM(1.0/(60+rank)) AS rrf FROM (\
-           SELECT id, ROW_NUMBER() OVER (ORDER BY score DESC, id ASC) AS rank FROM (\
-             SELECT id, fts_score(doc, '{lit}') AS score FROM \"{table}\" 
-             WHERE fts_match(doc, '{lit}'){residual_sql} ORDER BY score DESC, id ASC LIMIT ?) 
-           UNION ALL 
-           SELECT id, ROW_NUMBER() OVER (ORDER BY d ASC, id ASC) AS rank FROM (\
-             SELECT id, vector_distance_cos(emb, vector32(?)) AS d FROM \"{table}\" 
-             ORDER BY d ASC LIMIT ?) 
-         ) GROUP BY id) 
-         SELECT f.id, d.doc, f.rrf, COUNT(*) OVER() AS __total 
-         FROM fused f JOIN \"{table}\" d ON d.id = f.id 
+        "WITH fused AS (SELECT id, SUM(1.0/(60+rank)) AS rrf FROM ({branches}) GROUP BY id) \
+         SELECT f.id, d.doc, f.rrf, COUNT(*) OVER() AS __total \
+         FROM fused f JOIN \"{table}\" d ON d.id = f.id \
          ORDER BY f.rrf DESC, f.id ASC LIMIT ? OFFSET ?"
     );
     let mut params: Vec<Value> = compiled.params.clone();
     params.push(Value::from_i64(branch_k));
-    params.push(Value::build_text(qv_json));
+    params.push(Value::build_text(qv_json.clone()));
     params.push(Value::from_i64(branch_k));
     params.push(Value::from_i64(size));
     params.push(Value::from_i64(from));
     let rows = exec(conn, &sql, &params).map_err(|_| internal("hybrid search execution failed"))?;
     if rows.is_empty() {
+        // Empty page can mean "beyond the fused end" (from >= total
+        // or size=0), not "no candidates": recount the fused union
+        // (same branches/params, no outer LIMIT) like run_knn does.
+        let count_sql = format!(
+            "WITH fused AS (SELECT id, SUM(1.0/(60+rank)) AS rrf FROM ({branches}) GROUP BY id) \
+             SELECT count(*) FROM fused"
+        );
+        let mut count_params: Vec<Value> = compiled.params.clone();
+        count_params.push(Value::from_i64(branch_k));
+        count_params.push(Value::build_text(qv_json));
+        count_params.push(Value::from_i64(branch_k));
+        let count_rows = exec(conn, &count_sql, &count_params)
+            .map_err(|_| internal("hybrid search execution failed"))?;
+        let total = match count_rows.first().map(|r| &r[0]) {
+            Some(Value::Numeric(turso_core::Numeric::Integer(i))) => *i,
+            _ => 0,
+        };
         return Ok(SearchPage {
-            total: 0,
+            total,
             hits: Vec::new(),
             aggregations: None,
         });
