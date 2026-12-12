@@ -81,3 +81,17 @@ Checked against Zandieh et al., "TurboQuant: Online Vector Quantization with Nea
 Verdict: algorithm structure and load-bearing constants match the paper; remaining paper items are the entropy-coding layer and distortion-bound constants (our measured recall@10 ip2 0.527 / ip3 0.700 / ip4 0.807 on RuBQ e5 is the empirical counterpart).
 
 Float8 rerank measurement: ip3@100 candidates re-scored from a min/max Float8 side representation (392 B/doc vs 1536 B fp32 at 384 dims) via the existing f8 dot kernel yield recall@10 **0.9767** — near the exact-rerank ceiling (0.9967) at a quarter of the storage. Combined layout (ip3 codes ~144 B + f8 side 392 B ≈ 536 B/doc) vs fp32 1536 B/doc. This is the viable persistent two-stage shape; storage wiring (Float8 blob column + TQ sidecar or packed blob) is the next slice.
+
+## Progressive Blockwise TurboQuant evaluation (owner experiment)
+
+Ignored test `progressive_blockwise_eval` (env `PBQ_CORPUS_DIR`): Matryoshka ladder blocks (128/128/256 on this 512-d dump; 768 block absent — reported, not faked) with **independent per-block rotations** and mixed precision per block, funnel search reusing partial dots (shortlists 2000 → 200 → 10). Measured (RuBQ Gemma-512, 56,826 docs, 30 qrel'd queries):
+
+| Preset (blocks) | Recall@10 | Bytes/doc |
+|---|---|---|
+| FP16 / FP8 / TQ4 / TQ2 | **0.9333** | 528 |
+| FP16 / FP8 / TQ4 / TQ4 | 0.9333 | 528 |
+| FP8 / TQ4 / TQ3 / TQ2 | 0.8767 | 312 |
+| TQ4 / TQ3 / TQ3 / TQ2 | 0.8500 | 232 |
+| Uniform TQ3 (control) | 0.8167 | 216 |
+
+FP32 reference is 2048 B/doc. Precision head beats uniform TQ at comparable budgets; the blockwise mixed-precision format (per-block codecs, separate block storage so early funnel stages don't read the tail) is the persistent shape to build next. Raw: `reports/raw/T07/T07-pbq-gemma.log`.

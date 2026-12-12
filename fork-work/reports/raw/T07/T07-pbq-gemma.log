@@ -1,0 +1,25 @@
+warning: value assigned to `cascade_bytes` is never read
+    --> core/vector/turboquant.rs:1217:25
+     |
+1217 |                 let mut cascade_bytes = 0usize;
+     |                         ^^^^^^^^^^^^^
+     |
+     = help: maybe it is overwritten before being read?
+     = note: `#[warn(unused_assignments)]` on by default
+
+warning: `turso_core` (lib test) generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.18s
+     Running unittests lib.rs (/home/arch/turso-work/.shared-target/debug/deps/turso_core-9aed88cfac10577d)
+
+running 1 test
+PBQ ladder blocks (start,len): [(0, 128), (128, 128), (256, 256)] dims=512
+PBQ fp16/fp8/tq4/tq2 (owner example): mean recall@10 = 0.9333 over 30 queries, 528 B/doc
+PBQ fp16/fp8/tq4/tq4: mean recall@10 = 0.9333 over 30 queries, 528 B/doc
+test vector::turboquant::tests::progressive_blockwise_eval has been running for over 60 seconds
+PBQ fp8/tq4/tq3/tq2: mean recall@10 = 0.8767 over 30 queries, 312 B/doc
+PBQ tq4/tq3/tq3/tq2: mean recall@10 = 0.8500 over 30 queries, 232 B/doc
+PBQ uniform tq3: mean recall@10 = 0.8167 over 30 queries, 216 B/doc
+test vector::turboquant::tests::progressive_blockwise_eval ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1970 filtered out; finished in 234.25s
+
