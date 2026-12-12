@@ -230,6 +230,12 @@ harness = false
 required-features = ["bench"]
 
 [[bench]]
+name = "workload_fusion_benchmark"
+path = "workload_fusion_benchmark.rs"
+harness = false
+required-features = ["bench"]
+
+[[bench]]
 name = "text_validate_benchmark"
 path = "text_validate_benchmark.rs"
 harness = false
