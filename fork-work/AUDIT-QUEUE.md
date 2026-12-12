@@ -8,9 +8,9 @@ Statuses: TODO / CLAIMED / BLOCKED / REVIEW / VERIFIED. Claim in a coordinated u
 | T01 | WAL | T00 | REVIEW |
 | T02 | DISTINCT | T00 | REVIEW |
 | T03 | GROUP BY | T00 | REVIEW |
-| T04 | JSONB | T00 | CLAIMED |
+| T04 | JSONB | T00 | REVIEW |
 | T05 | Memory | T00 | TODO |
-| T06 | Vector primitives | T00 | CLAIMED |
+| T06 | Vector primitives | T00 | REVIEW |
 | T07 | TurboQuant | T06 | TODO |
 | T08 | Matryoshka | T06,T07 | TODO |
 | T09 | Dense cache | T06,T20 (snapshot contract) | TODO |
@@ -48,3 +48,5 @@ Coordination log:
 - T03: slice C review APPROVE-WITH-FIXES (F1/F3/F4) fixed in 5f641c102a pushed; bench debug hash 1.94s/53MiB vs sorter 3.00s/125MiB (1M/1k groups); remains REVIEW (tie-break, overflow deviation, fuzz, release bench).
 - T04: owner=main session (+research subagent), worktree=wt/t04-jsonb pending audit, base=0a340583ea, CLAIMED 2026-12-12.
 - T06: owner=main session (+research subagent), worktree=wt/t06-vector pending audit, base=0a340583ea, CLAIMED 2026-12-12.
+- T06: branch t06-vector e26408fcbe+b76d479142+fbc1897c34+09cb51234e pushed; review APPROVE-WITH-FIXES applied; bench quick-mode recorded; REVIEW (full bench, cross-arch gates).
+- T04: branch t04-jsonb 339166486b+95656b18ed+ece7e336a9 pushed; review APPROVE-WITH-FIXES staged/unwired, BLOCK wiring pending translation+materialization design; evidence fork-work/reports/T04-compact-jsonb.md.

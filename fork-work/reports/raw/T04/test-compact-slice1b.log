@@ -1,0 +1,23 @@
+   Compiling turso_core v0.9.0-pre.8 (/home/arch/turso-work/wt/t04-jsonb/core)
+warning: unused variable: `key_header_size`
+   --> core/json/compact.rs:296:34
+    |
+296 |                 let (key_header, key_header_size) =
+    |                                  ^^^^^^^^^^^^^^^ help: if this is intentional, prefix it with an underscore: `_key_header_size`
+    |
+    = note: `#[warn(unused_variables)]` on by default
+
+warning: `turso_core` (lib test) generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 9.34s
+     Running unittests lib.rs (/home/arch/turso-work/.shared-target/debug/deps/turso_core-9aed88cfac10577d)
+
+running 6 tests
+test json::compact::tests::escaped_strings_fall_back ... ok
+test json::compact::tests::duplicate_keys_keep_first_pin_semantics ... ok
+test json::compact::tests::scalar_and_empty_roots ... ok
+test json::compact::tests::corrupt_offsets_are_rejected ... ok
+test json::compact::tests::nested_borrowed_lookup_from_pin_bytes ... ok
+test json::compact::tests::deep_nesting_falls_back ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 1963 filtered out; finished in 0.00s
+

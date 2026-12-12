@@ -1,0 +1,74 @@
+    Finished `bench` profile [optimized + debuginfo] target(s) in 0.19s
+     Running vector_benchmark.rs (/home/arch/turso-work/.shared-target/release/deps/vector_benchmark-8f3c4235ba463578)
+Gnuplot not found, using plotters backend
+Benchmarking vector_distance/f32_cos/8
+Benchmarking vector_distance/f32_cos/8: Analyzing
+vector_distance/f32_cos/8
+                        time:   [15.479 ns 15.488 ns 15.491 ns]
+                        thrpt:  [516.45 Melem/s 516.52 Melem/s 516.84 Melem/s]
+Benchmarking vector_distance/f8_cos/8
+Benchmarking vector_distance/f8_cos/8: Analyzing
+vector_distance/f8_cos/8
+                        time:   [27.966 ns 28.028 ns 28.043 ns]
+                        thrpt:  [285.28 Melem/s 285.43 Melem/s 286.06 Melem/s]
+                 change:
+                        time:   [+1.8537% +2.3896% +2.9297%] (p = 0.10 > 0.05)
+                        thrpt:  [-2.8463% -2.3338% -1.8200%]
+                        No change in performance detected.
+Benchmarking vector_distance/f32_cos/32
+Benchmarking vector_distance/f32_cos/32: Analyzing
+vector_distance/f32_cos/32
+                        time:   [17.296 ns 17.391 ns 17.415 ns]
+                        thrpt:  [1.8375 Gelem/s 1.8400 Gelem/s 1.8501 Gelem/s]
+Benchmarking vector_distance/f8_cos/32
+Benchmarking vector_distance/f8_cos/32: Analyzing
+vector_distance/f8_cos/32
+                        time:   [29.951 ns 29.952 ns 29.956 ns]
+                        thrpt:  [1.0682 Gelem/s 1.0684 Gelem/s 1.0684 Gelem/s]
+                 change:
+                        time:   [+4.7630% +5.0213% +5.2808%] (p = 0.08 > 0.05)
+                        thrpt:  [-5.0159% -4.7812% -4.5464%]
+                        No change in performance detected.
+Benchmarking vector_distance/f32_cos/384
+Benchmarking vector_distance/f32_cos/384: Analyzing
+vector_distance/f32_cos/384
+                        time:   [52.279 ns 52.414 ns 52.448 ns]
+                        thrpt:  [7.3216 Gelem/s 7.3263 Gelem/s 7.3452 Gelem/s]
+Benchmarking vector_distance/f8_cos/384
+Benchmarking vector_distance/f8_cos/384: Analyzing
+vector_distance/f8_cos/384
+                        time:   [84.281 ns 84.321 ns 84.480 ns]
+                        thrpt:  [4.5455 Gelem/s 4.5540 Gelem/s 4.5562 Gelem/s]
+                 change:
+                        time:   [+0.0367% +0.1746% +0.3126%] (p = 0.13 > 0.05)
+                        thrpt:  [-0.3117% -0.1743% -0.0367%]
+                        No change in performance detected.
+Benchmarking vector_distance/f32_cos/512
+Benchmarking vector_distance/f32_cos/512: Analyzing
+vector_distance/f32_cos/512
+                        time:   [65.763 ns 65.766 ns 65.781 ns]
+                        thrpt:  [7.7834 Gelem/s 7.7851 Gelem/s 7.7856 Gelem/s]
+Benchmarking vector_distance/f8_cos/512
+Benchmarking vector_distance/f8_cos/512: Analyzing
+vector_distance/f8_cos/512
+                        time:   [103.27 ns 103.28 ns 103.33 ns]
+                        thrpt:  [4.9548 Gelem/s 4.9574 Gelem/s 4.9581 Gelem/s]
+                 change:
+                        time:   [-0.1820% -0.1417% -0.1015%] (p = 0.05 < 0.05)
+                        thrpt:  [+0.1016% +0.1419% +0.1823%]
+                        Change within noise threshold.
+Benchmarking vector_distance/f32_cos/1536
+Benchmarking vector_distance/f32_cos/1536: Analyzing
+vector_distance/f32_cos/1536
+                        time:   [177.50 ns 177.52 ns 177.61 ns]
+                        thrpt:  [8.6482 Gelem/s 8.6525 Gelem/s 8.6536 Gelem/s]
+Benchmarking vector_distance/f8_cos/1536
+Benchmarking vector_distance/f8_cos/1536: Analyzing
+vector_distance/f8_cos/1536
+                        time:   [256.28 ns 256.30 ns 256.41 ns]
+                        thrpt:  [5.9904 Gelem/s 5.9929 Gelem/s 5.9935 Gelem/s]
+                 change:
+                        time:   [+0.0999% +0.1335% +0.1672%] (p = 0.08 > 0.05)
+                        thrpt:  [-0.1669% -0.1333% -0.0998%]
+                        No change in performance detected.
+
