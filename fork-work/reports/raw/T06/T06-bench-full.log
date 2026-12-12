@@ -1,0 +1,427 @@
+   Compiling turso_ext v0.9.0-pre.8 (/home/arch/turso-work/wt/integration/extensions/core)
+   Compiling turso_core v0.9.0-pre.8 (/home/arch/turso-work/wt/integration/core)
+   Compiling turso_sqlite v0.9.0-pre.8 (/home/arch/turso-work/wt/integration/sqlite/frontend)
+   Compiling turso_benches v0.9.0-pre.8 (/home/arch/turso-work/wt/integration/benches)
+    Finished `bench` profile [optimized + debuginfo] target(s) in 57.02s
+     Running vector_benchmark.rs (/home/arch/turso-work/.shared-target/release/deps/vector_benchmark-3688e7b5af5a513d)
+Gnuplot not found, using plotters backend
+Benchmarking vector_distance/f32_cos/8
+Benchmarking vector_distance/f32_cos/8: Warming up for 3.0000 s
+Benchmarking vector_distance/f32_cos/8: Collecting 100 samples in estimated 5.0001 s (323M iterations)
+Benchmarking vector_distance/f32_cos/8: Analyzing
+vector_distance/f32_cos/8
+                        time:   [15.482 ns 15.496 ns 15.512 ns]
+                        thrpt:  [515.73 Melem/s 516.25 Melem/s 516.72 Melem/s]
+                 change:
+                        time:   [+0.0754% +0.2251% +0.3820%] (p = 0.68 > 0.05)
+                        thrpt:  [-0.3806% -0.2246% -0.0754%]
+                        No change in performance detected.
+Found 15 outliers among 100 measurements (15.00%)
+  12 (12.00%) high mild
+  3 (3.00%) high severe
+Benchmarking vector_distance/f32_dot/8
+Benchmarking vector_distance/f32_dot/8: Warming up for 3.0000 s
+Benchmarking vector_distance/f32_dot/8: Collecting 100 samples in estimated 5.0000 s (511M iterations)
+Benchmarking vector_distance/f32_dot/8: Analyzing
+vector_distance/f32_dot/8
+                        time:   [9.7649 ns 9.7854 ns 9.8096 ns]
+                        thrpt:  [815.52 Melem/s 817.55 Melem/s 819.26 Melem/s]
+                 change:
+                        time:   [-0.2570% +0.3232% +0.9174%] (p = 0.95 > 0.05)
+                        thrpt:  [-0.9091% -0.3221% +0.2577%]
+                        No change in performance detected.
+Found 9 outliers among 100 measurements (9.00%)
+  5 (5.00%) high mild
+  4 (4.00%) high severe
+Benchmarking vector_distance/f32_l2/8
+Benchmarking vector_distance/f32_l2/8: Warming up for 3.0000 s
+Benchmarking vector_distance/f32_l2/8: Collecting 100 samples in estimated 5.0000 s (399M iterations)
+Benchmarking vector_distance/f32_l2/8: Analyzing
+vector_distance/f32_l2/8
+                        time:   [12.543 ns 12.544 ns 12.545 ns]
+                        thrpt:  [637.68 Melem/s 637.75 Melem/s 637.81 Melem/s]
+                 change:
+                        time:   [-0.0694% -0.0420% -0.0128%] (p = 0.02 < 0.05)
+                        thrpt:  [+0.0128% +0.0420% +0.0695%]
+                        Change within noise threshold.
+Found 13 outliers among 100 measurements (13.00%)
+  3 (3.00%) high mild
+  10 (10.00%) high severe
+Benchmarking vector_distance/f8_cos/8
+Benchmarking vector_distance/f8_cos/8: Warming up for 3.0000 s
+Benchmarking vector_distance/f8_cos/8: Collecting 100 samples in estimated 5.0001 s (187M iterations)
+Benchmarking vector_distance/f8_cos/8: Analyzing
+vector_distance/f8_cos/8
+                        time:   [26.724 ns 26.727 ns 26.729 ns]
+                        thrpt:  [299.30 Melem/s 299.33 Melem/s 299.35 Melem/s]
+                 change:
+                        time:   [-0.0526% -0.0252% +0.0020%] (p = 0.44 > 0.05)
+                        thrpt:  [-0.0020% +0.0252% +0.0527%]
+                        No change in performance detected.
+Found 4 outliers among 100 measurements (4.00%)
+  1 (1.00%) low mild
+  2 (2.00%) high mild
+  1 (1.00%) high severe
+Benchmarking vector_distance/f8_dot/8
+Benchmarking vector_distance/f8_dot/8: Warming up for 3.0000 s
+Benchmarking vector_distance/f8_dot/8: Collecting 100 samples in estimated 5.0001 s (286M iterations)
+Benchmarking vector_distance/f8_dot/8: Analyzing
+vector_distance/f8_dot/8
+                        time:   [17.504 ns 17.512 ns 17.519 ns]
+                        thrpt:  [456.64 Melem/s 456.84 Melem/s 457.03 Melem/s]
+                 change:
+                        time:   [-0.0932% +0.0538% +0.2067%] (p = 0.62 > 0.05)
+                        thrpt:  [-0.2063% -0.0538% +0.0933%]
+                        No change in performance detected.
+Found 1 outliers among 100 measurements (1.00%)
+  1 (1.00%) low mild
+Benchmarking vector_distance/f8_l2/8
+Benchmarking vector_distance/f8_l2/8: Warming up for 3.0000 s
+Benchmarking vector_distance/f8_l2/8: Collecting 100 samples in estimated 5.0001 s (210M iterations)
+Benchmarking vector_distance/f8_l2/8: Analyzing
+vector_distance/f8_l2/8 time:   [23.735 ns 23.747 ns 23.765 ns]
+                        thrpt:  [336.63 Melem/s 336.88 Melem/s 337.06 Melem/s]
+                 change:
+                        time:   [-0.1029% +0.0079% +0.1158%] (p = 0.80 > 0.05)
+                        thrpt:  [-0.1157% -0.0079% +0.1030%]
+                        No change in performance detected.
+Found 18 outliers among 100 measurements (18.00%)
+  12 (12.00%) low severe
+  2 (2.00%) low mild
+  1 (1.00%) high mild
+  3 (3.00%) high severe
+Benchmarking vector_distance/f32_cos/32
+Benchmarking vector_distance/f32_cos/32: Warming up for 3.0000 s
+Benchmarking vector_distance/f32_cos/32: Collecting 100 samples in estimated 5.0001 s (286M iterations)
+Benchmarking vector_distance/f32_cos/32: Analyzing
+vector_distance/f32_cos/32
+                        time:   [17.485 ns 17.492 ns 17.501 ns]
+                        thrpt:  [1.8284 Gelem/s 1.8294 Gelem/s 1.8302 Gelem/s]
+                 change:
+                        time:   [-3.1096% -2.9306% -2.7483%] (p = 0.00 < 0.05)
+                        thrpt:  [+2.8260% +3.0191% +3.2094%]
+                        Performance has improved.
+Found 4 outliers among 100 measurements (4.00%)
+  2 (2.00%) high mild
+  2 (2.00%) high severe
+Benchmarking vector_distance/f32_dot/32
+Benchmarking vector_distance/f32_dot/32: Warming up for 3.0000 s
+Benchmarking vector_distance/f32_dot/32: Collecting 100 samples in estimated 5.0000 s (439M iterations)
+Benchmarking vector_distance/f32_dot/32: Analyzing
+vector_distance/f32_dot/32
+                        time:   [11.374 ns 11.378 ns 11.382 ns]
+                        thrpt:  [2.8115 Gelem/s 2.8124 Gelem/s 2.8134 Gelem/s]
+                 change:
+                        time:   [-3.3902% -2.2446% -1.0729%] (p = 0.13 > 0.05)
+                        thrpt:  [+1.0845% +2.2961% +3.5091%]
+                        No change in performance detected.
+Found 3 outliers among 100 measurements (3.00%)
+  2 (2.00%) low mild
+  1 (1.00%) high mild
+Benchmarking vector_distance/f32_l2/32
+Benchmarking vector_distance/f32_l2/32: Warming up for 3.0000 s
+Benchmarking vector_distance/f32_l2/32: Collecting 100 samples in estimated 5.0001 s (354M iterations)
+Benchmarking vector_distance/f32_l2/32: Analyzing
+vector_distance/f32_l2/32
+                        time:   [14.084 ns 14.095 ns 14.107 ns]
+                        thrpt:  [2.2684 Gelem/s 2.2703 Gelem/s 2.2720 Gelem/s]
+                 change:
+                        time:   [-1.6364% -0.7755% +0.0994%] (p = 0.25 > 0.05)
+                        thrpt:  [-0.0993% +0.7816% +1.6637%]
+                        No change in performance detected.
+Found 2 outliers among 100 measurements (2.00%)
+  2 (2.00%) high mild
+Benchmarking vector_distance/f8_cos/32
+Benchmarking vector_distance/f8_cos/32: Warming up for 3.0000 s
+Benchmarking vector_distance/f8_cos/32: Collecting 100 samples in estimated 5.0000 s (176M iterations)
+Benchmarking vector_distance/f8_cos/32: Analyzing
+vector_distance/f8_cos/32
+                        time:   [28.487 ns 28.510 ns 28.536 ns]
+                        thrpt:  [1.1214 Gelem/s 1.1224 Gelem/s 1.1233 Gelem/s]
+                 change:
+                        time:   [+0.1259% +0.1976% +0.2831%] (p = 0.52 > 0.05)
+                        thrpt:  [-0.2823% -0.1972% -0.1258%]
+                        No change in performance detected.
+Found 8 outliers among 100 measurements (8.00%)
+  7 (7.00%) high mild
+  1 (1.00%) high severe
+Benchmarking vector_distance/f8_dot/32
+Benchmarking vector_distance/f8_dot/32: Warming up for 3.0000 s
+Benchmarking vector_distance/f8_dot/32: Collecting 100 samples in estimated 5.0001 s (263M iterations)
+Benchmarking vector_distance/f8_dot/32: Analyzing
+vector_distance/f8_dot/32
+                        time:   [18.967 ns 18.974 ns 18.981 ns]
+                        thrpt:  [1.6859 Gelem/s 1.6865 Gelem/s 1.6871 Gelem/s]
+                 change:
+                        time:   [+0.0055% +0.0381% +0.0816%] (p = 0.36 > 0.05)
+                        thrpt:  [-0.0815% -0.0381% -0.0055%]
+                        No change in performance detected.
+Found 3 outliers among 100 measurements (3.00%)
+  2 (2.00%) high mild
+  1 (1.00%) high severe
+Benchmarking vector_distance/f8_l2/32
+Benchmarking vector_distance/f8_l2/32: Warming up for 3.0000 s
+Benchmarking vector_distance/f8_l2/32: Collecting 100 samples in estimated 5.0001 s (200M iterations)
+Benchmarking vector_distance/f8_l2/32: Analyzing
+vector_distance/f8_l2/32
+                        time:   [25.025 ns 25.032 ns 25.040 ns]
+                        thrpt:  [1.2780 Gelem/s 1.2784 Gelem/s 1.2787 Gelem/s]
+                 change:
+                        time:   [-0.0064% +0.0314% +0.0700%] (p = 0.40 > 0.05)
+                        thrpt:  [-0.0699% -0.0314% +0.0064%]
+                        No change in performance detected.
+Found 16 outliers among 100 measurements (16.00%)
+  4 (4.00%) low severe
+  6 (6.00%) low mild
+  5 (5.00%) high mild
+  1 (1.00%) high severe
+Benchmarking vector_distance/f32_cos/384
+Benchmarking vector_distance/f32_cos/384: Warming up for 3.0000 s
+Benchmarking vector_distance/f32_cos/384: Collecting 100 samples in estimated 5.0001 s (93M iterations)
+Benchmarking vector_distance/f32_cos/384: Analyzing
+vector_distance/f32_cos/384
+                        time:   [53.790 ns 53.877 ns 53.963 ns]
+                        thrpt:  [7.1160 Gelem/s 7.1274 Gelem/s 7.1389 Gelem/s]
+                 change:
+                        time:   [+4.1044% +4.2468% +4.3964%] (p = 0.00 < 0.05)
+                        thrpt:  [-4.2113% -4.0738% -3.9426%]
+                        Performance has regressed.
+Found 6 outliers among 100 measurements (6.00%)
+  2 (2.00%) low mild
+  4 (4.00%) high mild
+Benchmarking vector_distance/f32_dot/384
+Benchmarking vector_distance/f32_dot/384: Warming up for 3.0000 s
+Benchmarking vector_distance/f32_dot/384: Collecting 100 samples in estimated 5.0001 s (109M iterations)
+Benchmarking vector_distance/f32_dot/384: Analyzing
+vector_distance/f32_dot/384
+                        time:   [45.992 ns 46.046 ns 46.102 ns]
+                        thrpt:  [8.3294 Gelem/s 8.3395 Gelem/s 8.3492 Gelem/s]
+                 change:
+                        time:   [+6.7103% +6.9686% +7.2297%] (p = 0.00 < 0.05)
+                        thrpt:  [-6.7422% -6.5147% -6.2883%]
+                        Performance has regressed.
+Found 2 outliers among 100 measurements (2.00%)
+  2 (2.00%) high mild
+Benchmarking vector_distance/f32_l2/384
+Benchmarking vector_distance/f32_l2/384: Warming up for 3.0000 s
+Benchmarking vector_distance/f32_l2/384: Collecting 100 samples in estimated 5.0002 s (98M iterations)
+Benchmarking vector_distance/f32_l2/384: Analyzing
+vector_distance/f32_l2/384
+                        time:   [51.143 ns 51.204 ns 51.266 ns]
+                        thrpt:  [7.4903 Gelem/s 7.4994 Gelem/s 7.5083 Gelem/s]
+                 change:
+                        time:   [+7.1838% +7.3108% +7.4392%] (p = 0.00 < 0.05)
+                        thrpt:  [-6.9241% -6.8127% -6.7023%]
+                        Performance has regressed.
+Found 7 outliers among 100 measurements (7.00%)
+  6 (6.00%) high mild
+  1 (1.00%) high severe
+Benchmarking vector_distance/f8_cos/384
+Benchmarking vector_distance/f8_cos/384: Warming up for 3.0000 s
+Benchmarking vector_distance/f8_cos/384: Collecting 100 samples in estimated 5.0000 s (59M iterations)
+Benchmarking vector_distance/f8_cos/384: Analyzing
+vector_distance/f8_cos/384
+                        time:   [84.386 ns 84.464 ns 84.535 ns]
+                        thrpt:  [4.5425 Gelem/s 4.5463 Gelem/s 4.5505 Gelem/s]
+                 change:
+                        time:   [-0.2354% -0.1142% +0.0192%] (p = 0.47 > 0.05)
+                        thrpt:  [-0.0192% +0.1144% +0.2359%]
+                        No change in performance detected.
+Found 4 outliers among 100 measurements (4.00%)
+  1 (1.00%) low severe
+  2 (2.00%) low mild
+  1 (1.00%) high severe
+Benchmarking vector_distance/f8_dot/384
+Benchmarking vector_distance/f8_dot/384: Warming up for 3.0000 s
+Benchmarking vector_distance/f8_dot/384: Collecting 100 samples in estimated 5.0003 s (66M iterations)
+Benchmarking vector_distance/f8_dot/384: Analyzing
+vector_distance/f8_dot/384
+                        time:   [76.257 ns 76.289 ns 76.320 ns]
+                        thrpt:  [5.0315 Gelem/s 5.0335 Gelem/s 5.0356 Gelem/s]
+                 change:
+                        time:   [-0.0710% +0.0262% +0.1127%] (p = 0.52 > 0.05)
+                        thrpt:  [-0.1126% -0.0262% +0.0711%]
+                        No change in performance detected.
+Found 5 outliers among 100 measurements (5.00%)
+  1 (1.00%) low severe
+  4 (4.00%) low mild
+Benchmarking vector_distance/f8_l2/384
+Benchmarking vector_distance/f8_l2/384: Warming up for 3.0000 s
+Benchmarking vector_distance/f8_l2/384: Collecting 100 samples in estimated 5.0003 s (61M iterations)
+Benchmarking vector_distance/f8_l2/384: Analyzing
+vector_distance/f8_l2/384
+                        time:   [81.910 ns 81.962 ns 82.020 ns]
+                        thrpt:  [4.6818 Gelem/s 4.6851 Gelem/s 4.6880 Gelem/s]
+                 change:
+                        time:   [-0.2884% -0.2164% -0.1383%] (p = 0.02 < 0.05)
+                        thrpt:  [+0.1385% +0.2169% +0.2893%]
+                        Change within noise threshold.
+Found 9 outliers among 100 measurements (9.00%)
+  1 (1.00%) low mild
+  8 (8.00%) high mild
+Benchmarking vector_distance/f32_cos/512
+Benchmarking vector_distance/f32_cos/512: Warming up for 3.0000 s
+Benchmarking vector_distance/f32_cos/512: Collecting 100 samples in estimated 5.0003 s (77M iterations)
+Benchmarking vector_distance/f32_cos/512: Analyzing
+vector_distance/f32_cos/512
+                        time:   [65.313 ns 65.373 ns 65.442 ns]
+                        thrpt:  [7.8237 Gelem/s 7.8320 Gelem/s 7.8392 Gelem/s]
+                 change:
+                        time:   [-0.1884% -0.0960% +0.0073%] (p = 0.43 > 0.05)
+                        thrpt:  [-0.0073% +0.0961% +0.1888%]
+                        No change in performance detected.
+Found 2 outliers among 100 measurements (2.00%)
+  1 (1.00%) high mild
+  1 (1.00%) high severe
+Benchmarking vector_distance/f32_dot/512
+Benchmarking vector_distance/f32_dot/512: Warming up for 3.0000 s
+Benchmarking vector_distance/f32_dot/512: Collecting 100 samples in estimated 5.0000 s (88M iterations)
+Benchmarking vector_distance/f32_dot/512: Analyzing
+vector_distance/f32_dot/512
+                        time:   [56.631 ns 56.662 ns 56.695 ns]
+                        thrpt:  [9.0309 Gelem/s 9.0361 Gelem/s 9.0409 Gelem/s]
+                 change:
+                        time:   [+0.0349% +0.1214% +0.2196%] (p = 0.54 > 0.05)
+                        thrpt:  [-0.2191% -0.1213% -0.0349%]
+                        No change in performance detected.
+Found 1 outliers among 100 measurements (1.00%)
+  1 (1.00%) high mild
+Benchmarking vector_distance/f32_l2/512
+Benchmarking vector_distance/f32_l2/512: Warming up for 3.0000 s
+Benchmarking vector_distance/f32_l2/512: Collecting 100 samples in estimated 5.0002 s (82M iterations)
+Benchmarking vector_distance/f32_l2/512: Analyzing
+vector_distance/f32_l2/512
+                        time:   [61.253 ns 61.296 ns 61.342 ns]
+                        thrpt:  [8.3466 Gelem/s 8.3530 Gelem/s 8.3588 Gelem/s]
+                 change:
+                        time:   [-0.1993% -0.0490% +0.1171%] (p = 0.51 > 0.05)
+                        thrpt:  [-0.1170% +0.0490% +0.1997%]
+                        No change in performance detected.
+Found 12 outliers among 100 measurements (12.00%)
+  6 (6.00%) high mild
+  6 (6.00%) high severe
+Benchmarking vector_distance/f8_cos/512
+Benchmarking vector_distance/f8_cos/512: Warming up for 3.0000 s
+Benchmarking vector_distance/f8_cos/512: Collecting 100 samples in estimated 5.0005 s (48M iterations)
+Benchmarking vector_distance/f8_cos/512: Analyzing
+vector_distance/f8_cos/512
+                        time:   [103.22 ns 103.29 ns 103.35 ns]
+                        thrpt:  [4.9541 Gelem/s 4.9571 Gelem/s 4.9602 Gelem/s]
+                 change:
+                        time:   [-0.3391% -0.2410% -0.1415%] (p = 0.16 > 0.05)
+                        thrpt:  [+0.1417% +0.2416% +0.3402%]
+                        No change in performance detected.
+Found 6 outliers among 100 measurements (6.00%)
+  6 (6.00%) low mild
+Benchmarking vector_distance/f8_dot/512
+Benchmarking vector_distance/f8_dot/512: Warming up for 3.0000 s
+Benchmarking vector_distance/f8_dot/512: Collecting 100 samples in estimated 5.0005 s (53M iterations)
+Benchmarking vector_distance/f8_dot/512: Analyzing
+vector_distance/f8_dot/512
+                        time:   [95.121 ns 95.188 ns 95.258 ns]
+                        thrpt:  [5.3749 Gelem/s 5.3788 Gelem/s 5.3826 Gelem/s]
+                 change:
+                        time:   [-0.6009% -0.4848% -0.3655%] (p = 0.04 < 0.05)
+                        thrpt:  [+0.3668% +0.4871% +0.6045%]
+                        Change within noise threshold.
+Found 4 outliers among 100 measurements (4.00%)
+  4 (4.00%) high mild
+Benchmarking vector_distance/f8_l2/512
+Benchmarking vector_distance/f8_l2/512: Warming up for 3.0000 s
+Benchmarking vector_distance/f8_l2/512: Collecting 100 samples in estimated 5.0003 s (49M iterations)
+Benchmarking vector_distance/f8_l2/512: Analyzing
+vector_distance/f8_l2/512
+                        time:   [100.96 ns 101.05 ns 101.13 ns]
+                        thrpt:  [5.0627 Gelem/s 5.0669 Gelem/s 5.0713 Gelem/s]
+                 change:
+                        time:   [-0.0646% +0.0352% +0.1345%] (p = 0.87 > 0.05)
+                        thrpt:  [-0.1343% -0.0352% +0.0647%]
+                        No change in performance detected.
+Found 17 outliers among 100 measurements (17.00%)
+  9 (9.00%) low mild
+  6 (6.00%) high mild
+  2 (2.00%) high severe
+Benchmarking vector_distance/f32_cos/1536
+Benchmarking vector_distance/f32_cos/1536: Warming up for 3.0000 s
+Benchmarking vector_distance/f32_cos/1536: Collecting 100 samples in estimated 5.0003 s (28M iterations)
+Benchmarking vector_distance/f32_cos/1536: Analyzing
+vector_distance/f32_cos/1536
+                        time:   [175.51 ns 175.59 ns 175.67 ns]
+                        thrpt:  [8.7439 Gelem/s 8.7478 Gelem/s 8.7516 Gelem/s]
+                 change:
+                        time:   [-0.4166% -0.3389% -0.2606%] (p = 0.04 < 0.05)
+                        thrpt:  [+0.2613% +0.3400% +0.4184%]
+                        Change within noise threshold.
+Found 3 outliers among 100 measurements (3.00%)
+  3 (3.00%) high mild
+Benchmarking vector_distance/f32_dot/1536
+Benchmarking vector_distance/f32_dot/1536: Warming up for 3.0000 s
+Benchmarking vector_distance/f32_dot/1536: Collecting 100 samples in estimated 5.0000 s (30M iterations)
+Benchmarking vector_distance/f32_dot/1536: Analyzing
+vector_distance/f32_dot/1536
+                        time:   [166.80 ns 166.85 ns 166.90 ns]
+                        thrpt:  [9.2031 Gelem/s 9.2060 Gelem/s 9.2087 Gelem/s]
+                 change:
+                        time:   [-1.2279% -0.7135% -0.1887%] (p = 0.24 > 0.05)
+                        thrpt:  [+0.1891% +0.7187% +1.2432%]
+                        No change in performance detected.
+Found 5 outliers among 100 measurements (5.00%)
+  1 (1.00%) low mild
+  4 (4.00%) high mild
+Benchmarking vector_distance/f32_l2/1536
+Benchmarking vector_distance/f32_l2/1536: Warming up for 3.0000 s
+Benchmarking vector_distance/f32_l2/1536: Collecting 100 samples in estimated 5.0002 s (29M iterations)
+Benchmarking vector_distance/f32_l2/1536: Analyzing
+vector_distance/f32_l2/1536
+                        time:   [172.29 ns 172.33 ns 172.37 ns]
+                        thrpt:  [8.9112 Gelem/s 8.9133 Gelem/s 8.9153 Gelem/s]
+                 change:
+                        time:   [-0.0349% +0.0338% +0.1012%] (p = 0.62 > 0.05)
+                        thrpt:  [-0.1011% -0.0338% +0.0349%]
+                        No change in performance detected.
+Found 1 outliers among 100 measurements (1.00%)
+  1 (1.00%) high severe
+Benchmarking vector_distance/f8_cos/1536
+Benchmarking vector_distance/f8_cos/1536: Warming up for 3.0000 s
+Benchmarking vector_distance/f8_cos/1536: Collecting 100 samples in estimated 5.0009 s (19M iterations)
+Benchmarking vector_distance/f8_cos/1536: Analyzing
+vector_distance/f8_cos/1536
+                        time:   [256.49 ns 256.63 ns 256.77 ns]
+                        thrpt:  [5.9820 Gelem/s 5.9853 Gelem/s 5.9886 Gelem/s]
+                 change:
+                        time:   [+0.2690% +0.3174% +0.3652%] (p = 0.01 < 0.05)
+                        thrpt:  [-0.3639% -0.3164% -0.2683%]
+                        Change within noise threshold.
+Found 1 outliers among 100 measurements (1.00%)
+  1 (1.00%) high mild
+Benchmarking vector_distance/f8_dot/1536
+Benchmarking vector_distance/f8_dot/1536: Warming up for 3.0000 s
+Benchmarking vector_distance/f8_dot/1536: Collecting 100 samples in estimated 5.0007 s (20M iterations)
+Benchmarking vector_distance/f8_dot/1536: Analyzing
+vector_distance/f8_dot/1536
+                        time:   [248.41 ns 248.45 ns 248.51 ns]
+                        thrpt:  [6.1810 Gelem/s 6.1822 Gelem/s 6.1834 Gelem/s]
+                 change:
+                        time:   [+0.1704% +0.2227% +0.2752%] (p = 0.08 > 0.05)
+                        thrpt:  [-0.2744% -0.2222% -0.1701%]
+                        No change in performance detected.
+Found 8 outliers among 100 measurements (8.00%)
+  7 (7.00%) high mild
+  1 (1.00%) high severe
+Benchmarking vector_distance/f8_l2/1536
+Benchmarking vector_distance/f8_l2/1536: Warming up for 3.0000 s
+Benchmarking vector_distance/f8_l2/1536: Collecting 100 samples in estimated 5.0002 s (20M iterations)
+Benchmarking vector_distance/f8_l2/1536: Analyzing
+vector_distance/f8_l2/1536
+                        time:   [254.67 ns 254.69 ns 254.71 ns]
+                        thrpt:  [6.0303 Gelem/s 6.0309 Gelem/s 6.0313 Gelem/s]
+                 change:
+                        time:   [+0.2210% +0.2348% +0.2487%] (p = 0.00 < 0.05)
+                        thrpt:  [-0.2481% -0.2343% -0.2205%]
+                        Change within noise threshold.
+Found 16 outliers among 100 measurements (16.00%)
+  5 (5.00%) low severe
+  2 (2.00%) low mild
+  3 (3.00%) high mild
+  6 (6.00%) high severe
+
