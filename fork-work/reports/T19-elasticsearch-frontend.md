@@ -40,3 +40,7 @@ Aggregations; hybrid `query`+`knn` (RRF recipe exists in SQL, translation deferr
 ## Aggregations slice (follow-up)
 
 `aggs`/`aggregations` now supported single-level over the _search filtered set (same read transaction): `terms` buckets (size ≤10000, `_count`/`_key` order with the named criterion primary, `min_doc_count`, `missing`, `sum_other_doc_count`) and metric `avg`/`sum`/`min`/`max`/`value_count` (`sum` over empty set = 0.0 per ES). Nested aggs, unknown agg types/options, invalid order directions, and knn+aggs are explicit 400s. Review APPROVE-WITH-FIXES items (order semantics, silent-default validation holes, empty-aggs response shape, schemaless caveats in the manual table) fixed with regression tests; 16/16 crate tests PASS (`reports/raw/T19/test-agg-final2.log`).
+
+## Hybrid query+knn slice
+
+Combined `_search` with both `query` (match/query_string) and `knn` now executes the T12 RRF recipe as one SQL statement (both branches keep their exact index-method pattern shapes in subqueries; outer CTE fuses ranks, late-materializes `_source` via join). `_score` is the RRF score; `hits.total` is the fused candidate count. Branch depth = `knn.k` widened to `from+size` (window-capped). `knn`+`sort`/`aggs` remain explicit 400s; hybrid with non-match queries is rejected. Oracle test compares fused ids/order/scores against RRF of the two public-API branch lists. 17/17 crate tests PASS (`reports/raw/T19/test-hybrid2.log`).
