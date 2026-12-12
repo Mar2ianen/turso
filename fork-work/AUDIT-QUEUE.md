@@ -9,7 +9,7 @@ Statuses: TODO / CLAIMED / BLOCKED / REVIEW / VERIFIED. Claim in a coordinated u
 | T02 | DISTINCT | T00 | REVIEW |
 | T03 | GROUP BY | T00 | REVIEW |
 | T04 | JSONB | T00 | REVIEW |
-| T05 | Memory | T00 | TODO |
+| T05 | Memory | T00 | CLAIMED |
 | T06 | Vector primitives | T00 | REVIEW |
 | T07 | TurboQuant | T06 | TODO |
 | T08 | Matryoshka | T06,T07 | TODO |
@@ -17,15 +17,15 @@ Statuses: TODO / CLAIMED / BLOCKED / REVIEW / VERIFIED. Claim in a coordinated u
 | T10 | ANN planner | T06,T08,T09 | TODO |
 | T11 | Tantivy | T00 | REVIEW |
 | T12 | Hybrid search | T10,T11,T20 | TODO |
-| T13 | Embedding API | T00 | TODO |
-| T14 | Query IR | T00 | TODO |
+| T13 | Embedding API | T00 | CLAIMED |
+| T14 | Query IR | T00 | CLAIMED |
 | T15 | Semantic cache | T14 | TODO |
 | T16 | PGO | T14,T15 | TODO |
 | T17 | Query fusion | T03,T14,T15,T16 | TODO |
 | T18 | Compute API | T06 | TODO |
 | T19 | Elasticsearch frontend | T04,T11,T12 | TODO |
 | T20 | MVCC/recovery | T00,T01 for final verification | TODO |
-| T21 | Observability | T00 | TODO |
+| T21 | Observability | T00 | CLAIMED |
 | T22 | NedoBot | T00,T01,T11,T12,T20 for production | TODO |
 
 Dependencies are gates for completion, not a ban on early independent research. Re-run affected workloads after integration. T19 and T21 do not block T22.
@@ -50,3 +50,4 @@ Coordination log:
 - T06: owner=main session (+research subagent), worktree=wt/t06-vector pending audit, base=0a340583ea, CLAIMED 2026-12-12.
 - T06: branch t06-vector e26408fcbe+b76d479142+fbc1897c34+09cb51234e pushed; review APPROVE-WITH-FIXES applied; bench quick-mode recorded; REVIEW (full bench, cross-arch gates).
 - T04: branch t04-jsonb 339166486b+95656b18ed+ece7e336a9 pushed; review APPROVE-WITH-FIXES staged/unwired, BLOCK wiring pending translation+materialization design; evidence fork-work/reports/T04-compact-jsonb.md.
+- T05/T13/T14/T21: owner=main session (+research subagents), base=0a340583ea, CLAIMED 2026-12-12, worktrees pending audits.
