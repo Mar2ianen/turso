@@ -1,0 +1,30 @@
+   Compiling turso_core v0.9.0-pre.8 (/home/arch/turso-work/wt/t15-semantic/core)
+   Compiling turso_sqlite v0.9.0-pre.8 (/home/arch/turso-work/wt/t15-semantic/sqlite/frontend)
+   Compiling sql_generation v0.9.0-pre.8 (/home/arch/turso-work/wt/t15-semantic/sql_generation)
+   Compiling turso-dbhash v0.9.0-pre.8 (/home/arch/turso-work/wt/t15-semantic/tools/dbhash)
+   Compiling turso_sdk_kit v0.9.0-pre.8 (/home/arch/turso-work/wt/t15-semantic/sdk-kit)
+   Compiling turso v0.9.0-pre.8 (/home/arch/turso-work/wt/t15-semantic/bindings/rust)
+   Compiling core_tester v0.9.0-pre.8 (/home/arch/turso-work/wt/t15-semantic/tests)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 14.85s
+     Running integration/mod.rs (/home/arch/turso-work/.shared-target/debug/deps/integration_tests-d94f2da2e2f9beca)
+
+running 1 test
+test plan_cache::plan_cache_count_changes_and_require_where_bump_generation ... FAILED
+
+failures:
+
+---- plan_cache::plan_cache_count_changes_and_require_where_bump_generation stdout ----
+
+thread 'plan_cache::plan_cache_count_changes_and_require_where_bump_generation' panicked at tests/integration/plan_cache.rs:113:5:
+assertion `left == right` failed: count_changes flip must not serve the stale plan
+  left: 0
+ right: 1
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    plan_cache::plan_cache_count_changes_and_require_where_bump_generation
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 2551 filtered out; finished in 0.01s
+
+error: test failed, to rerun pass `-p core_tester --test integration_tests`

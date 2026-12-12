@@ -1,0 +1,25 @@
+   Compiling turso_core v0.9.0-pre.8 (/home/arch/turso-work/wt/t09-densecache/core)
+   Compiling turso_sqlite v0.9.0-pre.8 (/home/arch/turso-work/wt/t09-densecache/sqlite/frontend)
+   Compiling turso_benches v0.9.0-pre.8 (/home/arch/turso-work/wt/t09-densecache/benches)
+    Finished `bench` profile [optimized + debuginfo] target(s) in 52.00s
+     Running dense_prefix_cache_benchmark.rs (/home/arch/turso-work/.shared-target/release/deps/dense_prefix_cache_benchmark-5f3dd0f6cd8c3a72)
+Gnuplot not found, using plotters backend
+Benchmarking dense_prefix_cache/cache_prefix_scan/4096x128
+Benchmarking dense_prefix_cache/cache_prefix_scan/4096x128: Analyzing
+dense_prefix_cache/cache_prefix_scan/4096x128
+                        time:   [366.77 µs 366.90 µs 367.46 µs]
+                        thrpt:  [1.4268 Gelem/s 1.4290 Gelem/s 1.4295 Gelem/s]
+                 change:
+                        time:   [-83.516% -83.499% -83.483%] (p = 0.07 > 0.05)
+                        thrpt:  [+505.43% +506.03% +506.64%]
+                        No change in performance detected.
+Benchmarking dense_prefix_cache/record_decode_proxy/4096x128
+Benchmarking dense_prefix_cache/record_decode_proxy/4096x128: Analyzing
+dense_prefix_cache/record_decode_proxy/4096x128
+                        time:   [582.22 µs 582.43 µs 582.48 µs]
+                        thrpt:  [900.09 Melem/s 900.17 Melem/s 900.50 Melem/s]
+                 change:
+                        time:   [-8.5909% -8.5139% -8.4368%] (p = 0.07 > 0.05)
+                        thrpt:  [+9.2142% +9.3062% +9.3983%]
+                        No change in performance detected.
+

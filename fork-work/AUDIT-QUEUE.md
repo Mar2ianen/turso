@@ -13,13 +13,13 @@ Statuses: TODO / CLAIMED / BLOCKED / REVIEW / VERIFIED. Claim in a coordinated u
 | T06 | Vector primitives | T00 | REVIEW |
 | T07 | TurboQuant | T06 | REVIEW |
 | T08 | Matryoshka | T06,T07 | REVIEW |
-| T09 | Dense cache | T06,T20 (snapshot contract) | TODO |
+| T09 | Dense cache | T06,T20 (snapshot contract) | REVIEW |
 | T10 | ANN planner | T06,T08,T09 | TODO |
 | T11 | Tantivy | T00 | REVIEW |
 | T12 | Hybrid search | T10,T11,T20 | TODO |
 | T13 | Embedding API | T00 | REVIEW |
 | T14 | Query IR | T00 | REVIEW |
-| T15 | Semantic cache | T14 | TODO |
+| T15 | Semantic cache | T14 | REVIEW |
 | T16 | PGO | T14,T15 | TODO |
 | T17 | Query fusion | T03,T14,T15,T16 | TODO |
 | T18 | Compute API | T06 | REVIEW |
@@ -67,3 +67,6 @@ Coordination log:
 - T20: audit slice 460db66ce3 pushed (checkpoint 7/7 + write-failure 4/4, limbo_sim seeds, synctest 82 pass/2 skip, VACUUM backup smoke both modes); REVIEW pending review.
 - INTEGRATION: branch `integration` pushed (all task branches merged, only benches/Cargo.toml conflicts resolved); workspace check + turso_core lib 2014 PASS + targeted suites PASS. AVX-512 execution verified on new-laptop (Zen5) and old-laptop (Zen4) via SSH probes + real crate tests. See fork-work/reports/INTEGRATION.md.
 - T08/T20: reviews APPROVE-WITH-FIXES; T08 fixes already in 25d5133518 (merged to integration, matryoshka tests pass there), T20 text fixes 05af44b52f pushed. Both remain REVIEW. T07 re-review pending.
+- T09: slice 1 a8c386255a+0e90c8aa68 pushed on t09-dense-cache (stacked on T08); standalone dense prefix cache, token validation, 4 unit PASS, bench scan 367us vs record-decode proxy 636us (4096x128 quick); REVIEW pending review; evidence fork-work/reports/T09-dense-cache.md.
+- T15: slice 1 866ebce3cf pushed on t15-semantic-cache (on pin; opt-in bounded plan cache + count_changes/dml_require_where generation-bump fix with fail-without-fix evidence); 7 integration PASS, bench prepare 15.9us->10.9us quick; REVIEW pending review; evidence fork-work/reports/T15-semantic-cache.md.
+- Reviews launched: T09, T15, T18 multi-arch re-review (parallel subagents).

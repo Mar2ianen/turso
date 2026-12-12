@@ -1,0 +1,66 @@
+    Checking turso_core v0.9.0-pre.8 (/home/arch/turso-work/wt/t15-semantic/core)
+error[E0603]: enum import `Insn` is private
+   --> core/plan_cache.rs:133:62
+    |
+133 |             .saturating_mul(std::mem::size_of::<crate::vdbe::Insn>())
+    |                                                              ^^^^ private enum import
+    |
+note: the enum import `Insn` is defined here...
+   --> core/vdbe/mod.rs:79:33
+    |
+79  |     vdbe::{builder::CursorType, insn::Insn},
+    |                                 ^^^^^^^^^^
+note: ...and refers to the enum `Insn` which is defined here
+   --> core/vdbe/insn.rs:604:1
+    |
+604 | pub enum Insn {
+    | ^^^^^^^^^^^^^ you could import this directly
+help: consider importing this enum through its public re-export instead
+    |
+133 -             .saturating_mul(std::mem::size_of::<crate::vdbe::Insn>())
+133 +             .saturating_mul(std::mem::size_of::<crate::Insn>())
+    |
+help: import `Insn` through the re-export
+    |
+133 -             .saturating_mul(std::mem::size_of::<crate::vdbe::Insn>())
+133 +             .saturating_mul(std::mem::size_of::<vdbe::insn::Insn>())
+    |
+
+error[E0164]: expected tuple struct or tuple variant, found struct variant `ast::Stmt::Insert`
+    --> core/connection.rs:1101:27
+     |
+1101 |                         | ast::Stmt::Insert(_)
+     |                           ^^^^^^^^^^^^^^^^^^^^ not a tuple struct or tuple variant
+     |
+help: the struct variant's fields are being ignored
+     |
+1101 -                         | ast::Stmt::Insert(_)
+1101 +                         | ast::Stmt::Insert { with: _, or_conflict: _, tbl_name: _, columns: _, body: _, returning: _, overriding_system_value: _ }
+     |
+
+error[E0164]: expected tuple struct or tuple variant, found struct variant `ast::Stmt::Delete`
+    --> core/connection.rs:1103:27
+     |
+1103 |                         | ast::Stmt::Delete(_)
+     |                           ^^^^^^^^^^^^^^^^^^^^ not a tuple struct or tuple variant
+     |
+help: the struct variant's fields are being ignored
+     |
+1103 -                         | ast::Stmt::Delete(_)
+1103 +                         | ast::Stmt::Delete { with: _, tbl_name: _, indexed: _, where_clause: _, returning: _, truncate: _ }
+     |
+
+error[E0502]: cannot borrow `state` as mutable because it is also borrowed as immutable
+   --> core/plan_cache.rs:103:21
+    |
+101 |             match state.map.get(key) {
+    |                   ----- immutable borrow occurs here
+102 |                 Some(entry) => {
+103 |                     state.hits += 1;
+    |                     ^^^^^ mutable borrow occurs here
+104 |                     entry.program.clone()
+    |                     ------------- immutable borrow later used here
+
+Some errors have detailed explanations: E0164, E0502, E0603.
+For more information about an error, try `rustc --explain E0164`.
+error: could not compile `turso_core` (lib) due to 4 previous errors

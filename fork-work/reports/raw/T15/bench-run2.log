@@ -1,0 +1,27 @@
+   Compiling turso_benches v0.9.0-pre.8 (/home/arch/turso-work/wt/t15-semantic/benches)
+    Finished `bench` profile [optimized + debuginfo] target(s) in 37.62s
+     Running plan_cache_benchmark.rs (/home/arch/turso-work/.shared-target/release/deps/plan_cache_benchmark-4d7b69506df4cc36)
+Gnuplot not found, using plotters backend
+Benchmarking plan_cache_prepare/off
+Benchmarking plan_cache_prepare/off: Analyzing
+plan_cache_prepare/off  time:   [15.925 µs 15.943 µs 15.947 µs]
+                        change: [-5.5501% -5.0351% -4.5150%] (p = 0.05 < 0.05)
+                        Performance has improved.
+
+Benchmarking plan_cache_prepare_execute/off
+Benchmarking plan_cache_prepare_execute/off: Analyzing
+plan_cache_prepare_execute/off
+                        time:   [439.56 µs 440.55 µs 440.80 µs]
+                        change: [-0.3592% -0.1318% +0.0960%] (p = 0.50 > 0.05)
+                        No change in performance detected.
+
+Benchmarking plan_cache_prepare/on
+Benchmarking plan_cache_prepare/on: Analyzing
+plan_cache_prepare/on   time:   [10.802 µs 10.872 µs 10.890 µs]
+
+Benchmarking plan_cache_prepare_execute/on
+Benchmarking plan_cache_prepare_execute/on: Analyzing
+plan_cache_prepare_execute/on
+                        time:   [429.96 µs 430.20 µs 431.17 µs]
+
+plan_cache stats: PlanCacheStats { hits: 16637, misses: 1, inserts: 1, evictions: 0, bypassed: 0, entries: 1, est_bytes: 2081 }

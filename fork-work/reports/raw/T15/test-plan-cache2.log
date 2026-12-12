@@ -1,0 +1,21 @@
+   Compiling turso_core v0.9.0-pre.8 (/home/arch/turso-work/wt/t15-semantic/core)
+   Compiling turso_sqlite v0.9.0-pre.8 (/home/arch/turso-work/wt/t15-semantic/sqlite/frontend)
+   Compiling sql_generation v0.9.0-pre.8 (/home/arch/turso-work/wt/t15-semantic/sql_generation)
+   Compiling turso-dbhash v0.9.0-pre.8 (/home/arch/turso-work/wt/t15-semantic/tools/dbhash)
+   Compiling turso_sdk_kit v0.9.0-pre.8 (/home/arch/turso-work/wt/t15-semantic/sdk-kit)
+   Compiling turso v0.9.0-pre.8 (/home/arch/turso-work/wt/t15-semantic/bindings/rust)
+   Compiling core_tester v0.9.0-pre.8 (/home/arch/turso-work/wt/t15-semantic/tests)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 15.44s
+     Running integration/mod.rs (/home/arch/turso-work/.shared-target/debug/deps/integration_tests-d94f2da2e2f9beca)
+
+running 7 tests
+test plan_cache::plan_cache_no_error_caching_and_explain_bypass ... ok
+test plan_cache::plan_cache_volatility_freshness ... ok
+test plan_cache::plan_cache_hit_and_param_rebind ... ok
+test plan_cache::plan_cache_count_changes_and_require_where_bump_generation ... ok
+test plan_cache::plan_cache_rollback_schema_reuse ... ok
+test plan_cache::plan_cache_ddl_invalidation ... ok
+test plan_cache::plan_cache_eviction_bound ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 2545 filtered out; finished in 0.06s
+
