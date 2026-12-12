@@ -73,3 +73,7 @@ Single-transaction bulk insert (`BEGIN; INSERT ... generate_series; COMMIT`, WAL
 | 10M | 9.79 s | 78.8 MiB | 493,645,824 |
 
 Peak RSS grows ~3 MiB per additional 1M rows (50→79 MiB over a 10× data increase), consistent with bounded streaming metadata (1024-page batches) plus page-cache/allocator growth — not O(rows) frame metadata retention. Raw: `reports/raw/T01/T01-rss.{json,log}`. Remaining T01 gates: Quint/lost-ack formal verification (unchanged).
+
+## Size attribution (1M rows, same shape as RSS run)
+
+`page_count=11617`, `page_size=4096`, `freelist=0`, file bytes == page_count*page_size exactly (no file-level slack). `dbstat`: table `t` = 47,579,136 B over 11,616 pages (~86 rows/page). Payload text totals 34,888,896 B, so per-row cost is 47.6 B vs 34.9 B payload: ~36% overhead is per-record framing (cell pointer array, payload-length/rowid varints, record header serial types), not fragmentation (freelist 0, pages ~99% full). No storage compression exists in the engine; compression opportunity is workload-dependent.

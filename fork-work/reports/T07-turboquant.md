@@ -65,3 +65,5 @@ Ignored env-gated test `turboquant_corpus_eval` (added in `f0402e9acc`, merged t
 | ip2 | 0.5267 |
 
 Raw: `reports/raw/T07/T07-corpus-eval.log`. Paper-formula verification remains open.
+
+Two-stage measurement (same eval, ip3): candidate recall@100 against exact top-10 is 0.9967, and exact rerank of the top-100 TQ candidates yields recall@10 0.9967 (vs 0.7000 direct ip3 top-10). TurboQuant is near-lossless as a candidate generator at depth 100; the open question is rerank representation cost (fp32 exact vs compressed rerank), not candidate quality.
