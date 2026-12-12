@@ -259,12 +259,13 @@ fn knn_pagination_and_field_validation() {
         br#"{"knn":{"field":"nope","query_vector":[1,0,0,0],"k":2}}"#,
     );
     assert_eq!(s, 400);
-    // combined query+knn -> 400
-    let (s, _) = search(
+    // combined query+knn -> fused RRF (hybrid slice), not an error.
+    let (s, r) = search(
         &conn,
         br#"{"query":{"match":{"title":"a"}},"knn":{"field":"emb","query_vector":[1,0,0,0],"k":2}}"#,
     );
-    assert_eq!(s, 400);
+    assert_eq!(s, 200, "{r}");
+    assert!(!ids(&r).is_empty());
     // page beyond candidates: empty hits but total = min(k, N) = 2
     let (s, r) = search(
         &conn,
@@ -518,4 +519,54 @@ fn aggregations_review_cases() {
     );
     assert_eq!(s, 200, "{r}");
     assert_eq!(r["aggregations"]["s"]["value"], 150);
+}
+
+#[test]
+fn hybrid_query_knn_matches_rrf_oracle() {
+    let dir = tempfile::tempdir().unwrap();
+    let conn = test_conn(dir.path().join("t.db").to_str().unwrap());
+    let mapping =
+        br#"{"mappings":{"properties":{"title":{"type":"text"},"emb":{"type":"dense_vector"}}}}"#;
+    assert_eq!(handle(&conn, "PUT", "/docs", mapping, true).0, 200);
+    // Docs: 1 strong BM25 + exact vector, 2 weak BM25 + weak vector,
+    // 3 no BM25 term + exact vector, 4 neither top.
+    let bulk = b"{\"index\":{\"_id\":\"1\"}}\n{\"title\":\"turso turso turso\",\"emb\":[1,0,0,0]}\n{\"index\":{\"_id\":\"2\"}}\n{\"title\":\"turso\",\"emb\":[0,1,0,0]}\n{\"index\":{\"_id\":\"3\"}}\n{\"title\":\"other words\",\"emb\":[1,0,0,0]}\n{\"index\":{\"_id\":\"4\"}}\n{\"title\":\"turso x\",\"emb\":[0,0,1,0]}\n";
+    assert_eq!(handle(&conn, "POST", "/docs/_bulk", bulk, true).0, 200);
+
+    // Branch lists through the public API (branch_k = max(k=2, from+size=10) = 10).
+    let (s, bm) = search(&conn, br#"{"query":{"match":{"title":"turso"}},"size":10}"#);
+    assert_eq!(s, 200, "{bm}");
+    let (s, dn) = search(
+        &conn,
+        br#"{"knn":{"field":"emb","query_vector":[1,0,0,0],"k":10},"size":10}"#,
+    );
+    assert_eq!(s, 200, "{dn}");
+    let mut fused: std::collections::HashMap<String, f64> = std::collections::HashMap::new();
+    for (i, id) in ids(&bm).iter().enumerate() {
+        *fused.entry(id.clone()).or_default() += 1.0 / (60.0 + i as f64 + 1.0);
+    }
+    for (i, id) in ids(&dn).iter().enumerate() {
+        *fused.entry(id.clone()).or_default() += 1.0 / (60.0 + i as f64 + 1.0);
+    }
+    let mut want: Vec<(String, f64)> = fused.into_iter().collect();
+    want.sort_by(|a, b| b.1.total_cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+
+    let (s, r) = search(
+        &conn,
+        br#"{"query":{"match":{"title":"turso"}},"knn":{"field":"emb","query_vector":[1,0,0,0],"k":10},"size":10}"#,
+    );
+    assert_eq!(s, 200, "{r}");
+    let got = ids(&r);
+    let want_ids: Vec<String> = want.iter().map(|(id, _)| id.clone()).collect();
+    assert_eq!(got, want_ids, "hybrid fused order must match RRF oracle");
+    assert_eq!(r["hits"]["total"]["value"], want.len() as i64);
+    for (hit, (_, ws)) in r["hits"]["hits"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .zip(want.iter())
+    {
+        let gs = hit["_score"].as_f64().unwrap();
+        assert!((gs - ws).abs() < 1e-12, "rrf score {gs} vs {ws}");
+    }
 }

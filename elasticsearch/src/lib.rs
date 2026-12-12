@@ -294,7 +294,7 @@ fn put_doc(
     let (sql, params): (String, Vec<Value>) = if emb.is_some() {
         (
             format!(
-                "INSERT INTO \"{table}\" (id, doc, emb) VALUES (?, ?, vector32(?)) \
+                "INSERT INTO \"{table}\" (id, doc, emb) VALUES (?, ?, vector32(?)) 
                  ON CONFLICT(id) DO UPDATE SET doc = excluded.doc, emb = excluded.emb"
             ),
             vec![
@@ -310,7 +310,7 @@ fn put_doc(
     } else {
         (
             format!(
-                "INSERT INTO \"{table}\" (id, doc, emb) VALUES (?, ?, NULL) \
+                "INSERT INTO \"{table}\" (id, doc, emb) VALUES (?, ?, NULL) 
                  ON CONFLICT(id) DO UPDATE SET doc = excluded.doc, emb = NULL"
             ),
             vec![
@@ -940,7 +940,7 @@ fn run_aggs(
                     )
                 };
                 let sql = format!(
-                    "SELECT {key_expr} AS k, count(*) AS c FROM \"{table}\"{agg_where} \
+                    "SELECT {key_expr} AS k, count(*) AS c FROM \"{table}\"{agg_where} 
                      GROUP BY k HAVING c >= ? ORDER BY {order} LIMIT ?"
                 );
                 let mut params = where_params.to_vec();
@@ -1083,14 +1083,9 @@ fn run_search(conn: &Arc<Connection>, index: &str, body: &Json) -> Result<Search
     }
 
     if let Some(knn) = knn {
-        if body
+        let hybrid_query = body
             .get("query")
-            .is_some_and(|q| !q.as_object().is_some_and(|o| o.contains_key("match_all")))
-        {
-            return Err(parsing(
-                "[knn] combined with [query] is not supported in slice 1 (hybrid query+knn is deferred)",
-            ));
-        }
+            .filter(|q| !q.as_object().is_some_and(|o| o.contains_key("match_all")));
         if body.get("sort").is_some() {
             return Err(parsing(
                 "[knn] combined with [sort] is not supported in slice 1",
@@ -1101,7 +1096,10 @@ fn run_search(conn: &Arc<Connection>, index: &str, body: &Json) -> Result<Search
                 "[knn] combined with [aggs] is not supported in slice 1",
             ));
         }
-        return run_knn(conn, index, &table, knn, from, size);
+        return match hybrid_query {
+            Some(q) => run_hybrid(conn, index, &table, knn, q, from, size),
+            None => run_knn(conn, index, &table, knn, from, size),
+        };
     }
 
     let query_json = body
@@ -1285,20 +1283,17 @@ fn run_search(conn: &Arc<Connection>, index: &str, body: &Json) -> Result<Search
     })
 }
 
-fn run_knn(
+fn parse_knn(
     conn: &Arc<Connection>,
     index: &str,
-    table: &str,
     knn: &Json,
-    from: i64,
-    size: i64,
-) -> Result<SearchPage, Resp> {
+) -> Result<(String, i64, Vec<Json>), Resp> {
     let Some(obj) = knn.as_object() else {
         return Err(parsing("[knn] must be an object"));
     };
     if obj.contains_key("num_candidates") {
         return Err(parsing(
-            "[knn.num_candidates] (approximate search) is not supported in slice 1; \
+            "[knn.num_candidates] (approximate search) is not supported in slice 1; 
              this frontend never silently approximates",
         ));
     }
@@ -1318,19 +1313,121 @@ fn run_knn(
         }
     }
     let k = obj.get("k").and_then(|v| v.as_i64()).unwrap_or(10);
+    Ok((Json::Array(qv.clone()).to_string(), k, qv.clone()))
+}
+
+/// Hybrid `query` + `knn` via one SQL RRF statement (T12 recipe shape):
+/// both branches keep their exact pattern forms inside subqueries,
+/// the outer query fuses ranks with SUM(1.0/(60+rank)). The dense
+/// branch is exact (no oversample index option is consulted here —
+/// the pattern still matches and reranks exactly; approx indexes
+/// disclose via EQP at the SQL level, documented in the manual).
+fn run_hybrid(
+    conn: &Arc<Connection>,
+    index: &str,
+    table: &str,
+    knn: &Json,
+    query_json: &Json,
+    from: i64,
+    size: i64,
+) -> Result<SearchPage, Resp> {
+    let (qv_json, k, _qv) = parse_knn(conn, index, knn)?;
+    if k < 0 {
+        return Err(parsing("[knn.k] must be non-negative"));
+    }
+    let compiled = compile_query(query_json)?;
+    let Some(fts_q) = compiled.fts_query.clone() else {
+        return Err(parsing(
+            "hybrid [query]+[knn] requires a [match] or [query_string] query in slice 1",
+        ));
+    };
+    let branch_k = k.max(from + size).min(MAX_WINDOW);
+    let lit = fts_q.replace('\'', "''");
+    let residual_sql = if compiled.residual.is_empty() {
+        String::new()
+    } else {
+        format!(" AND {}", compiled.residual.join(" AND "))
+    };
+    let sql = format!(
+        "WITH fused AS (\
+         SELECT id, SUM(1.0/(60+rank)) AS rrf FROM (\
+           SELECT id, ROW_NUMBER() OVER (ORDER BY score DESC, id ASC) AS rank FROM (\
+             SELECT id, fts_score(doc, '{lit}') AS score FROM \"{table}\" 
+             WHERE fts_match(doc, '{lit}'){residual_sql} ORDER BY score DESC, id ASC LIMIT ?) 
+           UNION ALL 
+           SELECT id, ROW_NUMBER() OVER (ORDER BY d ASC, id ASC) AS rank FROM (\
+             SELECT id, vector_distance_cos(emb, vector32(?)) AS d FROM \"{table}\" 
+             ORDER BY d ASC LIMIT ?) 
+         ) GROUP BY id) 
+         SELECT f.id, d.doc, f.rrf, COUNT(*) OVER() AS __total 
+         FROM fused f JOIN \"{table}\" d ON d.id = f.id 
+         ORDER BY f.rrf DESC, f.id ASC LIMIT ? OFFSET ?"
+    );
+    let mut params: Vec<Value> = compiled.params.clone();
+    params.push(Value::from_i64(branch_k));
+    params.push(Value::build_text(qv_json));
+    params.push(Value::from_i64(branch_k));
+    params.push(Value::from_i64(size));
+    params.push(Value::from_i64(from));
+    let rows = exec(conn, &sql, &params).map_err(|_| internal("hybrid search execution failed"))?;
+    if rows.is_empty() {
+        return Ok(SearchPage {
+            total: 0,
+            hits: Vec::new(),
+            aggregations: None,
+        });
+    }
+    let total = match &rows[0][3] {
+        Value::Numeric(turso_core::Numeric::Integer(i)) => *i,
+        _ => rows.len() as i64,
+    };
+    let mut hits = Vec::new();
+    for row in &rows {
+        let id = match &row[0] {
+            Value::Text(t) => t.as_str().to_string(),
+            _ => continue,
+        };
+        let doc_text = match &row[1] {
+            Value::Text(t) => t.as_str().to_string(),
+            _ => continue,
+        };
+        let rrf = match &row[2] {
+            Value::Numeric(turso_core::Numeric::Float(f)) => f64::from(*f),
+            Value::Numeric(turso_core::Numeric::Integer(i)) => *i as f64,
+            _ => 0.0,
+        };
+        let source: Json = serde_json::from_str(&doc_text).unwrap_or(Json::Null);
+        hits.push(json!({"_index": index, "_id": id, "_score": rrf, "_source": source}));
+    }
+    Ok(SearchPage {
+        total,
+        hits,
+        aggregations: None,
+    })
+}
+
+fn run_knn(
+    conn: &Arc<Connection>,
+    index: &str,
+    table: &str,
+    knn: &Json,
+    from: i64,
+    size: i64,
+) -> Result<SearchPage, Resp> {
+    let (qv_json, k, _qv) = parse_knn(conn, index, knn)?;
     if k < 0 {
         return Err(parsing("[knn.k] must be non-negative"));
     }
     // Exact dense pattern: no extra WHERE (all rows carry emb when a
     // dense_vector field is mapped; inserts enforce it).
     let sql = format!(
-        "SELECT id, doc, vector_distance_cos(emb, vector32(?)) AS __dist, \
-         COUNT(*) OVER() AS __total FROM \"{table}\" \
+        "SELECT id, doc, vector_distance_cos(emb, vector32(?)) AS __dist, 
+         COUNT(*) OVER() AS __total FROM \"{table}\" 
          ORDER BY __dist ASC, id ASC LIMIT ? OFFSET ?"
     );
     // LIMIT fetches at most from+size of the k candidates; OFFSET pages.
     let params = vec![
-        Value::build_text(Json::Array(qv.clone()).to_string()),
+        Value::build_text(qv_json),
         Value::from_i64(k.min(from + size)),
         Value::from_i64(from),
     ];

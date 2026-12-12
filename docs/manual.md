@@ -1407,7 +1407,7 @@ Behavior differences from Elasticsearch (explicit, never silent):
 | `term` | exact `json_extract` equality (scan), not index-exact |
 | `bool.should`, highlight, fuzzy/wildcard/regex/boost in `query_string`, `knn.num_candidates` | rejected with `400 parsing_exception` naming the clause |
 | `aggs` | single-level `terms` (size, `_count`/`_key` order, min_doc_count, missing) and metric `avg`/`sum`/`min`/`max`/`value_count` over the filtered set; nested aggs rejected. Schemaless deviations: metric aggs over non-numeric values yield `null` (no mapping-type checks), bool bucket keys render `1`/`0`, array/object field values form a single bucket, `doc_count_error_upper_bound` is always 0 |
-| `knn` | exact only (`num_candidates` rejected); `_score = 1/(1+distance)` |
+| `knn` | exact only (`num_candidates` rejected); `_score = 1/(1+distance)`. Combined `query`+`knn` fuses both branches with RRF (k=60, branch depth = `knn.k` widened to page size); `_score` is then the RRF score. `knn`+`sort`/`aggs` rejected |
 | bulk | atomic (one transaction; per-item partial success is **not** implemented) |
 | refresh | documents are searchable immediately after the autocommit write; no `refresh` parameter semantics |
 | pagination | `from > 0` with a `match` query is rejected in slice 1 (TopK pattern cannot carry OFFSET); without a match query it falls back to scan+sort |
