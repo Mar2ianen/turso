@@ -38,6 +38,7 @@ mod mvcc;
 mod native_extension;
 mod plan_cache;
 mod pragma;
+mod query_fusion;
 mod query_processing;
 mod query_timeout;
 mod queued_io;
