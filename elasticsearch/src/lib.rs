@@ -683,15 +683,29 @@ fn run_search(conn: &Arc<Connection>, index: &str, body: &Json) -> Result<Search
     if body.get("aggs").is_some() || body.get("aggregations").is_some() {
         return Err(parsing("[aggs] are not supported in slice 1"));
     }
+    for clause in [
+        "highlight",
+        "_source",
+        "post_filter",
+        "suggest",
+        "script_fields",
+    ] {
+        if body.get(clause).is_some() {
+            return Err(parsing(format!("[{clause}] is not supported in slice 1")));
+        }
+    }
     let from = body.get("from").and_then(|v| v.as_i64()).unwrap_or(0);
     let size = body.get("size").and_then(|v| v.as_i64()).unwrap_or(10);
     if from < 0 || size < 0 {
         return Err(parsing("[from]/[size] must be non-negative"));
     }
-    if from + size > MAX_WINDOW {
-        return Err(parsing(format!(
-            "result window too large: from+size must be <= {MAX_WINDOW}"
-        )));
+    match from.checked_add(size) {
+        Some(sum) if sum <= MAX_WINDOW => {}
+        _ => {
+            return Err(parsing(format!(
+                "result window too large: from+size must be <= {MAX_WINDOW}"
+            )))
+        }
     }
 
     let dense = dense_field(&mapping);
@@ -738,6 +752,19 @@ fn run_search(conn: &Arc<Connection>, index: &str, body: &Json) -> Result<Search
     }
 
     if let Some(knn) = knn {
+        if body
+            .get("query")
+            .is_some_and(|q| !q.as_object().is_some_and(|o| o.contains_key("match_all")))
+        {
+            return Err(parsing(
+                "[knn] combined with [query] is not supported in slice 1 (hybrid query+knn is deferred)",
+            ));
+        }
+        if body.get("sort").is_some() {
+            return Err(parsing(
+                "[knn] combined with [sort] is not supported in slice 1",
+            ));
+        }
         return run_knn(conn, index, &table, knn, from, size);
     }
 
@@ -747,6 +774,11 @@ fn run_search(conn: &Arc<Connection>, index: &str, body: &Json) -> Result<Search
         .unwrap_or_else(|| json!({"match_all": {}}));
     let compiled = compile_query(&query_json)?;
     let has_match = compiled.fts_query.is_some();
+    if !has_match && sort_field.as_ref().is_some_and(|(f, _)| f == "_score") {
+        return Err(parsing(
+            "sorting by [_score] requires a [match] or [query_string] query",
+        ));
+    }
     if has_match && sort_field.as_ref().is_some_and(|(f, _)| f != "_score") {
         return Err(parsing(
             "sorting by a document field together with a [match] query is not supported in slice 1",
@@ -813,7 +845,8 @@ fn run_search(conn: &Arc<Connection>, index: &str, body: &Json) -> Result<Search
         conn,
         &format!("SELECT count(*) FROM \"{table}\"{count_where}"),
         &compiled.params,
-    );
+    )
+    .map_err(|_| internal("search execution failed"));
     let total = match count_rows {
         Ok(rows) => match rows.first().map(|r| &r[0]) {
             Some(Value::Numeric(turso_core::Numeric::Integer(i))) => *i,
@@ -924,6 +957,14 @@ fn run_knn(
     if qv.iter().any(|v| !v.is_number()) {
         return Err(parsing("[knn.query_vector] must be an array of numbers"));
     }
+    let expected_field = dense_field(&get_mapping(conn, index)?.expect("mapping exists for knn"));
+    if let Some(f) = obj.get("field").and_then(|v| v.as_str()) {
+        if Some(f.to_string()) != expected_field {
+            return Err(parsing(format!(
+                "[knn.field] [{f}] does not match the dense_vector field"
+            )));
+        }
+    }
     let k = obj.get("k").and_then(|v| v.as_i64()).unwrap_or(10);
     if k < 0 {
         return Err(parsing("[knn.k] must be non-negative"));
@@ -943,8 +984,16 @@ fn run_knn(
     ];
     let rows = exec(conn, &sql, &params).map_err(|_| internal("knn execution failed"))?;
     if rows.is_empty() {
+        // Page beyond the candidate count: total is still
+        // min(k, table rows), not zero (the window total is
+        // unavailable on an empty page).
+        let count_rows = exec(conn, &format!("SELECT count(*) FROM \"{table}\""), &[])?;
+        let n = match count_rows.first().map(|r| &r[0]) {
+            Some(Value::Numeric(turso_core::Numeric::Integer(i))) => *i,
+            _ => 0,
+        };
         return Ok(SearchPage {
-            total: 0,
+            total: n.min(k),
             hits: Vec::new(),
         });
     }
