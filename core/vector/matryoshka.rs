@@ -28,6 +28,7 @@ use crate::vector::operations::kernels::f8_stats;
 pub enum MatryoshkaError {
     DimensionMismatch,
     InvalidPrefix,
+    InvalidNorm,
 }
 
 impl std::fmt::Display for MatryoshkaError {
@@ -35,6 +36,10 @@ impl std::fmt::Display for MatryoshkaError {
         match self {
             Self::DimensionMismatch => write!(f, "matryoshka dimension mismatch"),
             Self::InvalidPrefix => write!(f, "matryoshka prefix length out of range"),
+            Self::InvalidNorm => write!(
+                f,
+                "matryoshka document norm must be finite and non-negative"
+            ),
         }
     }
 }
@@ -70,7 +75,10 @@ pub fn prefix_cosine_f32(q: &[f32], d: &[f32]) -> f64 {
 }
 
 /// Float8 prefix cosine reusing global alpha/shift; `k` is the prefix
-/// length (slice length), NOT the full vector dims.
+/// length (slice length), NOT the full vector dims. Zero-norm inputs
+/// follow the dense f32 prefix conventions here (both-zero -> 1.0,
+/// one-zero -> 0.0), which diverges from `vector_f8_distance_cos`
+/// (no guard, NaN similarity result).
 pub fn prefix_cosine_f8(
     q1: &[u8],
     q2: &[u8],
@@ -109,7 +117,11 @@ fn norm_sq_f64(a: &[f32]) -> f64 {
 
 /// Dot-product cascade over a flat row-major f32 corpus.
 ///
-/// `doc_total_norms[i]` is ||row i|| over all `dims` (f32). Returns
+/// `doc_total_norms[i]` must upper-bound ||row i|| over all `dims`
+/// (f32 norms rounded down by the sqrt-then-cast can undershoot the
+/// true norm slightly; the bound adds a small epsilon slack, and
+/// callers should still prefer norms computed in f64 then rounded up).
+/// Non-finite or negative norms are rejected. Returns
 /// (top indices+exact scores sorted score-desc/index-asc,
 /// survivors that were exactly scored).
 pub fn cascade_topk_dot(
@@ -131,6 +143,12 @@ pub fn cascade_topk_dot(
     if prefix == 0 || prefix > dims {
         return Err(MatryoshkaError::InvalidPrefix);
     }
+    if doc_total_norms.iter().any(|n| !n.is_finite() || *n < 0.0) {
+        return Err(MatryoshkaError::InvalidNorm);
+    }
+    if topk == 0 {
+        return Ok((Vec::new(), 0));
+    }
     let rows = corpus.len() / dims;
     let q_prefix = &query[..prefix];
     let q_prefix_norm_sq = norm_sq_f64(q_prefix);
@@ -149,15 +167,15 @@ pub fn cascade_topk_dot(
     let exact_score = |i: usize| -> f64 { dot_f64(query, &corpus[i * dims..(i + 1) * dims]) };
 
     let mut survivors: Vec<usize> = Vec::new();
+    let mut survivor_scores: Vec<f64> = Vec::new();
     match mode {
         CascadeMode::ApproxTopN(n) => {
             let mut scored: Vec<(usize, f64)> = prefix_info
                 .iter()
                 .enumerate()
-                .map(|(i, (pdot, pn2))| {
-                    let denom = q_prefix_norm_sq.sqrt() * pn2.sqrt();
-                    let cos = if denom > 0.0 { pdot / denom } else { 0.0 };
-                    (i, cos)
+                .map(|(i, _)| {
+                    let row = &corpus[i * dims..i * dims + prefix];
+                    (i, prefix_cosine_f32(q_prefix, row))
                 })
                 .collect();
             scored.sort_by(|a, b| b.1.total_cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
@@ -165,27 +183,53 @@ pub fn cascade_topk_dot(
         }
         CascadeMode::ExactBounded => {
             // Branch and bound in index order; threshold is the k-th
-            // best exact score found so far (None until k exact scores).
-            let mut exact_scores: Vec<f64> = Vec::new();
+            // best exact score found so far, maintained in a bounded
+            // heap (the smallest retained score is the threshold).
+            // Survivor exact scores are stored once and reused below.
+            #[derive(PartialEq)]
+            struct ScoreOrd(f64);
+            impl Eq for ScoreOrd {}
+            impl PartialOrd for ScoreOrd {
+                fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
+                    Some(self.cmp(other))
+                }
+            }
+            impl Ord for ScoreOrd {
+                fn cmp(&self, other: &Self) -> std::cmp::Ordering {
+                    self.0.total_cmp(&other.0)
+                }
+            }
+            let mut heap: std::collections::BinaryHeap<std::cmp::Reverse<ScoreOrd>> =
+                std::collections::BinaryHeap::with_capacity(topk);
             let mut threshold = f64::NEG_INFINITY;
             for (i, (pdot, pn2)) in prefix_info.iter().enumerate() {
                 let d_suffix_sq = ((doc_total_norms[i] as f64).powi(2) - pn2).max(0.0);
-                let ub = pdot + (q_suffix_sq * d_suffix_sq).sqrt();
+                let ub_raw = pdot + (q_suffix_sq * d_suffix_sq).sqrt();
+                // Epsilon slack for f64 rounding and f32-supplied norms.
+                let ub = ub_raw + 1e-9 * (1.0 + ub_raw.abs());
                 if ub < threshold {
                     continue;
                 }
                 survivors.push(i);
-                exact_scores.push(exact_score(i));
-                if exact_scores.len() >= topk && topk > 0 {
-                    let mut sorted = exact_scores.clone();
-                    sorted.sort_by(|a, b| b.total_cmp(a));
-                    threshold = sorted[topk - 1];
+                survivor_scores.push(exact_score(i));
+                heap.push(std::cmp::Reverse(ScoreOrd(
+                    survivor_scores[survivor_scores.len() - 1],
+                )));
+                if heap.len() > topk {
+                    heap.pop();
+                }
+                if heap.len() == topk {
+                    threshold = heap.peek().expect("heap full").0 .0;
                 }
             }
         }
     }
 
-    let mut results: Vec<(usize, f64)> = survivors.iter().map(|&i| (i, exact_score(i))).collect();
+    let mut results: Vec<(usize, f64)> = if matches!(mode, CascadeMode::ExactBounded) {
+        survivors.iter().copied().zip(survivor_scores).collect()
+    } else {
+        survivors.iter().map(|&i| (i, exact_score(i))).collect()
+    };
     results.sort_by(|a, b| b.1.total_cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
     results.truncate(topk);
     let evaluated = survivors.len();
@@ -473,6 +517,116 @@ mod tests {
         );
         assert!(survival_128 / n > 0.80, "prefix-128 survival too low");
         assert!(ndcg_prefix[0] / n > 0.50, "prefix-128 NDCG too low");
+    }
+
+    #[test]
+    fn cascade_pruning_fires_near_full_prefix() {
+        // With a near-full prefix the suffix bound is tight: after the
+        // identical first row is scored, every other row's UB is below
+        // the top-1 threshold and must be pruned without exact scoring.
+        let dims = 512;
+        let rows = 50;
+        let query = pseudo_random_unit(dims, 777);
+        let mut corpus = Vec::new();
+        let mut norms = Vec::new();
+        corpus.extend_from_slice(&query);
+        norms.push(1.0f32);
+        for i in 1..rows {
+            let v = pseudo_random_unit(dims, 3000 + i as u64);
+            norms.push(1.0f32);
+            corpus.extend_from_slice(&v);
+        }
+        for prefix in [448usize, 512] {
+            let (got, evaluated) = cascade_topk_dot(
+                &corpus,
+                dims,
+                &norms,
+                &query,
+                prefix,
+                1,
+                CascadeMode::ExactBounded,
+            )
+            .unwrap();
+            assert_eq!(got.len(), 1);
+            assert_eq!(got[0].0, 0, "prefix={prefix}");
+            assert!((got[0].1 - 1.0).abs() < 1e-6, "prefix={prefix}");
+            assert_eq!(
+                evaluated, 1,
+                "prefix={prefix}: bound must prune all other rows"
+            );
+        }
+        // Duplicated rows: equal exact scores resolve by ascending index.
+        let dup = pseudo_random_unit(dims, 4242);
+        let mut corpus2 = Vec::new();
+        let mut norms2 = Vec::new();
+        for _ in 0..3 {
+            corpus2.extend_from_slice(&dup);
+            norms2.push(1.0f32);
+        }
+        for i in 0..10 {
+            corpus2.extend_from_slice(&pseudo_random_unit(dims, 8000 + i));
+            norms2.push(1.0f32);
+        }
+        let (got, _) = cascade_topk_dot(
+            &corpus2,
+            dims,
+            &norms2,
+            &dup,
+            dims,
+            3,
+            CascadeMode::ExactBounded,
+        )
+        .unwrap();
+        assert_eq!(
+            got.iter().map(|(i, _)| *i).collect::<Vec<_>>(),
+            vec![0, 1, 2]
+        );
+    }
+
+    #[test]
+    fn cascade_validation_edges() {
+        assert!(matches!(
+            cascade_topk_dot(&[], 0, &[], &[], 1, 1, CascadeMode::ExactBounded),
+            Err(MatryoshkaError::DimensionMismatch)
+        ));
+        let corpus = pseudo_random_unit(16, 5);
+        let norms = vec![f32::NAN];
+        assert!(matches!(
+            cascade_topk_dot(
+                &corpus,
+                16,
+                &norms,
+                &corpus,
+                8,
+                1,
+                CascadeMode::ExactBounded
+            ),
+            Err(MatryoshkaError::InvalidNorm)
+        ));
+        let norms = vec![1.0f32];
+        let (got, evaluated) = cascade_topk_dot(
+            &corpus,
+            16,
+            &norms,
+            &corpus,
+            8,
+            0,
+            CascadeMode::ExactBounded,
+        )
+        .unwrap();
+        assert!(got.is_empty());
+        assert_eq!(evaluated, 0);
+        let (got, _) = cascade_topk_dot(
+            &corpus,
+            16,
+            &norms,
+            &corpus,
+            8,
+            100,
+            CascadeMode::ExactBounded,
+        )
+        .unwrap();
+        assert_eq!(got.len(), 1, "topk > rows returns all rows");
     }
 
     #[test]
