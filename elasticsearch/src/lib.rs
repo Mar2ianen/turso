@@ -9,7 +9,8 @@
 //! Everything else is an explicit ES-shaped error, never a silent
 //! substitution. Deviations from Elasticsearch (atomic bulk,
 //! whole-document FTS field semantics, Tantivy BM25 scores,
-//! no aggregations/highlight/fuzzy in slice 1) are documented in
+//! single-level aggregations only, no highlight/fuzzy in slice 1)
+//! are documented in
 //! `docs/manual.md` and `fork-work/reports/T19-elasticsearch-frontend.md`.
 
 use std::num::NonZero;
@@ -683,6 +684,7 @@ enum AggSpec {
         min_doc_count: i64,
         order_count_desc: bool,
         order_key_desc: bool,
+        key_primary: bool,
     },
     Metric {
         func: &'static str,
@@ -732,10 +734,48 @@ fn parse_aggs(body: &Json) -> Result<Vec<(String, AggSpec)>, Resp> {
             .ok_or_else(|| parsing(format!("aggregation [{name}] requires a [field]")))?
             .to_string();
         let _ = json_path(&field)?;
+        if kind != "terms" {
+            for opt in cfg
+                .as_object()
+                .expect("cfg object checked by caller")
+                .keys()
+            {
+                if !matches!(opt.as_str(), "field" | "missing") {
+                    return Err(parsing(format!(
+                        "aggregation [{name}]: unsupported option [{opt}] in slice 1"
+                    )));
+                }
+            }
+        }
         let missing = cfg.get("missing").cloned();
         let spec_parsed = match kind {
             "terms" => {
-                let size = cfg.get("size").and_then(|v| v.as_i64()).unwrap_or(10);
+                for opt in cfg
+                    .as_object()
+                    .expect("cfg object checked by caller")
+                    .keys()
+                {
+                    if !matches!(
+                        opt.as_str(),
+                        "field" | "size" | "order" | "missing" | "min_doc_count"
+                    ) {
+                        return Err(parsing(format!(
+                            "terms agg [{name}]: unsupported option [{opt}] in slice 1"
+                        )));
+                    }
+                }
+                let opt_i64 = |key: &str| -> Result<Option<i64>, Resp> {
+                    match cfg.get(key) {
+                        None => Ok(None),
+                        Some(v) => v
+                            .as_i64()
+                            .ok_or_else(|| {
+                                parsing(format!("terms agg [{name}]: [{key}] must be an integer"))
+                            })
+                            .map(Some),
+                    }
+                };
+                let size = opt_i64("size")?.unwrap_or(10);
                 if !(0..=MAX_WINDOW).contains(&size) {
                     return Err(err(
                         400,
@@ -743,41 +783,65 @@ fn parse_aggs(body: &Json) -> Result<Vec<(String, AggSpec)>, Resp> {
                         format!("terms agg [{name}]: [size] must be between 0 and {MAX_WINDOW}"),
                     ));
                 }
-                let min_doc_count = cfg
-                    .get("min_doc_count")
-                    .and_then(|v| v.as_i64())
-                    .unwrap_or(0);
+                let min_doc_count = opt_i64("min_doc_count")?.unwrap_or(0);
                 if min_doc_count < 0 {
                     return Err(parsing(format!(
                         "terms agg [{name}]: [min_doc_count] must be non-negative"
                     )));
                 }
-                let (mut count_desc, mut key_desc) = (true, false);
-                if let Some(order) = cfg.get("order").and_then(|v| v.as_object()) {
-                    if order.len() != 1 {
-                        return Err(parsing(format!(
-                            "terms agg [{name}]: [order] must have one entry in slice 1"
-                        )));
-                    }
-                    let (k, dir) = order.iter().next().expect("len 1");
-                    let desc = dir.as_str() == Some("desc");
-                    match k.as_str() {
-                        "_count" => count_desc = desc,
-                        "_key" => key_desc = desc,
-                        other => {
+                // Order: {_count|_key: asc|desc} as object or 1-entry
+                // array. The named criterion is primary (ES semantics);
+                // _count ties break by key asc.
+                let (order_count_desc, order_key_desc, key_primary) = match cfg.get("order") {
+                    None => (true, false, false),
+                    Some(order_v) => {
+                        let entry: &Map<String, Json> = match order_v {
+                            Json::Object(o) => o,
+                            Json::Array(a) if a.len() == 1 => {
+                                a[0].as_object().ok_or_else(|| {
+                                    parsing(format!("terms agg [{name}]: invalid [order]"))
+                                })?
+                            }
+                            _ => {
+                                return Err(parsing(format!(
+                                    "terms agg [{name}]: [order] must be an object or 1-entry array"
+                                )))
+                            }
+                        };
+                        if entry.len() != 1 {
                             return Err(parsing(format!(
-                                "terms agg [{name}]: unsupported order key [{other}]"
+                                "terms agg [{name}]: [order] must have one entry in slice 1"
+                            )));
+                        }
+                        let (k, dir) = entry.iter().next().expect("len 1");
+                        let desc = match dir.as_str() {
+                            Some("desc") => true,
+                            Some("asc") => false,
+                            _ => {
+                                return Err(parsing(format!(
+                                "terms agg [{name}]: [order] direction must be \"asc\" or \"desc\""
                             )))
+                            }
+                        };
+                        match k.as_str() {
+                            "_count" => (desc, false, false),
+                            "_key" => (false, desc, true),
+                            other => {
+                                return Err(parsing(format!(
+                                    "terms agg [{name}]: unsupported order key [{other}]"
+                                )))
+                            }
                         }
                     }
-                }
+                };
                 AggSpec::Terms {
                     field,
                     size,
                     missing,
                     min_doc_count,
-                    order_count_desc: count_desc,
-                    order_key_desc: key_desc,
+                    order_count_desc,
+                    order_key_desc,
+                    key_primary,
                 }
             }
             "avg" => AggSpec::Metric {
@@ -847,6 +911,7 @@ fn run_aggs(
                 min_doc_count,
                 order_count_desc,
                 order_key_desc,
+                key_primary,
             } => {
                 let path = json_path(field)?;
                 let extract = format!("json_extract(doc, '{path}')");
@@ -866,11 +931,14 @@ fn run_aggs(
                     Some(Value::Numeric(turso_core::Numeric::Integer(i))) => *i,
                     _ => 0,
                 };
-                let order = format!(
-                    "c {}, k {}",
-                    if *order_count_desc { "DESC" } else { "ASC" },
-                    if *order_key_desc { "DESC" } else { "ASC" }
-                );
+                let order = if *key_primary {
+                    format!("k {}", if *order_key_desc { "DESC" } else { "ASC" })
+                } else {
+                    format!(
+                        "c {}, k ASC",
+                        if *order_count_desc { "DESC" } else { "ASC" }
+                    )
+                };
                 let sql = format!(
                     "SELECT {key_expr} AS k, count(*) AS c FROM \"{table}\"{agg_where} \
                      GROUP BY k HAVING c >= ? ORDER BY {order} LIMIT ?"
@@ -919,7 +987,12 @@ fn run_aggs(
                         ),
                     }
                 };
-                let sql = format!("SELECT {func}({arg}) FROM \"{table}\"{count_where}");
+                let func_expr = if *func == "sum" {
+                    format!("COALESCE(sum({arg}), 0)")
+                } else {
+                    format!("{func}({arg})")
+                };
+                let sql = format!("SELECT {func_expr} FROM \"{table}\"{count_where}");
                 let rows = exec(conn, &sql, where_params)
                     .map_err(|_| internal("aggregation execution failed"))?;
                 let v = rows
@@ -1162,7 +1235,8 @@ fn run_search(conn: &Arc<Connection>, index: &str, body: &Json) -> Result<Search
             }
         }
     }
-    let aggregations = if agg_specs.is_empty() {
+    let aggs_requested = body.get("aggs").is_some() || body.get("aggregations").is_some();
+    let aggregations = if agg_specs.is_empty() && !aggs_requested {
         None
     } else {
         match run_aggs(conn, &table, &count_where, &compiled.params, &agg_specs) {

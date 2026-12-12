@@ -1406,7 +1406,7 @@ Behavior differences from Elasticsearch (explicit, never silent):
 | `match` field scope | searches the whole stored document (one FTS column); the named field is not isolated |
 | `term` | exact `json_extract` equality (scan), not index-exact |
 | `bool.should`, highlight, fuzzy/wildcard/regex/boost in `query_string`, `knn.num_candidates` | rejected with `400 parsing_exception` naming the clause |
-| `aggs` | single-level `terms` (size/order/min_doc_count/missing) and metric `avg`/`sum`/`min`/`max`/`value_count` over the filtered set; nested aggs rejected |
+| `aggs` | single-level `terms` (size, `_count`/`_key` order, min_doc_count, missing) and metric `avg`/`sum`/`min`/`max`/`value_count` over the filtered set; nested aggs rejected. Schemaless deviations: metric aggs over non-numeric values yield `null` (no mapping-type checks), bool bucket keys render `1`/`0`, array/object field values form a single bucket, `doc_count_error_upper_bound` is always 0 |
 | `knn` | exact only (`num_candidates` rejected); `_score = 1/(1+distance)` |
 | bulk | atomic (one transaction; per-item partial success is **not** implemented) |
 | refresh | documents are searchable immediately after the autocommit write; no `refresh` parameter semantics |
