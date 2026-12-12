@@ -66,3 +66,4 @@ Coordination log:
 - T08: slice 1 38f31d228e pushed (cascade evaluator on T06 tip; Gemma512 corpus NDCG@128 0.674 survival 0.960, ExactBounded survivor frac 1.0 at 128); REVIEW pending review.
 - T20: audit slice 460db66ce3 pushed (checkpoint 7/7 + write-failure 4/4, limbo_sim seeds, synctest 82 pass/2 skip, VACUUM backup smoke both modes); REVIEW pending review.
 - INTEGRATION: branch `integration` pushed (all task branches merged, only benches/Cargo.toml conflicts resolved); workspace check + turso_core lib 2014 PASS + targeted suites PASS. AVX-512 execution verified on new-laptop (Zen5) and old-laptop (Zen4) via SSH probes + real crate tests. See fork-work/reports/INTEGRATION.md.
+- T08/T20: reviews APPROVE-WITH-FIXES; T08 fixes already in 25d5133518 (merged to integration, matryoshka tests pass there), T20 text fixes 05af44b52f pushed. Both remain REVIEW. T07 re-review pending.

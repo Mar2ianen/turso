@@ -1,7 +1,7 @@
 # T08 — Matryoshka cascade: report
 
-Status: REVIEW (slice 1 evaluator; independent review pending).
-Branch: `t08-matryoshka` = `38f31d228e` stacked on T06 branch tip
+Status: REVIEW (slice 1; review APPROVE-WITH-FIXES — required fixes were already implemented in `25d5133518` heap/norm/pruning-test changes, reviewed commit was the pre-fix parent).
+Branch: `t08-matryoshka` = `38f31d228e` + `25d5133518` stacked on T06 branch tip
 `09cb51234e` (needs T06 kernels), pushed to fork. Worktree
 `wt/t08-matryoshka`.
 
@@ -47,7 +47,7 @@ Branch: `t08-matryoshka` = `38f31d228e` stacked on T06 branch tip
 
 ## Open before T08 VERIFIED
 
-- Independent review (pending).
+- Independent review done (APPROVE-WITH-FIXES on pre-fix commit; fixes verified present in `25d5133518`). Corpus NDCG uses linear gain; e5 Rust corpus run explicitly not completed (timed out, audit python numbers only).
 - e5 control via Rust corpus test (rerun with longer budget or
   reduced queries), 768-d evaluation needs re-embedding (no artifact).
 - Per-prefix independent Float8 quantization variant (b), mixed
