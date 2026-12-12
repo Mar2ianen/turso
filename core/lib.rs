@@ -10,6 +10,7 @@
         vec_push_within_capacity
     )
 )]
+#![cfg_attr(feature = "avx512", feature(stdarch_x86_avx512, avx512_target_feature))]
 #![recursion_limit = "256"]
 
 pub mod alloc;
