@@ -54,6 +54,7 @@ pub(crate) use binding::{
 };
 mod columns;
 mod condition;
+pub(crate) mod const_fold;
 mod custom_type_operators;
 mod custom_types;
 mod emission;
