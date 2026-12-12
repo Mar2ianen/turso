@@ -1,0 +1,49 @@
+== new-laptop
+archlinux
+model name	: AMD Ryzen AI 9 H 365 w/ Radeon 880M
+avx512_bf16
+avx512_bitalg
+avx512_vbmi2
+avx512_vnni
+avx512_vp2intersect
+avx512_vpopcntdq
+avx512bw
+avx512cd
+avx512dq
+avx512f
+avx512ifma
+avx512vbmi
+avx512vl
+correctness: OK (avx2=true avx512f=true avx512bw=true)
+dims=512 iters=2000 mean_ns=189 p50_ns=190 p95_ns=200 p99_ns=201 Gelem_s=2.702 VmHWM:	     492 kB
+dims=1536 iters=2000 mean_ns=507 p50_ns=501 p95_ns=511 p99_ns=521 Gelem_s=3.026 VmHWM:	     496 kB
+dims=4096 iters=2000 mean_ns=1297 p50_ns=1293 p95_ns=1303 p99_ns=1313 Gelem_s=3.157 VmHWM:	     504 kB
+PROBE-OK
+simd-probe-exit:0
+avx2=true avx512bw=true
+PROBE-OK
+probe-t18-exit:0
+== old-laptop
+archlinux
+model name	: AMD Ryzen 7 8745H w/ Radeon 780M Graphics
+avx512_bf16
+avx512_bitalg
+avx512_vbmi2
+avx512_vnni
+avx512_vpopcntdq
+avx512bw
+avx512cd
+avx512dq
+avx512f
+avx512ifma
+avx512vbmi
+avx512vl
+correctness: OK (avx2=true avx512f=true avx512bw=true)
+dims=512 iters=2000 mean_ns=111 p50_ns=110 p95_ns=120 p99_ns=121 Gelem_s=4.612 VmHWM:	     240 kB
+dims=1536 iters=2000 mean_ns=308 p50_ns=300 p95_ns=321 p99_ns=331 Gelem_s=4.974 VmHWM:	     260 kB
+dims=4096 iters=2000 mean_ns=1207 p50_ns=842 p95_ns=1703 p99_ns=1704 Gelem_s=3.393 VmHWM:	     268 kB
+PROBE-OK
+simd-probe-exit:0
+avx2=true avx512bw=true
+PROBE-OK
+probe-t18-exit:0

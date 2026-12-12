@@ -1,0 +1,455 @@
+$ cargo +1.88 check --workspace --locked
+   Compiling quote v1.0.45
+   Compiling proc-macro2 v1.0.94
+   Compiling unicode-ident v1.0.18
+    Checking cfg-if v1.0.0
+   Compiling libc v0.2.186
+   Compiling shlex v1.3.0
+   Compiling autocfg v1.4.0
+   Compiling find-msvc-tools v0.1.9
+    Checking once_cell v1.21.3
+   Compiling num-traits v0.2.19
+    Checking log v0.4.27
+    Checking ryu v1.0.20
+   Compiling parking_lot_core v0.9.11
+   Compiling heck v0.5.0
+   Compiling jobserver v0.1.32
+   Compiling syn v2.0.100
+   Compiling cc v1.2.59
+    Checking pin-project-lite v0.2.16
+   Compiling pkg-config v0.3.32
+   Compiling lock_api v0.4.13
+   Compiling rustversion v1.0.20
+    Checking regex-syntax v0.8.5
+    Checking scopeguard v1.2.0
+    Checking getrandom v0.2.15
+   Compiling thiserror v2.0.16
+   Compiling getrandom v0.3.2
+   Compiling slab v0.4.9
+   Compiling version_check v0.9.5
+    Checking getrandom v0.4.2
+   Compiling zerocopy v0.8.26
+   Compiling generic-array v0.14.7
+    Checking regex-automata v0.4.13
+    Checking rand_core v0.6.4
+   Compiling cfg_aliases v0.2.2
+   Compiling crossbeam-utils v0.8.21
+    Checking utf8_iter v1.0.4
+    Checking tracing-core v0.1.33
+   Compiling synstructure v0.13.1
+   Compiling prettyplease v0.2.34
+    Checking ppv-lite86 v0.2.21
+    Checking iana-time-zone v0.1.62
+   Compiling darling_core v0.20.11
+    Checking regex v1.12.2
+    Checking fastrand v2.3.0
+    Checking subtle v2.6.1
+    Checking utf16_iter v1.0.5
+    Checking write16 v1.0.0
+    Checking tempfile v3.20.0
+    Checking rand_core v0.9.3
+    Checking byteorder v1.5.0
+   Compiling semver v1.0.26
+    Checking crypto-common v0.1.6
+    Checking lazy_static v1.5.0
+    Checking rand_chacha v0.9.0
+    Checking crossbeam-epoch v0.9.18
+    Checking rand v0.9.4
+    Checking crossbeam-deque v0.8.6
+   Compiling zstd-sys v2.0.16+zstd.1.5.7
+    Checking crc32fast v1.4.2
+    Checking writeable v0.6.3
+    Checking rustc-hash v2.1.1
+    Checking backtrace v0.3.74
+   Compiling rustc_version v0.4.1
+    Checking unicode-width v0.1.14
+    Checking linux-raw-sys v0.4.15
+    Checking litemap v0.8.2
+    Checking rayon-core v1.12.1
+    Checking rustix v0.38.44
+    Checking backtrace-ext v0.2.1
+    Checking cpufeatures v0.2.17
+   Compiling libm v0.2.11
+    Checking rayon v1.10.0
+    Checking crossbeam-channel v0.5.15
+    Checking inout v0.1.4
+    Checking siphasher v1.0.1
+   Compiling icu_normalizer_data v2.2.0
+   Compiling icu_locale_data v2.2.0
+    Checking tantivy-fst v0.5.0
+    Checking cipher v0.4.4
+    Checking universal-hash v0.5.1
+    Checking num-integer v0.1.46
+   Compiling memoffset v0.9.1
+   Compiling icu_collator_data v2.2.0
+    Checking opaque-debug v0.3.1
+    Checking hex v0.4.3
+    Checking polyval v0.6.2
+    Checking num-bigint v0.4.6
+   Compiling crc32c v0.6.8
+   Compiling branches v0.4.3
+    Checking sharded-slab v0.1.7
+    Checking matchers v0.2.0
+   Compiling anodized-core v0.5.1
+    Checking tracing-log v0.2.0
+   Compiling uncased v0.9.10
+   Compiling aegis v0.9.8
+   Compiling simsimd v6.5.3
+    Checking ordered-float v5.3.0
+    Checking thread_local v1.1.8
+    Checking fallible-iterator v0.3.0
+    Checking sha1_smol v1.0.1
+    Checking anodized-logic v0.5.1
+   Compiling zstd-safe v7.2.4
+    Checking ghash v0.5.1
+    Checking aes v0.8.4
+    Checking ctr v0.9.2
+    Checking aead v0.5.2
+    Checking zstd v0.13.3
+   Compiling turso_core v0.9.0-pre.8 (/home/arch/turso-work/wt/integration/core)
+    Checking rapidhash v4.1.1
+    Checking measure_time v0.9.0
+    Checking arc-swap v1.7.1
+    Checking softaes v0.1.3
+    Checking aes-gcm v0.10.3
+    Checking intrusive-collections v0.9.7
+    Checking io-uring v0.7.6
+    Checking fastbloom v0.14.1
+    Checking twox-hash v2.1.1
+    Checking libloading v0.8.6
+    Checking allocator-api2 v0.4.0
+    Checking cfg_block v0.1.1
+   Compiling pastey v0.2.1
+    Checking bumpalo v3.17.0
+    Checking simdutf8 v0.1.5
+    Checking mio v1.0.3
+   Compiling glob v0.3.2
+   Compiling serde_core v1.0.228
+   Compiling libmimalloc-sys v0.1.43
+   Compiling clang-sys v1.8.1
+   Compiling vcpkg v0.2.15
+    Checking mimalloc v0.1.47
+    Checking env_filter v0.1.3
+   Compiling bindgen v0.69.5
+    Checking env_logger v0.11.7
+   Compiling libsqlite3-sys v0.35.0
+   Compiling cmake v0.1.58
+   Compiling serde_json v1.0.140
+   Compiling aws-lc-sys v0.46.0
+   Compiling bindgen v0.66.1
+   Compiling toml_datetime v0.7.5+spec-1.1.0
+    Checking console v0.15.11
+    Checking chacha20 v0.10.0
+    Checking anarchist-readable-name-generator-lib v0.2.0
+   Compiling serde_derive_internals v0.29.1
+    Checking rand v0.10.1
+    Checking indicatif v0.17.11
+   Compiling serde_spanned v1.1.1
+   Compiling psm v0.1.29
+   Compiling toml v0.9.6
+   Compiling serde_derive v1.0.228
+   Compiling zerofrom-derive v0.1.6
+   Compiling displaydoc v0.2.5
+    Checking zerofrom v0.1.6
+   Compiling thiserror-impl v2.0.16
+   Compiling futures-macro v0.3.31
+    Checking futures-util v0.3.31
+   Compiling turso_macros v0.9.0-pre.8 (/home/arch/turso-work/wt/integration/macros)
+    Checking serde v1.0.228
+   Compiling tracing-attributes v0.1.28
+    Checking smallvec v1.15.1
+    Checking parking_lot v0.12.4
+    Checking chrono v0.4.42
+   Compiling yoke-derive v0.8.2
+    Checking tracing v0.1.41
+   Compiling darling_macro v0.20.11
+   Compiling zerovec-derive v0.11.3
+   Compiling darling v0.20.11
+    Checking turso_ext v0.9.0-pre.8 (/home/arch/turso-work/wt/integration/extensions/core)
+   Compiling strum_macros v0.26.4
+    Checking yoke v0.8.2
+   Compiling async-trait v0.1.89
+    Checking zerovec v0.11.6
+    Checking zerotrie v0.2.4
+   Compiling miette-derive v7.6.0
+    Checking tinystr v0.8.3
+    Checking strum v0.26.3
+    Checking icu_locale_core v2.2.0
+    Checking potential_utf v0.1.5
+    Checking icu_collections v2.2.0
+    Checking tantivy-common v0.11.0
+   Compiling bytemuck_derive v1.9.3
+    Checking miette v7.6.0
+    Checking icu_provider v2.2.0
+    Checking tantivy-stacker v0.7.0
+    Checking tantivy-sstable v0.7.0
+    Checking turso_ast v0.9.0-pre.8 (/home/arch/turso-work/wt/integration/ast)
+   Compiling bon-macros v3.8.2
+    Checking bytemuck v1.23.1
+    Checking nu-ansi-term v0.50.1
+    Checking tracing-serde v0.2.0
+   Compiling typetag-impl v0.2.21
+    Checking tracing-subscriber v0.3.20
+    Checking typetag v0.2.21
+    Checking tantivy-columnar v0.7.0
+    Checking icu_normalizer v2.2.0
+    Checking icu_properties v2.2.0
+    Checking icu_locale v2.2.0
+    Checking tantivy-query-grammar v0.26.0
+    Checking uuid v1.17.0
+    Checking tantivy-tokenizer-api v0.7.0
+    Checking rust-stemmers v1.2.0
+    Checking bon v3.8.2
+    Checking sketches-ddsketch v0.4.0
+   Compiling anodized-macros v0.5.1
+   Compiling aristo-macros v0.4.1
+    Checking anodized v0.5.1
+    Checking icu_collator v2.2.0
+    Checking aristo v0.4.1
+    Checking roaring v0.11.2
+    Checking tantivy v0.26.2
+    Checking pack1 v1.0.0
+    Checking polling v3.7.4
+    Checking turso_parser v0.9.0-pre.8 (/home/arch/turso-work/wt/integration/sqlite/parser)
+   Compiling clap_derive v4.5.47
+   Compiling thiserror-impl v1.0.69
+    Checking thiserror v1.0.69
+   Compiling tokio-macros v2.5.0
+    Checking clap v4.5.47
+    Checking indexmap v2.11.1
+    Checking tokio v1.47.0
+    Checking tracing-appender v0.2.3
+   Compiling turso_sdk_kit v0.9.0-pre.8 (/home/arch/turso-work/wt/integration/sdk-kit)
+   Compiling turso_sdk_kit_macros v0.9.0-pre.8 (/home/arch/turso-work/wt/integration/sdk-kit-macros)
+   Compiling yoke-derive v0.7.5
+    Checking yoke v0.7.5
+    Checking rusqlite v0.37.0
+   Compiling zerovec-derive v0.10.3
+    Checking futures-executor v0.3.31
+    Checking zerovec v0.10.4
+   Compiling zeroize_derive v1.4.3
+   Compiling prost-derive v0.13.5
+    Checking zeroize v1.8.2
+    Checking futures v0.3.31
+    Checking tinystr v0.7.6
+    Checking icu_locid v1.5.0
+   Compiling prost v0.13.5
+   Compiling prost-types v0.13.5
+   Compiling icu_provider_macros v1.5.0
+    Checking icu_provider v1.5.0
+   Compiling prost-build v0.13.5
+    Checking icu_locid_transform v1.5.0
+    Checking icu_collections v1.5.0
+    Checking icu_properties v1.5.1
+   Compiling pg_query v18.1.0
+    Checking rustls-pki-types v1.13.2
+    Checking icu_normalizer v1.5.0
+    Checking idna_adapter v1.2.0
+    Checking tokio-util v0.7.16
+    Checking idna v1.0.3
+    Checking crossterm v0.28.1
+   Compiling derive_more-impl v2.0.1
+    Checking comfy-table v7.1.4
+    Checking url v2.5.4
+   Compiling ref-cast-impl v1.0.24
+   Compiling prost-derive v0.14.1
+   Compiling nix v0.31.3
+    Checking castaway v0.2.4
+   Compiling include_dir_macros v0.7.4
+   Compiling ring v0.17.14
+    Checking rusty-fork v0.3.1
+   Compiling plist v1.10.0
+   Compiling logos-codegen v0.16.0
+    Checking turso_sqlite v0.9.0-pre.8 (/home/arch/turso-work/wt/integration/sqlite/frontend)
+    Checking turso v0.9.0-pre.8 (/home/arch/turso-work/wt/integration/bindings/rust)
+    Checking compact_str v0.8.1
+   Compiling cbindgen v0.29.4
+   Compiling phf_macros v0.11.3
+    Checking prost v0.14.1
+    Checking ref-cast v1.0.24
+   Compiling bincode v1.3.3
+   Compiling garde_derive v0.22.0
+   Compiling schemars_derive v1.0.4
+    Checking phf_shared v0.11.3
+    Checking rand_xorshift v0.4.0
+   Compiling codspeed v4.6.0
+   Compiling stacker v0.1.22
+    Checking approx v0.5.1
+   Compiling signal-hook-registry v1.4.2
+    Checking h2 v0.4.12
+   Compiling signal-hook v0.3.18
+    Checking proptest v1.9.0
+   Compiling pest v2.8.1
+    Checking statrs v0.18.0
+   Compiling hegeltest-c v0.30.1
+    Checking phf v0.11.3
+   Compiling syntect v5.3.0
+    Checking schemars v1.0.4
+    Checking garde v0.22.0
+    Checking turso_sync_engine v0.9.0-pre.8 (/home/arch/turso-work/wt/integration/sync/engine)
+   Compiling logos-derive v0.16.0
+   Compiling include_dir v0.7.4
+   Compiling lazy-regex-proc_macros v3.4.1
+   Compiling sql_gen_macros v0.1.0 (/home/arch/turso-work/wt/integration/testing/differential-oracle/sql_gen_macros)
+    Checking md-5 v0.11.0
+    Checking sha2 v0.11.0
+    Checking colored v2.2.0
+   Compiling nix v0.29.0
+    Checking half v2.5.0
+    Checking postgres-protocol v0.6.12
+    Checking ciborium-ll v0.2.2
+    Checking der v0.7.10
+    Checking dashu-int v0.4.3
+    Checking serde_yaml v0.9.34+deprecated
+   Compiling signal-hook-mio v0.2.4
+    Checking lazy-regex v3.4.1
+    Checking sql_gen v0.9.0-pre.8 (/home/arch/turso-work/wt/integration/testing/differential-oracle/sql_gen)
+    Checking logos v0.16.0
+    Checking hyper v1.8.1
+    Checking turso_pg_parser v0.9.0-pre.8 (/home/arch/turso-work/wt/integration/postgres/parser)
+    Checking sql_generation v0.9.0-pre.8 (/home/arch/turso-work/wt/integration/sql_generation)
+   Compiling pest_meta v2.8.1
+    Checking turso_pg_catalog v0.9.0-pre.8 (/home/arch/turso-work/wt/integration/postgres/catalog)
+    Checking derive_more v2.0.1
+    Checking turso_pg_client v0.9.0-pre.8 (/home/arch/turso-work/wt/integration/postgres/client)
+    Checking rand_chacha v0.3.1
+    Checking block-buffer v0.10.4
+   Compiling generator v0.8.8
+   Compiling proc-macro-error-attr2 v2.0.0
+   Compiling indexmap v1.9.3
+    Checking hyper-util v0.1.19
+    Checking tower v0.5.2
+   Compiling proc-macro-error2 v2.0.1
+    Checking postgres-types v0.2.9
+    Checking rustls-native-certs v0.8.3
+    Checking sqltest v0.1.0 (/home/arch/turso-work/wt/integration/testing/sqltest)
+    Checking memory-benchmark v0.1.0 (/home/arch/turso-work/wt/integration/perf/memory)
+    Checking digest v0.10.7
+    Checking rand v0.8.6
+   Compiling crossterm v0.29.0
+    Checking turso_pg v0.9.0-pre.8 (/home/arch/turso-work/wt/integration/postgres/frontend)
+   Compiling pest_generator v2.8.1
+    Checking sql_gen_prop v0.9.0-pre.8 (/home/arch/turso-work/wt/integration/testing/differential-oracle/sql_gen_prop)
+    Checking plotters v0.3.7
+    Checking spki v0.7.3
+    Checking ciborium v0.2.2
+   Compiling derive_builder_core v0.20.2
+    Checking tinytemplate v1.2.1
+    Checking bcder v0.7.7
+    Checking nibble_vec v0.1.0
+    Checking serde_spanned v0.6.8
+    Checking toml_datetime v0.6.9
+   Compiling hegeltest-macros v0.28.2
+   Compiling divan-macros v0.1.17
+   Compiling toml_edit v0.23.5
+    Checking libloading v0.9.0
+    Checking x509-certificate v0.25.0
+    Checking hegeltest v0.28.2
+    Checking toml_edit v0.22.26
+   Compiling crokey-proc_macros v1.3.0
+    Checking radix_trie v0.2.1
+    Checking tower-http v0.6.8
+    Checking napi-sys v3.2.1
+   Compiling napi-derive-backend v5.0.2
+   Compiling proc-macro-crate v3.4.0
+   Compiling derive_builder_macro v0.20.2
+    Checking differential-fuzzer v0.9.0-pre.8 (/home/arch/turso-work/wt/integration/testing/differential-oracle/fuzzer)
+   Compiling pest_derive v2.8.1
+    Checking sha1 v0.10.6
+    Checking rust_decimal v1.42.0
+   Compiling validator_derive v0.20.0
+    Checking turso_sync_sdk_kit v0.9.0-pre.8 (/home/arch/turso-work/wt/integration/sync/sdk-kit)
+    Checking http-body-util v0.1.3
+   Compiling dummy v0.11.0
+   Compiling rustyline-derive v0.11.0
+   Compiling derive-new v0.7.0
+   Compiling schemars_derive v0.8.22
+    Checking fancy-regex v0.16.2
+    Checking flate2 v1.1.0
+    Checking crossbeam-queue v0.3.12
+   Compiling pyo3-macros-backend v0.29.0
+    Checking rand_pcg v0.3.1
+   Compiling blake3 v1.7.0
+    Checking fd-lock v4.0.4
+    Checking filetime v0.2.25
+    Checking encoding_rs v0.8.35
+    Checking codspeed-divan-compat-walltime v4.6.0
+    Checking notify v8.0.0
+    Checking clap_complete v4.5.47
+    Checking fake v4.4.0
+    Checking crokey v1.3.0
+    Checking shuttle v0.8.1
+    Checking rustyline v15.0.0
+    Checking napi v3.8.3
+    Checking schemars v0.8.22
+    Checking csv v1.3.1
+   Compiling pyo3-macros v0.29.0
+    Checking crossbeam v0.8.4
+    Checking validator v0.20.0
+   Compiling napi-derive v3.5.2
+    Checking turso-dbhash v0.9.0-pre.8 (/home/arch/turso-work/wt/integration/tools/dbhash)
+    Checking json5 v0.4.1
+   Compiling codspeed-divan-compat-macros v4.6.0
+    Checking derive_builder v0.20.2
+    Checking toml v0.8.22
+    Checking limbo_completion v0.9.0-pre.8 (/home/arch/turso-work/wt/integration/extensions/completion)
+   Compiling aws-lc-rs v1.18.2
+   Compiling rustls v0.23.46
+    Checking codspeed-criterion-compat-walltime v4.6.0
+    Checking ctrlc v3.4.5
+    Checking coolor v1.1.0
+   Compiling turso_cli v0.9.0-pre.8 (/home/arch/turso-work/wt/integration/cli)
+   Compiling tursopg v0.9.0-pre.8 (/home/arch/turso-work/wt/integration/postgres/cli)
+   Compiling py-turso v0.9.0-pre.8 (/home/arch/turso-work/wt/integration/bindings/python)
+    Checking similar-asserts v1.7.0
+   Compiling turso_sqlite3 v0.9.0-pre.8 (/home/arch/turso-work/wt/integration/bindings/c)
+    Checking sdiff v0.1.1
+    Checking bstr v1.11.3
+   Compiling limbo_sqlite_test_ext v0.9.0-pre.8 (/home/arch/turso-work/wt/integration/testing/sqlite_test_ext)
+    Checking float-cmp v0.10.0
+    Checking minimad v0.13.1
+    Checking jni v0.21.1
+    Checking termimad v0.30.1
+    Checking codspeed-criterion-compat v4.6.0
+    Checking rustls-webpki v0.103.15
+   Compiling limbo_crypto v0.9.0-pre.8 (/home/arch/turso-work/wt/integration/extensions/crypto)
+    Checking assert_cmd v2.0.16
+    Checking asserting v0.16.0
+    Checking pyo3 v0.29.0
+    Checking turso_node v0.9.0-pre.8 (/home/arch/turso-work/wt/integration/bindings/javascript)
+    Checking codspeed-divan-compat v4.6.0
+    Checking turso_pg_catalog_gen v0.9.0-pre.8 (/home/arch/turso-work/wt/integration/postgres/catalog/generator)
+    Checking synctest v0.1.0 (/home/arch/turso-work/wt/integration/testing/synctest)
+    Checking tokio-rustls v0.26.4
+    Checking rustls-platform-verifier v0.6.2
+    Checking hyper-rustls v0.27.9
+    Checking pgwire v0.36.3
+    Checking sqltest-sqlite v0.1.0 (/home/arch/turso-work/wt/integration/testing/sqltest-sqlite)
+    Checking reqwest v0.13.2
+    Checking turso_pg_dump_fuzzer v0.9.0-pre.8 (/home/arch/turso-work/wt/integration/postgres/dump-fuzzer)
+    Checking criterion v0.5.1
+    Checking sqltest-pg v0.1.0 (/home/arch/turso-work/wt/integration/testing/sqltest-pg)
+    Checking turso_whopper v0.9.0-pre.8 (/home/arch/turso-work/wt/integration/testing/concurrent-simulator)
+    Checking turso_pg_server v0.9.0-pre.8 (/home/arch/turso-work/wt/integration/postgres/server)
+    Checking turso_stress v0.9.0-pre.8 (/home/arch/turso-work/wt/integration/testing/stress)
+    Checking limbo_ipaddr v0.9.0-pre.8 (/home/arch/turso-work/wt/integration/extensions/ipaddr)
+    Checking turso_benches v0.9.0-pre.8 (/home/arch/turso-work/wt/integration/benches)
+    Checking turso_serverless v0.1.3 (/home/arch/turso-work/wt/integration/serverless/rust)
+    Checking turso_serverless_conformance v0.9.0-pre.8 (/home/arch/turso-work/wt/integration/serverless/rust/conformance)
+    Checking turso_sync_js v0.9.0-pre.8 (/home/arch/turso-work/wt/integration/bindings/javascript/sync)
+    Checking turso-java v0.9.0-pre.8 (/home/arch/turso-work/wt/integration/bindings/java)
+    Checking core_tester v0.9.0-pre.8 (/home/arch/turso-work/wt/integration/tests)
+    Checking limbo_csv v0.9.0-pre.8 (/home/arch/turso-work/wt/integration/extensions/csv)
+    Checking limbo_fuzzy v0.9.0-pre.8 (/home/arch/turso-work/wt/integration/extensions/fuzzy)
+    Checking limbo_regexp v0.9.0-pre.8 (/home/arch/turso-work/wt/integration/extensions/regexp)
+    Checking limbo_sim v0.9.0-pre.8 (/home/arch/turso-work/wt/integration/testing/simulator)
+    Checking turso_pg_regress v0.9.0-pre.8 (/home/arch/turso-work/wt/integration/postgres/regress)
+    Checking turso_serverless_differential v0.9.0-pre.8 (/home/arch/turso-work/wt/integration/serverless/rust/differential)
+    Checking fts-benchmark v0.1.0 (/home/arch/turso-work/wt/integration/perf/fts)
+    Checking txn-throughput v0.1.0 (/home/arch/turso-work/wt/integration/perf/throughput)
+    Checking tatp v0.9.0-pre.8 (/home/arch/turso-work/wt/integration/perf/tatp)
+    Checking turso-txn-latency v0.9.0-pre.8 (/home/arch/turso-work/wt/integration/perf/latency)
+    Checking encryption-throughput v0.1.0 (/home/arch/turso-work/wt/integration/perf/encryption)
+    Checking turso-join-benchmark v0.9.0-pre.8 (/home/arch/turso-work/wt/integration/perf/join-benchmark)
+    Checking turso_ext_tests v0.9.0-pre.8 (/home/arch/turso-work/wt/integration/extensions/tests)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 1m 01s
