@@ -16,11 +16,11 @@ Statuses: TODO / CLAIMED / BLOCKED / REVIEW / VERIFIED. Claim in a coordinated u
 | T09 | Dense cache | T06,T20 (snapshot contract) | REVIEW |
 | T10 | ANN planner | T06,T08,T09 | REVIEW |
 | T11 | Tantivy | T00 | REVIEW |
-| T12 | Hybrid search | T10,T11,T20 | TODO |
+| T12 | Hybrid search | T10,T11,T20 | REVIEW |
 | T13 | Embedding API | T00 | REVIEW |
 | T14 | Query IR | T00 | REVIEW |
 | T15 | Semantic cache | T14 | REVIEW |
-| T16 | PGO | T14,T15 | TODO |
+| T16 | PGO | T14,T15 | BLOCKED |
 | T17 | Query fusion | T03,T14,T15,T16 | TODO |
 | T18 | Compute API | T06 | REVIEW |
 | T19 | Elasticsearch frontend | T04,T11,T12 | TODO |
@@ -78,3 +78,5 @@ Coordination log:
 - T10: slice 1 51666859cc+841474e103 pushed on t10-ann-planner (stacked on t09); toy_vector_dense index method (exact-by-default, WITH oversample/prefix approx opt-in, EQP disclosure, snapshot-token cache). 8/8 new tests PASS, vector regression 14/14, bench approx 3.18ms vs scan 15.2ms (20kx384 quick), exact indexed 16.5ms parity. REVIEW pending review; evidence fork-work/reports/T10-adaptive-ann.md. T12 audit launched.
 - T10: review BLOCK (dirty publish in write tx) fixed in cb74bdffe7 with fail-without-fix regression tests (WAL DELETE/INSERT-inside-tx, MVCC savepoint); 12/12 PASS. Merged into integration 05dde7a8bb (all-features check + dense tests PASS there), pushed. Remains REVIEW.
 - T16: slice-1 PGO experiment started on t16-pgo (from integration 8643744a0c): llvm-tools-preview installed for 1.88 (LLVM 20.1.5), baseline+instrument builds OK, but instrumented tursodb segfaults during profile flush at exit (also SELECT 1, also -Clto=no) leaving unmergeable profraw. Use-stage/eval pending diagnosis. Goal acceptance (in-engine profiler) NOT met by compiler PGO alone.
+- T12: slice 1 e519e9fead+7e77ff3db6 pushed on t12-hybrid-search, merged to integration eb9fba94fd. SQL-level RRF recipe (zero core changes), 9/9 oracle/EQP/negative/MVCC/NULL tests PASS, hybrid.sqltest 2 PASS, manual section. Review APPROVE-WITH-FIXES applied (manual wording, dense-WHERE test, oracle tiebreaks). Remains REVIEW; weighted fusion/pushdown/adaptive Top-K/RuBQ bench deferred. Evidence fork-work/reports/T12-hybrid-search.md.
+- T16: compiler-PGO experiment BLOCKED — instrumented tursodb segfaults in compiler-rt profile flush at exit (1.88 and 1.95, +/-LTO/mimalloc/nodelete), profraw unmergeable; use/eval never ran, no perf claim. In-engine profiler goal acceptance unimplemented. Evidence fork-work/reports/T16-workload-pgo.md + branch t16-pgo logs.

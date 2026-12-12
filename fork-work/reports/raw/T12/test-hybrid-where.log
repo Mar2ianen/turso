@@ -1,0 +1,19 @@
+   Compiling core_tester v0.9.0-pre.8 (/home/arch/turso-work/wt/t12-hybrid/tests)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 4.88s
+     Running integration/mod.rs (/home/arch/turso-work/.shared-target/debug/deps/integration_tests-d94f2da2e2f9beca)
+
+running 1 test
+
+thread 'index_method::test_hybrid_bm25_extra_where_behavior' panicked at tests/integration/index_method/mod.rs:8368:10:
+extra WHERE on BM25 branch must not silently succeed: [[Integer(6), Real(0.03009207275993712)], [Integer(55), Real(0.030090497737556562)], [Integer(34), Real(0.029273504273504274)], [Integer(11), Real(0.028309409888357256)], [Integer(47), Real(0.027799227799227798)], [Integer(39), Real(0.025158227848101268)], [Integer(59), Real(0.01639344262295082)], [Integer(9), Real(0.016129032258064516)], [Integer(13), Real(0.016129032258064516)], [Integer(20), Real(0.015873015873015872)]]
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test index_method::test_hybrid_bm25_extra_where_behavior ... FAILED
+
+failures:
+
+failures:
+    index_method::test_hybrid_bm25_extra_where_behavior
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 2583 filtered out; finished in 0.26s
+
+error: test failed, to rerun pass `-p core_tester --test integration_tests`

@@ -1,0 +1,23 @@
+   Compiling turso_core v0.9.0-pre.8 (/home/arch/turso-work/wt/t12-hybrid/core)
+   Compiling turso_sqlite v0.9.0-pre.8 (/home/arch/turso-work/wt/t12-hybrid/sqlite/frontend)
+   Compiling sql_generation v0.9.0-pre.8 (/home/arch/turso-work/wt/t12-hybrid/sql_generation)
+   Compiling turso-dbhash v0.9.0-pre.8 (/home/arch/turso-work/wt/t12-hybrid/tools/dbhash)
+   Compiling turso_sdk_kit v0.9.0-pre.8 (/home/arch/turso-work/wt/t12-hybrid/sdk-kit)
+   Compiling turso v0.9.0-pre.8 (/home/arch/turso-work/wt/t12-hybrid/bindings/rust)
+   Compiling core_tester v0.9.0-pre.8 (/home/arch/turso-work/wt/t12-hybrid/tests)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 20.24s
+     Running integration/mod.rs (/home/arch/turso-work/.shared-target/debug/deps/integration_tests-d94f2da2e2f9beca)
+
+running 9 tests
+test index_method::test_hybrid_dense_extra_where_falls_back_but_correct ... ok
+test index_method::test_hybrid_eqp_inner_steps ... ok
+test index_method::test_hybrid_rrf_matches_oracle ... ok
+test index_method::test_hybrid_mvcc_snapshot_stable ... ok
+test index_method::test_hybrid_mvcc_snapshot_stable_mvcc ... ok
+test index_method::test_hybrid_dense_offset_falls_back_but_correct ... ok
+test index_method::test_hybrid_bm25_extra_where_behavior ... ok
+test index_method::test_hybrid_sync_update_delete ... ok
+test index_method::test_hybrid_null_parity ... ok
+
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 2576 filtered out; finished in 0.52s
+

@@ -1,0 +1,29 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.21s
+     Running integration/mod.rs (/home/arch/turso-work/.shared-target/debug/deps/integration_tests-d94f2da2e2f9beca)
+
+running 7 tests
+test index_method::test_hybrid_eqp_inner_steps ... ok
+test index_method::test_hybrid_dense_offset_falls_back_but_correct ... ok
+test index_method::test_hybrid_null_parity ... FAILED
+test index_method::test_hybrid_sync_update_delete ... ok
+test index_method::test_hybrid_rrf_matches_oracle ... ok
+test index_method::test_hybrid_mvcc_snapshot_stable ... ok
+test index_method::test_hybrid_mvcc_snapshot_stable_mvcc ... ok
+
+failures:
+
+---- index_method::test_hybrid_null_parity stdout ----
+
+thread 'index_method::test_hybrid_null_parity' panicked at tests/integration/index_method/mod.rs:8306:5:
+assertion `left == right` failed: exact-match embedding must win via dense rank 1
+  left: 6
+ right: 61
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    index_method::test_hybrid_null_parity
+
+test result: FAILED. 6 passed; 1 failed; 0 ignored; 0 measured; 2576 filtered out; finished in 0.45s
+
+error: test failed, to rerun pass `-p core_tester --test integration_tests`
