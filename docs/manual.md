@@ -1290,6 +1290,36 @@ Under MVCC, the handle is bound to the current transaction and snapshot. Rows wr
 
 For more details, see [`toy_vector_sparse_ivf`](../core/index_method/toy_vector_sparse_ivf.rs) implementation.
 
+#### `toy_vector_dense`
+
+For dense `Float32Dense` vectors, `toy_vector_dense` matches
+`ORDER BY vector_distance_cos/l2(embedding, ?) LIMIT ?` (ascending) and
+`ORDER BY vector_distance_dot(embedding, ?) LIMIT ?` (descending), in
+either argument order:
+
+```sql
+CREATE INDEX idx ON t USING toy_vector_dense (embedding);
+SELECT id FROM t ORDER BY vector_distance_cos(embedding, ?) LIMIT 10;
+```
+
+With no `WITH` options the method is **exact**: results are identical
+to a full scan plus sorter. Approximation is opt-in at index creation
+only, via `WITH (oversample = N, prefix = K)`: a prefix pre-ranking
+over an in-memory cache of the first `K` coordinates per row selects
+`max(limit, limit * N)` candidates, which are then reranked with exact
+distances (reported distances are always exact). `EXPLAIN QUERY PLAN`
+shows `QUERY INDEX METHOD toy_vector_dense (approx)` for such indexes.
+`NOT INDEXED` always forces the exact scan path. Queries with
+`OFFSET`, extra `WHERE` filters, `GROUP BY`, or `DISTINCT` do not use
+the method and fall back to scan plus sorter. The indexed column must
+contain `Float32Dense` vectors of one dimension; `NULL` or mismatched
+rows error exactly as the scalar distance functions do. The in-memory
+prefix cache is derived state (the table stays the source of truth):
+it is built lazily under a snapshot token, invalidated on writes, and
+never persisted.
+
+For more details, see [`toy_vector_dense`](../core/index_method/toy_vector_dense.rs) implementation.
+
 ## Page Codecs (Experimental)
 
 Page codecs lets you transform complete SQLite page images between
