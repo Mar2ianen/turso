@@ -75,7 +75,7 @@ def insert_statements(events, batch_size: int):
             "({id},{ts},'{level}','{service}','{host}',{user_id},'{msg}','{attrs}')".format(
                 id=e["id"],
                 ts=e["ts"],
-                level=e["level"],
+                level=sql_escape(e["level"]),
                 service=sql_escape(e["service"]),
                 host=sql_escape(e["host"]),
                 user_id=e["user_id"],
