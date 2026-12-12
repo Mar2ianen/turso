@@ -576,17 +576,17 @@ pub(crate) fn eqp_detail_for_table_op(
                 .collect(),
             estimate: table.plan_estimate,
         },
-        Operation::IndexMethodQuery(query) => EqpDetail::IndexMethod {
-            method: query
-                .index
-                .index_method
-                .as_ref()
-                .unwrap()
-                .definition()
-                .method_name
-                .to_string(),
-            estimate: table.plan_estimate,
-        },
+        Operation::IndexMethodQuery(query) => {
+            let attachment = query.index.index_method.as_ref().unwrap();
+            EqpDetail::IndexMethod {
+                method: format!(
+                    "{}{}",
+                    attachment.definition().method_name,
+                    attachment.eqp_suffix()
+                ),
+                estimate: table.plan_estimate,
+            }
+        }
         Operation::HashJoin(_) => EqpDetail::HashJoin {
             table: eqp_table,
             join,

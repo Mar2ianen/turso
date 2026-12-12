@@ -6,9 +6,11 @@ mod vtab_xconnect;
 use crate::index_method::backing_btree::BackingBtreeIndexMethod;
 #[cfg(all(feature = "fts", not(target_family = "wasm")))]
 use crate::index_method::fts::{FtsIndexMethod, FTS_INDEX_METHOD_NAME};
+use crate::index_method::toy_vector_dense::VectorDenseIndexMethod;
 use crate::index_method::toy_vector_sparse_ivf::VectorSparseInvertedIndexMethod;
 use crate::index_method::{
-    BACKING_BTREE_INDEX_METHOD_NAME, TOY_VECTOR_SPARSE_IVF_INDEX_METHOD_NAME,
+    BACKING_BTREE_INDEX_METHOD_NAME, TOY_VECTOR_DENSE_INDEX_METHOD_NAME,
+    TOY_VECTOR_SPARSE_IVF_INDEX_METHOD_NAME,
 };
 use crate::namespace::NamespaceId;
 use crate::schema::{Schema, Table};
@@ -335,6 +337,10 @@ impl Database {
             index_methods.insert(
                 BACKING_BTREE_INDEX_METHOD_NAME.to_string(),
                 Arc::new(BackingBtreeIndexMethod),
+            );
+            index_methods.insert(
+                TOY_VECTOR_DENSE_INDEX_METHOD_NAME.to_string(),
+                Arc::new(VectorDenseIndexMethod),
             );
             #[cfg(all(feature = "fts", not(target_family = "wasm")))]
             index_methods.insert(FTS_INDEX_METHOD_NAME.to_string(), Arc::new(FtsIndexMethod));
