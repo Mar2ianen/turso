@@ -27,6 +27,7 @@ Statuses: TODO / CLAIMED / BLOCKED / REVIEW / VERIFIED. Claim in a coordinated u
 | T20 | MVCC/recovery | T00,T01 for final verification | REVIEW |
 | T21 | Observability | T00 | REVIEW |
 | T22 | NedoBot | T00,T01,T11,T12,T20 for production | TODO |
+| T23 | Downstream apps | T00 (integration measured at 8643744a0c) | REVIEW |
 
 Dependencies are gates for completion, not a ban on early independent research. Re-run affected workloads after integration. T19 and T21 do not block T22.
 
@@ -73,3 +74,4 @@ Coordination log:
 - T09/T15/T18: reviews APPROVE-WITH-FIXES; fixes pushed (t09 debe69bb93, t15 d6a13f2f86, t18 b3c574ad47 + t06 gating 5ddd4f2b43; stable --all-features verified on t06/t18; AVX-512 probe executed PROBE-OK on Zen5+Zen4, NEON qemu PROBE-OK, WASM node PROBE-OK). T07 re-review APPROVE-WITH-FIXES fixes in 34d4636e80. All remain REVIEW.
 - INTEGRATION: merged t06 gating, t18 multi-arch+fixes, t09, t15 (conflicts: core/lib.rs avx512 attr, benches/Cargo.toml — resolved keeping all entries); stable --all-features check PASS; plan_cache 12 PASS + vector slices 18 PASS in integration; pushed 8643744a0c.
 - T10: audit done (new dense index method toy_vector_dense plan; planner recognition exists, no optimizer changes needed; exact-by-default contract + EQP disclosure). Implementation next, stacked on t09 tip.
+- T23: slice 1 pushed on t23-downstream-apps (908241a5af base); Toasty/Burn/Readest/Cognee measured fork-vs-upstream-pin-vs-app-pinned (see T23 report); Cheers format-flip gate PASS on fork; review APPROVE-WITH-FIXES applied. Spice excluded (no Turso dep), Probe deferred (API migration). Evidence fork-work/reports/T23-downstream-apps.md.

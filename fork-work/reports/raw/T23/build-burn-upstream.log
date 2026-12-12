@@ -1,0 +1,32 @@
+    Updating crates.io index
+     Locking 376 packages to latest compatible versions
+      Adding generic-array v0.14.7 (available: v0.14.9)
+   Compiling proc-macro2 v1.0.107
+   Compiling unicode-ident v1.0.27
+   Compiling quote v1.0.47
+   Compiling cfg-if v1.0.5
+   Compiling libc v0.2.191
+   Compiling memchr v2.8.4
+error: failed to write `/tmp/opencode/downstream-apps/target-burn-upstream/release/build/quote-6a0b13dda2211c58/output`
+
+Caused by:
+  Disk quota exceeded (os error 122)
+warning: build failed, waiting for other jobs to finish...
+error: linking with `cc` failed: exit status: 1
+  |
+  = note:  "cc" "-m64" "/tmp/opencode/downstream-apps/target-burn-upstream/release/build/proc-macro2-22466f54981ff9f0/rustc5wxS62/symbols.o" "<3 object files omitted>" "-Wl,--as-needed" "-Wl,-Bstatic" "<sysroot>/lib/rustlib/x86_64-unknown-linux-gnu/lib/{libstd-*,libpanic_unwind-*,libobject-*,libmemchr-*,libaddr2line-*,libgimli-*,libcfg_if-*,librustc_demangle-*,libstd_detect-*,libhashbrown-*,librustc_std_workspace_alloc-*,libminiz_oxide-*,libadler2-*,libunwind-*,liblibc-*,librustc_std_workspace_core-*,liballoc-*,libcore-*,libcompiler_builtins-*}.rlib" "-Wl,-Bdynamic" "-lgcc_s" "-lutil" "-lrt" "-lpthread" "-lm" "-ldl" "-lc" "-L" "/tmp/opencode/downstream-apps/target-burn-upstream/release/build/proc-macro2-22466f54981ff9f0/rustc5wxS62/raw-dylibs" "-B<sysroot>/lib/rustlib/x86_64-unknown-linux-gnu/bin/gcc-ld" "-fuse-ld=lld" "-Wl,--eh-frame-hdr" "-Wl,-z,noexecstack" "-L" "<sysroot>/lib/rustlib/x86_64-unknown-linux-gnu/lib" "-o" "/tmp/opencode/downstream-apps/target-burn-upstream/release/build/proc-macro2-22466f54981ff9f0/build_script_build-22466f54981ff9f0" "-Wl,--gc-sections" "-pie" "-Wl,-z,relro,-z,now" "-Wl,--strip-debug" "-nodefaultlibs"
+  = note: some arguments are omitted. use `--verbose` to show all linker arguments
+  = note: PLEASE submit a bug report to https://github.com/llvm/llvm-project/issues/ and include the crash backtrace and instructions to reproduce the bug.
+          LLVM ERROR: IO failure on output stream: Disk quota exceeded
+          collect2: error: ld returned 1 exit status
+          
+
+error: could not compile `proc-macro2` (build script) due to 1 previous error
+rustc-LLVM ERROR: IO failure on output stream: Disk quota exceeded
+error: could not compile `libc` (build script)
+
+Caused by:
+  process didn't exit successfully: `/home/arch/.rustup/toolchains/1.95.0-x86_64-unknown-linux-gnu/bin/rustc --crate-name build_script_build --edition=2021 /home/arch/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/libc-0.2.191/build.rs --error-format=json --json=diagnostic-rendered-ansi,artifacts,future-incompat --crate-type bin --emit=dep-info,link -C embed-bitcode=no --allow=unused_qualifications '--warn=clippy::unnecessary_semicolon' '--allow=clippy::unnecessary_cast' '--warn=clippy::ptr_as_ptr' '--allow=clippy::non_minimal_cfg' '--allow=clippy::missing_safety_doc' '--warn=clippy::map_unwrap_or' '--warn=clippy::manual_assert' '--allow=clippy::identity_op' '--warn=clippy::explicit_iter_loop' -C debug-assertions=off --cfg 'feature="default"' --cfg 'feature="std"' --check-cfg 'cfg(docsrs,test)' --check-cfg 'cfg(feature, values("align", "const-extern-fn", "default", "extra_traits", "rustc-dep-of-std", "rustc-std-workspace-core", "std", "use_std"))' -C metadata=b1dc221d7e1b7e26 -C extra-filename=-6385557f55930f44 --out-dir /tmp/opencode/downstream-apps/target-burn-upstream/release/build/libc-6385557f55930f44 -C strip=debuginfo -L dependency=/tmp/opencode/downstream-apps/target-burn-upstream/release/deps --cap-lints allow` (exit status: 101)
+error: failed to write to `/tmp/opencode/downstream-apps/target-burn-upstream/release/deps/rmetanKXTId/full.rmeta`: Disk quota exceeded (os error 122)
+
+error: could not compile `memchr` (lib) due to 1 previous error

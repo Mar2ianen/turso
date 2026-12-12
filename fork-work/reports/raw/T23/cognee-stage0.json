@@ -1,0 +1,290 @@
+{
+  "provenance": {
+    "spec": "cognee-stage0-v163-wal",
+    "host": {
+      "uname": "Linux x86_64",
+      "cpu": "AMD Ryzen 5 5600X 6-Core Processor",
+      "nproc": 12
+    },
+    "repeats": 7,
+    "variants": [
+      {
+        "name": "app-pinned",
+        "cwd": "/home/arch/turso-work/.downstream/cognee",
+        "turso_dir": null,
+        "turso_rev": null,
+        "app_rev": "0a2853d3a59d8cb6a4daadf78f2a5fac8a39d7f2"
+      },
+      {
+        "name": "upstream-pin",
+        "cwd": "/home/arch/turso-work/.downstream/cognee",
+        "turso_dir": "/home/arch/turso-work/turso",
+        "turso_rev": "908241a5afdd22cee70e85572c4fa262070385e7",
+        "app_rev": "0a2853d3a59d8cb6a4daadf78f2a5fac8a39d7f2"
+      },
+      {
+        "name": "fork-integration",
+        "cwd": "/home/arch/turso-work/.downstream/cognee",
+        "turso_dir": "/home/arch/turso-work/wt/integration",
+        "turso_rev": "8643744a0c23085e76d82ea4b0203b6aead635e0",
+        "app_rev": "0a2853d3a59d8cb6a4daadf78f2a5fac8a39d7f2"
+      }
+    ]
+  },
+  "runs": [
+    {
+      "exit_code": 0,
+      "wall_s": 3.6399582060003013,
+      "child_maxrss_kib": 123256,
+      "user_s": 5.128632,
+      "sys_s": 0.08416799999999999,
+      "phase": "bench",
+      "variant": "app-pinned",
+      "repeat": 0,
+      "outputs": {}
+    },
+    {
+      "exit_code": 0,
+      "wall_s": 2.0329434249997576,
+      "child_maxrss_kib": 123712,
+      "user_s": 3.496368,
+      "sys_s": 0.094997,
+      "phase": "bench",
+      "variant": "upstream-pin",
+      "repeat": 0,
+      "outputs": {}
+    },
+    {
+      "exit_code": 0,
+      "wall_s": 2.0184252050003124,
+      "child_maxrss_kib": 117884,
+      "user_s": 3.492567,
+      "sys_s": 0.093622,
+      "phase": "bench",
+      "variant": "fork-integration",
+      "repeat": 0,
+      "outputs": {}
+    },
+    {
+      "exit_code": 0,
+      "wall_s": 3.6443018770005438,
+      "child_maxrss_kib": 123808,
+      "user_s": 5.111633,
+      "sys_s": 0.102824,
+      "phase": "bench",
+      "variant": "app-pinned",
+      "repeat": 1,
+      "outputs": {}
+    },
+    {
+      "exit_code": 0,
+      "wall_s": 2.0677298169994174,
+      "child_maxrss_kib": 124176,
+      "user_s": 3.515874,
+      "sys_s": 0.09441,
+      "phase": "bench",
+      "variant": "upstream-pin",
+      "repeat": 1,
+      "outputs": {}
+    },
+    {
+      "exit_code": 0,
+      "wall_s": 2.1202543580002384,
+      "child_maxrss_kib": 117984,
+      "user_s": 3.518003,
+      "sys_s": 0.07946299999999999,
+      "phase": "bench",
+      "variant": "fork-integration",
+      "repeat": 1,
+      "outputs": {}
+    },
+    {
+      "exit_code": 0,
+      "wall_s": 3.682204595999792,
+      "child_maxrss_kib": 123248,
+      "user_s": 5.104838,
+      "sys_s": 0.10342,
+      "phase": "bench",
+      "variant": "app-pinned",
+      "repeat": 2,
+      "outputs": {}
+    },
+    {
+      "exit_code": 0,
+      "wall_s": 2.148074421002093,
+      "child_maxrss_kib": 123928,
+      "user_s": 3.502642,
+      "sys_s": 0.09551,
+      "phase": "bench",
+      "variant": "upstream-pin",
+      "repeat": 2,
+      "outputs": {}
+    },
+    {
+      "exit_code": 0,
+      "wall_s": 2.1458217979998153,
+      "child_maxrss_kib": 117904,
+      "user_s": 3.523778,
+      "sys_s": 0.088277,
+      "phase": "bench",
+      "variant": "fork-integration",
+      "repeat": 2,
+      "outputs": {}
+    },
+    {
+      "exit_code": 0,
+      "wall_s": 3.6848975459979556,
+      "child_maxrss_kib": 123828,
+      "user_s": 5.028882,
+      "sys_s": 0.103515,
+      "phase": "bench",
+      "variant": "app-pinned",
+      "repeat": 3,
+      "outputs": {}
+    },
+    {
+      "exit_code": 0,
+      "wall_s": 2.149866452000424,
+      "child_maxrss_kib": 123920,
+      "user_s": 3.524381,
+      "sys_s": 0.080234,
+      "phase": "bench",
+      "variant": "upstream-pin",
+      "repeat": 3,
+      "outputs": {}
+    },
+    {
+      "exit_code": 0,
+      "wall_s": 2.1406230779975886,
+      "child_maxrss_kib": 118036,
+      "user_s": 3.503501,
+      "sys_s": 0.09074,
+      "phase": "bench",
+      "variant": "fork-integration",
+      "repeat": 3,
+      "outputs": {}
+    },
+    {
+      "exit_code": 0,
+      "wall_s": 3.723443637998571,
+      "child_maxrss_kib": 123716,
+      "user_s": 5.130506,
+      "sys_s": 0.09232599999999999,
+      "phase": "bench",
+      "variant": "app-pinned",
+      "repeat": 4,
+      "outputs": {}
+    },
+    {
+      "exit_code": 0,
+      "wall_s": 2.1233655319992977,
+      "child_maxrss_kib": 124128,
+      "user_s": 3.4882109999999997,
+      "sys_s": 0.091834,
+      "phase": "bench",
+      "variant": "upstream-pin",
+      "repeat": 4,
+      "outputs": {}
+    },
+    {
+      "exit_code": 0,
+      "wall_s": 2.1439566320004815,
+      "child_maxrss_kib": 117716,
+      "user_s": 3.517077,
+      "sys_s": 0.087875,
+      "phase": "bench",
+      "variant": "fork-integration",
+      "repeat": 4,
+      "outputs": {}
+    },
+    {
+      "exit_code": 0,
+      "wall_s": 3.6949236180007574,
+      "child_maxrss_kib": 123372,
+      "user_s": 5.10133,
+      "sys_s": 0.113508,
+      "phase": "bench",
+      "variant": "app-pinned",
+      "repeat": 5,
+      "outputs": {}
+    },
+    {
+      "exit_code": 0,
+      "wall_s": 2.1713700350010186,
+      "child_maxrss_kib": 123620,
+      "user_s": 3.535446,
+      "sys_s": 0.092877,
+      "phase": "bench",
+      "variant": "upstream-pin",
+      "repeat": 5,
+      "outputs": {}
+    },
+    {
+      "exit_code": 0,
+      "wall_s": 2.147051111001929,
+      "child_maxrss_kib": 117904,
+      "user_s": 3.505878,
+      "sys_s": 0.09382499999999999,
+      "phase": "bench",
+      "variant": "fork-integration",
+      "repeat": 5,
+      "outputs": {}
+    },
+    {
+      "exit_code": 0,
+      "wall_s": 3.6878598559997045,
+      "child_maxrss_kib": 123484,
+      "user_s": 5.108663,
+      "sys_s": 0.10703399999999999,
+      "phase": "bench",
+      "variant": "app-pinned",
+      "repeat": 6,
+      "outputs": {}
+    },
+    {
+      "exit_code": 0,
+      "wall_s": 2.0365976079992834,
+      "child_maxrss_kib": 124240,
+      "user_s": 3.518158,
+      "sys_s": 0.07707499999999999,
+      "phase": "bench",
+      "variant": "upstream-pin",
+      "repeat": 6,
+      "outputs": {}
+    },
+    {
+      "exit_code": 0,
+      "wall_s": 2.029858288999094,
+      "child_maxrss_kib": 117820,
+      "user_s": 3.504204,
+      "sys_s": 0.09603099999999999,
+      "phase": "bench",
+      "variant": "fork-integration",
+      "repeat": 6,
+      "outputs": {}
+    }
+  ],
+  "summary": {
+    "app-pinned": {
+      "ok_repeats": 7,
+      "wall_median_s": 3.6848975459979556,
+      "wall_min_s": 3.6399582060003013,
+      "wall_max_s": 3.723443637998571,
+      "child_maxrss_mib_max": 120.92578125
+    },
+    "upstream-pin": {
+      "ok_repeats": 7,
+      "wall_median_s": 2.1233655319992977,
+      "wall_min_s": 2.0329434249997576,
+      "wall_max_s": 2.1713700350010186,
+      "child_maxrss_mib_max": 121.328125
+    },
+    "fork-integration": {
+      "ok_repeats": 7,
+      "wall_median_s": 2.1406230779975886,
+      "wall_min_s": 2.0184252050003124,
+      "wall_max_s": 2.147051111001929,
+      "child_maxrss_mib_max": 115.26953125
+    }
+  }
+}

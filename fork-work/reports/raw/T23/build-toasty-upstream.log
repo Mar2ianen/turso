@@ -1,0 +1,169 @@
+    Updating crates.io index
+     Locking 386 packages to latest compatible versions
+      Adding generic-array v0.14.7 (available: v0.14.9)
+   Compiling proc-macro2 v1.0.107
+   Compiling either v1.19.0
+   Compiling turso_ext v0.9.0-pre.8 (/home/arch/turso-work/turso/extensions/core)
+   Compiling turso_core v0.9.0-pre.8 (/home/arch/turso-work/turso/core)
+   Compiling anodized-logic v0.5.1
+   Compiling which v4.4.2
+   Compiling itertools v0.12.1
+   Compiling toasty-macros v0.12.0 (/tmp/opencode/downstream-apps/toasty-upstream/crates/toasty-macros)
+   Compiling toasty v0.12.0 (/tmp/opencode/downstream-apps/toasty-upstream/crates/toasty)
+   Compiling quote v1.0.47
+   Compiling syn v3.0.10
+   Compiling syn v2.0.119
+   Compiling anodized-core v0.5.1
+   Compiling prettyplease v0.2.37
+   Compiling synstructure v0.14.0
+   Compiling bindgen v0.69.5
+   Compiling miette-derive v7.6.0
+   Compiling turso_macros v0.9.0-pre.8 (/home/arch/turso-work/turso/macros)
+   Compiling zerofrom-derive v0.1.8
+   Compiling yoke-derive v0.8.4
+   Compiling zerofrom v0.1.8
+   Compiling zerovec-derive v0.11.7
+   Compiling yoke v0.8.4
+   Compiling displaydoc v0.2.7
+   Compiling zerovec v0.11.9
+   Compiling tracing-attributes v0.1.32
+   Compiling serde_derive v1.0.230
+   Compiling tinystr v0.8.5
+   Compiling potential_utf v0.1.6
+   Compiling icu_locale_core v2.4.0
+   Compiling zerotrie v0.2.5
+   Compiling icu_provider v2.4.0
+   Compiling tracing v0.1.44
+   Compiling ref-cast-impl v1.0.27
+   Compiling icu_collections v2.4.0
+   Compiling thiserror-impl v2.0.21
+   Compiling bytemuck_derive v1.12.1
+   Compiling tokio-macros v2.7.2
+   Compiling thiserror v2.0.21
+   Compiling strum_macros v0.26.4
+   Compiling tokio v1.54.2
+   Compiling bytemuck v1.25.2
+   Compiling icu_locale_fallback v2.4.0
+   Compiling miette v7.6.0
+   Compiling strum v0.26.3
+   Compiling turso_ast v0.9.0-pre.8 (/home/arch/turso-work/turso/ast)
+   Compiling icu_properties v2.4.0
+   Compiling icu_normalizer v2.4.0
+   Compiling tracing-subscriber v0.3.23
+   Compiling serde v1.0.230
+   Compiling async-trait v0.1.92
+   Compiling aristo-macros v0.4.1
+   Compiling anodized-macros v0.5.1
+   Compiling aristo v0.4.1
+   Compiling bit-vec v0.10.2
+   Compiling anodized v0.5.1
+   Compiling icu_collator v2.4.1
+   Compiling icu_locale v2.4.0
+   Compiling roaring v0.11.5
+   Compiling pack1 v1.1.0
+   Compiling ref-cast v1.0.27
+   Compiling fluent-uri v0.4.1
+   Compiling bit-set v0.11.1
+   Compiling tokio-stream v0.1.19
+   Compiling turso_parser v0.9.0-pre.8 (/home/arch/turso-work/turso/sqlite/parser)
+   Compiling turso_sdk_kit v0.9.0-pre.8 (/home/arch/turso-work/turso/sdk-kit)
+   Compiling toasty-core v0.12.0 (/tmp/opencode/downstream-apps/toasty-upstream/crates/toasty-core)
+   Compiling tracing-appender v0.2.5
+   Compiling turso_sdk_kit_macros v0.9.0-pre.8 (/home/arch/turso-work/turso/sdk-kit-macros)
+   Compiling deadpool-runtime v0.3.1
+   Compiling deadpool v0.13.1
+   Compiling toasty-sql v0.12.0 (/tmp/opencode/downstream-apps/toasty-upstream/crates/toasty-sql)
+warning: methods `move_to_root` and `indexbtree_move_to_unpacked` are never used
+    --> /home/arch/turso-work/turso/core/storage/btree.rs:2024:8
+     |
+1291 | impl BTreeCursor {
+     | ---------------- methods in this implementation
+...
+2024 |     fn move_to_root(&mut self) -> Result<Option<Completion>> {
+     |        ^^^^^^^^^^^^
+...
+2314 |     fn indexbtree_move_to_unpacked(
+     |        ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+     |
+     = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: struct `CursorWorkCounters` is never constructed
+  --> /home/arch/turso-work/turso/core/vdbe/metrics.rs:71:12
+   |
+71 | pub struct CursorWorkCounters {
+   |            ^^^^^^^^^^^^^^^^^^
+
+warning: function pointer comparisons do not produce meaningful results since their addresses are not guaranteed to be unique
+    --> /home/arch/turso-work/turso/core/types.rs:1000:5
+     |
+ 995 | #[derive(Debug, Clone, PartialEq)]
+     |                        --------- in this derive macro expansion
+...
+1000 |     pub step_fn: StepFunction,
+     |     ^^^^^^^^^^^^^^^^^^^^^^^^^
+     |
+     = note: the address of the same function can vary between different codegen units
+     = note: furthermore, different functions could have the same address after being merged together
+     = note: for more information visit <https://doc.rust-lang.org/nightly/core/ptr/fn.fn_addr_eq.html>
+     = note: `#[warn(unpredictable_function_pointer_comparisons)]` on by default
+
+warning: function pointer comparisons do not produce meaningful results since their addresses are not guaranteed to be unique
+    --> /home/arch/turso-work/turso/core/types.rs:1001:5
+     |
+ 995 | #[derive(Debug, Clone, PartialEq)]
+     |                        --------- in this derive macro expansion
+...
+1001 |     pub finalize_fn: FinalizeFunction,
+     |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+     |
+     = note: the address of the same function can vary between different codegen units
+     = note: furthermore, different functions could have the same address after being merged together
+     = note: for more information visit <https://doc.rust-lang.org/nightly/core/ptr/fn.fn_addr_eq.html>
+
+warning: function pointer comparisons do not produce meaningful results since their addresses are not guaranteed to be unique
+    --> /home/arch/turso-work/turso/core/types.rs:1002:5
+     |
+ 995 | #[derive(Debug, Clone, PartialEq)]
+     |                        --------- in this derive macro expansion
+...
+1002 |     pub aggregate_destructor: Option<ContextDestructor>,
+     |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+     |
+     = note: the address of the same function can vary between different codegen units
+     = note: furthermore, different functions could have the same address after being merged together
+     = note: for more information visit <https://doc.rust-lang.org/nightly/core/ptr/fn.fn_addr_eq.html>
+
+warning: function pointer comparisons do not produce meaningful results since their addresses are not guaranteed to be unique
+    --> /home/arch/turso-work/turso/core/types.rs:1003:5
+     |
+ 995 | #[derive(Debug, Clone, PartialEq)]
+     |                        --------- in this derive macro expansion
+...
+1003 |     pub value_destructor: Option<ValueDestructor>,
+     |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+     |
+     = note: the address of the same function can vary between different codegen units
+     = note: furthermore, different functions could have the same address after being merged together
+     = note: for more information visit <https://doc.rust-lang.org/nightly/core/ptr/fn.fn_addr_eq.html>
+
+warning: hiding a lifetime that's elided elsewhere is confusing
+  --> /home/arch/turso-work/turso/core/vector/operations/text.rs:60:56
+   |
+60 | pub fn vector_from_text(vector_type: VectorType, text: &str) -> Result<Vector> {
+   |                                                        ^^^^            ^^^^^^ the same lifetime is hidden here
+   |                                                        |
+   |                                                        the lifetime is elided here
+   |
+   = help: the same lifetime is referred to in inconsistent ways, making the signature confusing
+   = note: `#[warn(mismatched_lifetime_syntaxes)]` on by default
+help: use `'_` for type paths
+   |
+60 | pub fn vector_from_text(vector_type: VectorType, text: &str) -> Result<Vector<'_>> {
+   |                                                                              ++++
+
+   Compiling turso_sqlite v0.9.0-pre.8 (/home/arch/turso-work/turso/sqlite/frontend)
+warning: `turso_core` (lib) generated 7 warnings (run `cargo fix --lib -p turso_core` to apply 1 suggestion)
+   Compiling turso v0.9.0-pre.8 (/home/arch/turso-work/turso/bindings/rust)
+   Compiling toasty-driver-turso v0.12.0 (/tmp/opencode/downstream-apps/toasty-upstream/crates/toasty-driver-turso)
+   Compiling t23-toasty-workload v0.1.0 (/tmp/opencode/downstream-apps/workloads/upstream)
+    Finished `release` profile [optimized] target(s) in 1m 26s

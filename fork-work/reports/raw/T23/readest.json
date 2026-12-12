@@ -1,0 +1,290 @@
+{
+  "provenance": {
+    "spec": "readest-like-fts-30books",
+    "host": {
+      "uname": "Linux x86_64",
+      "cpu": "AMD Ryzen 5 5600X 6-Core Processor",
+      "nproc": 12
+    },
+    "repeats": 7,
+    "variants": [
+      {
+        "name": "app-pinned",
+        "cwd": "/tmp/opencode/downstream-apps/tauri-plugin-turso",
+        "turso_dir": "/tmp/opencode/downstream-apps/tauri-plugin-turso",
+        "turso_rev": "1b974a3afaae0a0726e17593d5e37f47b850dacb",
+        "app_rev": "1b974a3afaae0a0726e17593d5e37f47b850dacb"
+      },
+      {
+        "name": "upstream-pin",
+        "cwd": "/tmp/opencode/downstream-apps/tauri-plugin-turso",
+        "turso_dir": "/home/arch/turso-work/turso",
+        "turso_rev": "908241a5afdd22cee70e85572c4fa262070385e7",
+        "app_rev": "1b974a3afaae0a0726e17593d5e37f47b850dacb"
+      },
+      {
+        "name": "fork-integration",
+        "cwd": "/tmp/opencode/downstream-apps/tauri-plugin-turso",
+        "turso_dir": "/home/arch/turso-work/wt/integration",
+        "turso_rev": "8643744a0c23085e76d82ea4b0203b6aead635e0",
+        "app_rev": "1b974a3afaae0a0726e17593d5e37f47b850dacb"
+      }
+    ]
+  },
+  "runs": [
+    {
+      "exit_code": 0,
+      "wall_s": 0.43925133000084315,
+      "child_maxrss_kib": 43940,
+      "user_s": 0.419728,
+      "sys_s": 0.01805,
+      "phase": "bench",
+      "variant": "app-pinned",
+      "repeat": 0,
+      "outputs": {}
+    },
+    {
+      "exit_code": 0,
+      "wall_s": 0.37620312299986836,
+      "child_maxrss_kib": 41252,
+      "user_s": 0.36258399999999996,
+      "sys_s": 0.013016999999999999,
+      "phase": "bench",
+      "variant": "upstream-pin",
+      "repeat": 0,
+      "outputs": {}
+    },
+    {
+      "exit_code": 0,
+      "wall_s": 0.34224250000079337,
+      "child_maxrss_kib": 40984,
+      "user_s": 0.32719,
+      "sys_s": 0.014450999999999999,
+      "phase": "bench",
+      "variant": "fork-integration",
+      "repeat": 0,
+      "outputs": {}
+    },
+    {
+      "exit_code": 0,
+      "wall_s": 0.44109053799911635,
+      "child_maxrss_kib": 44304,
+      "user_s": 0.420182,
+      "sys_s": 0.019988,
+      "phase": "bench",
+      "variant": "app-pinned",
+      "repeat": 1,
+      "outputs": {}
+    },
+    {
+      "exit_code": 0,
+      "wall_s": 0.3727467019998585,
+      "child_maxrss_kib": 41200,
+      "user_s": 0.36066,
+      "sys_s": 0.011419,
+      "phase": "bench",
+      "variant": "upstream-pin",
+      "repeat": 1,
+      "outputs": {}
+    },
+    {
+      "exit_code": 0,
+      "wall_s": 0.34094103799907316,
+      "child_maxrss_kib": 40884,
+      "user_s": 0.326442,
+      "sys_s": 0.014001,
+      "phase": "bench",
+      "variant": "fork-integration",
+      "repeat": 1,
+      "outputs": {}
+    },
+    {
+      "exit_code": 0,
+      "wall_s": 0.43847166299929086,
+      "child_maxrss_kib": 41304,
+      "user_s": 0.416483,
+      "sys_s": 0.020954,
+      "phase": "bench",
+      "variant": "app-pinned",
+      "repeat": 2,
+      "outputs": {}
+    },
+    {
+      "exit_code": 0,
+      "wall_s": 0.37484704300004523,
+      "child_maxrss_kib": 41308,
+      "user_s": 0.355176,
+      "sys_s": 0.019035,
+      "phase": "bench",
+      "variant": "upstream-pin",
+      "repeat": 2,
+      "outputs": {}
+    },
+    {
+      "exit_code": 0,
+      "wall_s": 0.3439151040001889,
+      "child_maxrss_kib": 37268,
+      "user_s": 0.329447,
+      "sys_s": 0.014055,
+      "phase": "bench",
+      "variant": "fork-integration",
+      "repeat": 2,
+      "outputs": {}
+    },
+    {
+      "exit_code": 0,
+      "wall_s": 0.4375114599988592,
+      "child_maxrss_kib": 44024,
+      "user_s": 0.41573299999999996,
+      "sys_s": 0.020971999999999998,
+      "phase": "bench",
+      "variant": "app-pinned",
+      "repeat": 3,
+      "outputs": {}
+    },
+    {
+      "exit_code": 0,
+      "wall_s": 0.37525119299971266,
+      "child_maxrss_kib": 41228,
+      "user_s": 0.35772899999999996,
+      "sys_s": 0.017172,
+      "phase": "bench",
+      "variant": "upstream-pin",
+      "repeat": 3,
+      "outputs": {}
+    },
+    {
+      "exit_code": 0,
+      "wall_s": 0.3428152649994445,
+      "child_maxrss_kib": 41392,
+      "user_s": 0.325131,
+      "sys_s": 0.016992999999999998,
+      "phase": "bench",
+      "variant": "fork-integration",
+      "repeat": 3,
+      "outputs": {}
+    },
+    {
+      "exit_code": 0,
+      "wall_s": 0.4389971799992054,
+      "child_maxrss_kib": 44488,
+      "user_s": 0.423236,
+      "sys_s": 0.014931,
+      "phase": "bench",
+      "variant": "app-pinned",
+      "repeat": 4,
+      "outputs": {}
+    },
+    {
+      "exit_code": 0,
+      "wall_s": 0.37458743899878755,
+      "child_maxrss_kib": 41092,
+      "user_s": 0.352572,
+      "sys_s": 0.021322999999999998,
+      "phase": "bench",
+      "variant": "upstream-pin",
+      "repeat": 4,
+      "outputs": {}
+    },
+    {
+      "exit_code": 0,
+      "wall_s": 0.3413086260006821,
+      "child_maxrss_kib": 41444,
+      "user_s": 0.32273599999999997,
+      "sys_s": 0.01803,
+      "phase": "bench",
+      "variant": "fork-integration",
+      "repeat": 4,
+      "outputs": {}
+    },
+    {
+      "exit_code": 0,
+      "wall_s": 0.43947395699979097,
+      "child_maxrss_kib": 42296,
+      "user_s": 0.420514,
+      "sys_s": 0.018054999999999998,
+      "phase": "bench",
+      "variant": "app-pinned",
+      "repeat": 5,
+      "outputs": {}
+    },
+    {
+      "exit_code": 0,
+      "wall_s": 0.3741959009985294,
+      "child_maxrss_kib": 41124,
+      "user_s": 0.353419,
+      "sys_s": 0.019986999999999998,
+      "phase": "bench",
+      "variant": "upstream-pin",
+      "repeat": 5,
+      "outputs": {}
+    },
+    {
+      "exit_code": 0,
+      "wall_s": 0.34371402699980536,
+      "child_maxrss_kib": 41168,
+      "user_s": 0.324186,
+      "sys_s": 0.018833,
+      "phase": "bench",
+      "variant": "fork-integration",
+      "repeat": 5,
+      "outputs": {}
+    },
+    {
+      "exit_code": 0,
+      "wall_s": 0.4396639710012096,
+      "child_maxrss_kib": 44104,
+      "user_s": 0.42000299999999996,
+      "sys_s": 0.018892,
+      "phase": "bench",
+      "variant": "app-pinned",
+      "repeat": 6,
+      "outputs": {}
+    },
+    {
+      "exit_code": 0,
+      "wall_s": 0.37374579400056973,
+      "child_maxrss_kib": 40892,
+      "user_s": 0.35828099999999996,
+      "sys_s": 0.01499,
+      "phase": "bench",
+      "variant": "upstream-pin",
+      "repeat": 6,
+      "outputs": {}
+    },
+    {
+      "exit_code": 0,
+      "wall_s": 0.34522470199954114,
+      "child_maxrss_kib": 41516,
+      "user_s": 0.324608,
+      "sys_s": 0.020135999999999998,
+      "phase": "bench",
+      "variant": "fork-integration",
+      "repeat": 6,
+      "outputs": {}
+    }
+  ],
+  "summary": {
+    "app-pinned": {
+      "ok_repeats": 7,
+      "wall_median_s": 0.43925133000084315,
+      "wall_min_s": 0.4375114599988592,
+      "wall_max_s": 0.44109053799911635,
+      "child_maxrss_mib_max": 43.4453125
+    },
+    "upstream-pin": {
+      "ok_repeats": 7,
+      "wall_median_s": 0.37458743899878755,
+      "wall_min_s": 0.3727467019998585,
+      "wall_max_s": 0.37620312299986836,
+      "child_maxrss_mib_max": 40.33984375
+    },
+    "fork-integration": {
+      "ok_repeats": 7,
+      "wall_median_s": 0.3428152649994445,
+      "wall_min_s": 0.34094103799907316,
+      "wall_max_s": 0.34522470199954114,
+      "child_maxrss_mib_max": 40.54296875
+    }
+  }
+}

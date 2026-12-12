@@ -1,0 +1,36 @@
+   Compiling t23-toasty-workload v0.1.0 (/tmp/opencode/downstream-apps/workloads/apppinned)
+error[E0433]: cannot find module or crate `turso` in this scope
+   --> src/main.rs:161:29
+    |
+161 | ...                   turso::Value::Integer(v) => {
+    |                       ^^^^^ use of unresolved module or unlinked crate `turso`
+    |
+    = help: if you wanted to use a crate named `turso`, use `cargo add turso` to add it to your `Cargo.toml`
+
+error[E0433]: cannot find module or crate `turso` in this scope
+   --> src/main.rs:164:29
+    |
+164 | ...                   turso::Value::Real(v) => {
+    |                       ^^^^^ use of unresolved module or unlinked crate `turso`
+    |
+    = help: if you wanted to use a crate named `turso`, use `cargo add turso` to add it to your `Cargo.toml`
+
+error[E0433]: cannot find module or crate `turso` in this scope
+   --> src/main.rs:143:24
+    |
+143 |         let turso_db = turso::Builder::new_local(&db_path)
+    |                        ^^^^^ use of unresolved module or unlinked crate `turso`
+    |
+    = help: if you wanted to use a crate named `turso`, use `cargo add turso` to add it to your `Cargo.toml`
+help: consider importing this struct
+    |
+  5 + use std::thread::Builder;
+    |
+help: if you import `Builder`, refer to it directly
+    |
+143 -         let turso_db = turso::Builder::new_local(&db_path)
+143 +         let turso_db = Builder::new_local(&db_path)
+    |
+
+For more information about this error, try `rustc --explain E0433`.
+error: could not compile `t23-toasty-workload` (bin "t23-toasty-workload") due to 3 previous errors

@@ -1,0 +1,48 @@
+........................................................................ [ 27%]
+........................................................................ [ 54%]
+........................................................................ [ 81%]
+................................................                         [100%]
+=============================== warnings summary ===============================
+cognee/infrastructure/databases/graph/config.py:47
+  /home/arch/turso-work/.downstream/cognee/cognee/infrastructure/databases/graph/config.py:47: PydanticDeprecatedSince20: Using extra keyword arguments on `Field` is deprecated and will be removed. Use `json_schema_extra` instead. (Extra keys: 'env'). Deprecated in Pydantic V2.0 to be removed in V3.0. See Pydantic V2 Migration Guide at https://errors.pydantic.dev/2.13/migration/
+    graph_database_provider: str = Field("ladybug", env="GRAPH_DATABASE_PROVIDER")
+
+cognee/infrastructure/databases/graph/config.py:65
+  /home/arch/turso-work/.downstream/cognee/cognee/infrastructure/databases/graph/config.py:65: PydanticDeprecatedSince20: Using extra keyword arguments on `Field` is deprecated and will be removed. Use `json_schema_extra` instead. (Extra keys: 'env'). Deprecated in Pydantic V2.0 to be removed in V3.0. See Pydantic V2 Migration Guide at https://errors.pydantic.dev/2.13/migration/
+    kuzu_num_threads: int = Field(0, env="KUZU_NUM_THREADS")
+
+cognee/infrastructure/databases/graph/config.py:66
+  /home/arch/turso-work/.downstream/cognee/cognee/infrastructure/databases/graph/config.py:66: PydanticDeprecatedSince20: Using extra keyword arguments on `Field` is deprecated and will be removed. Use `json_schema_extra` instead. (Extra keys: 'env'). Deprecated in Pydantic V2.0 to be removed in V3.0. See Pydantic V2 Migration Guide at https://errors.pydantic.dev/2.13/migration/
+    kuzu_buffer_pool_size: int = Field(DEFAULT_KUZU_BUFFER_POOL_SIZE, env="KUZU_BUFFER_POOL_SIZE")
+
+cognee/infrastructure/databases/graph/config.py:67
+  /home/arch/turso-work/.downstream/cognee/cognee/infrastructure/databases/graph/config.py:67: PydanticDeprecatedSince20: Using extra keyword arguments on `Field` is deprecated and will be removed. Use `json_schema_extra` instead. (Extra keys: 'env'). Deprecated in Pydantic V2.0 to be removed in V3.0. See Pydantic V2 Migration Guide at https://errors.pydantic.dev/2.13/migration/
+    kuzu_max_db_size: int = Field(DEFAULT_KUZU_MAX_DB_SIZE, env="KUZU_MAX_DB_SIZE")
+
+../venvs/cognee-full/lib/python3.11/site-packages/pydantic/_internal/_generate_schema.py:325
+../venvs/cognee-full/lib/python3.11/site-packages/pydantic/_internal/_generate_schema.py:325
+../venvs/cognee-full/lib/python3.11/site-packages/pydantic/_internal/_generate_schema.py:325
+../venvs/cognee-full/lib/python3.11/site-packages/pydantic/_internal/_generate_schema.py:325
+../venvs/cognee-full/lib/python3.11/site-packages/pydantic/_internal/_generate_schema.py:325
+../venvs/cognee-full/lib/python3.11/site-packages/pydantic/_internal/_generate_schema.py:325
+../venvs/cognee-full/lib/python3.11/site-packages/pydantic/_internal/_generate_schema.py:325
+  /home/arch/turso-work/.downstream/venvs/cognee-full/lib/python3.11/site-packages/pydantic/_internal/_generate_schema.py:325: PydanticDeprecatedSince20: `json_encoders` is deprecated. See https://docs.pydantic.dev/2.13/concepts/serialization/#custom-serializers for alternatives. Deprecated in Pydantic V2.0 to be removed in V3.0. See Pydantic V2 Migration Guide at https://errors.pydantic.dev/2.13/migration/
+    warnings.warn(
+
+cognee/tests/unit/infrastructure/databases/turso_backend/test_turso_engine_bugs.py::test_inner_joins_before_a_left_join_keep_every_join_condition
+cognee/tests/unit/infrastructure/databases/relational/test_turso_adapter.py::TestLocalMode::test_create_database_runs_migrations_to_head
+  /home/arch/turso-work/.downstream/venvs/cognee-full/lib/python3.11/site-packages/alembic/config.py:604: DeprecationWarning: No path_separator found in configuration; falling back to legacy splitting on spaces, commas, and colons for prepend_sys_path.  Consider adding path_separator=os to Alembic config.
+    util.warn_deprecated(
+
+cognee/tests/unit/infrastructure/databases/turso_backend/test_turso_engine_bugs.py::test_inner_joins_before_a_left_join_keep_every_join_condition
+cognee/tests/unit/infrastructure/databases/relational/test_turso_adapter.py::TestLocalMode::test_create_database_runs_migrations_to_head
+  /home/arch/turso-work/.downstream/cognee/cognee/alembic/versions/b2c3d4e5f6a7_add_search_history_indexes.py:19: SADeprecationWarning: The from_engine() method on Inspector is deprecated and will be removed in a future release.  Please use the sqlalchemy.inspect() function on an Engine or Connection in order to acquire an Inspector. (deprecated since: 1.4)
+    inspector = Inspector.from_engine(conn)
+
+cognee/tests/unit/infrastructure/databases/turso_backend/test_turso_engine_bugs.py::test_inner_joins_before_a_left_join_keep_every_join_condition
+cognee/tests/unit/infrastructure/databases/relational/test_turso_adapter.py::TestLocalMode::test_create_database_runs_migrations_to_head
+  /home/arch/turso-work/.downstream/cognee/cognee/alembic/versions/d1e2f3a4b5c6_add_pipeline_runs_status_index.py:31: SADeprecationWarning: The from_engine() method on Inspector is deprecated and will be removed in a future release.  Please use the sqlalchemy.inspect() function on an Engine or Connection in order to acquire an Inspector. (deprecated since: 1.4)
+    inspector = Inspector.from_engine(conn)
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+264 passed, 17 warnings in 9.58s

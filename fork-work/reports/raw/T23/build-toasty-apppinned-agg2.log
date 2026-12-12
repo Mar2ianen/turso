@@ -1,0 +1,5 @@
+    Updating crates.io index
+     Locking 391 packages to latest compatible versions
+      Adding generic-array v0.14.7 (available: v0.14.9)
+   Compiling t23-toasty-workload v0.1.0 (/tmp/opencode/downstream-apps/workloads/apppinned)
+    Finished `release` profile [optimized] target(s) in 5.62s
