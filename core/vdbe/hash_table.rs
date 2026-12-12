@@ -708,7 +708,10 @@ impl PartitionBuffer {
         // (measured in the T17 spill attribution).
         self.entries = Vec::new();
         self.mem_used = 0;
-        self.hash_counts.clear();
+        // Same retention rationale as `entries` above: release the
+        // index capacity instead of keeping a spilled partition's
+        // hash set alive after the spill.
+        self.hash_counts = HashMap::default();
     }
 
     const fn is_empty(&self) -> bool {
