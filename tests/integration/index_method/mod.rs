@@ -8080,3 +8080,121 @@ fn test_vector_dense_join_eqp(tmp_db: TempDatabase) {
     );
     assert_that!(plan).has_step_containing("QUERY INDEX METHOD toy_vector_dense (approx)");
 }
+
+#[turso_macros::test]
+fn test_vector_dense_wal_rollback_no_dirty_publish(tmp_db: TempDatabase) {
+    // B1 regression: a segment built from uncommitted writes inside a
+    // WAL write transaction must never be published under the
+    // last-committed snapshot token.
+    let conn = tmp_db.connect_limbo();
+    conn.execute("CREATE TABLE vectors(id INTEGER PRIMARY KEY, embedding)")
+        .unwrap();
+    conn.execute(
+        "CREATE INDEX vectors_idx ON vectors USING toy_vector_dense (embedding) \
+         WITH (oversample = 4, prefix = 2)",
+    )
+    .unwrap();
+    conn.execute(
+        "INSERT INTO vectors VALUES \
+         (1, vector32('[1,0,0,0]')), (2, vector32('[0,1,0,0]')), (3, vector32('[0,0,1,0]'))",
+    )
+    .unwrap();
+    let nearest = |conn: &Arc<turso_core::Connection>| {
+        limbo_exec_rows(
+            conn,
+            "SELECT id FROM vectors \
+             ORDER BY vector_distance_cos(embedding, vector32('[1,0,0,0]')) LIMIT 1",
+        )
+    };
+    assert_eq!(nearest(&conn), vec![row![1]]);
+    // DELETE inside tx + indexed query inside tx, then ROLLBACK:
+    // post-rollback query must still find row 1 (not the poisoned segment).
+    conn.execute("BEGIN").unwrap();
+    conn.execute("DELETE FROM vectors WHERE id = 1").unwrap();
+    assert_eq!(nearest(&conn), vec![row![2]]);
+    conn.execute("ROLLBACK").unwrap();
+    assert_eq!(nearest(&conn), vec![row![1]]);
+
+    // INSERT variant: phantom row must not linger after rollback
+    // (previously: spurious Corrupt from rerank seek).
+    conn.execute("BEGIN").unwrap();
+    conn.execute("INSERT INTO vectors VALUES (4, vector32('[1,0,0,0]'))")
+        .unwrap();
+    assert_eq!(nearest(&conn), vec![row![1]]);
+    conn.execute("ROLLBACK").unwrap();
+    assert_eq!(nearest(&conn), vec![row![1]]);
+}
+
+#[turso_macros::test(mvcc)]
+fn test_vector_dense_mvcc_savepoint_rollback_no_dirty_publish(tmp_db: TempDatabase) {
+    let conn = tmp_db.connect_limbo();
+    conn.execute("CREATE TABLE vectors(id INTEGER PRIMARY KEY, embedding)")
+        .unwrap();
+    conn.execute(
+        "CREATE INDEX vectors_idx ON vectors USING toy_vector_dense (embedding) \
+         WITH (oversample = 4, prefix = 2)",
+    )
+    .unwrap();
+    conn.execute(
+        "INSERT INTO vectors VALUES \
+         (1, vector32('[1,0,0,0]')), (2, vector32('[0,1,0,0]'))",
+    )
+    .unwrap();
+    let nearest = limbo_exec_rows(
+        &conn,
+        "SELECT id FROM vectors \
+         ORDER BY vector_distance_cos(embedding, vector32('[1,0,0,0]')) LIMIT 1",
+    );
+    assert_eq!(nearest, vec![row![1]]);
+    conn.execute("BEGIN").unwrap();
+    conn.execute("SAVEPOINT s1").unwrap();
+    conn.execute("DELETE FROM vectors WHERE id = 1").unwrap();
+    assert_eq!(
+        limbo_exec_rows(
+            &conn,
+            "SELECT id FROM vectors \
+             ORDER BY vector_distance_cos(embedding, vector32('[1,0,0,0]')) LIMIT 1"
+        ),
+        vec![row![2]]
+    );
+    conn.execute("ROLLBACK TO SAVEPOINT s1").unwrap();
+    assert_eq!(
+        limbo_exec_rows(
+            &conn,
+            "SELECT id FROM vectors \
+             ORDER BY vector_distance_cos(embedding, vector32('[1,0,0,0]')) LIMIT 1"
+        ),
+        vec![row![1]]
+    );
+    conn.execute("COMMIT").unwrap();
+}
+
+#[turso_macros::test]
+fn test_vector_dense_eqp_all_metrics(tmp_db: TempDatabase) {
+    let conn = tmp_db.connect_limbo();
+    dense_setup(&conn, "");
+    let q = dense_query_vector(16, 999);
+    for (func, order) in [
+        ("vector_distance_cos", "ASC"),
+        ("vector_distance_l2", "ASC"),
+        ("vector_distance_dot", "DESC"),
+    ] {
+        let plan = limbo_exec_rows(
+            &conn,
+            &format!(
+                "EXPLAIN QUERY PLAN SELECT id FROM vectors \
+                 ORDER BY {func}(embedding, {q}) {order} LIMIT 5"
+            ),
+        );
+        assert_that!(plan).has_step_containing("QUERY INDEX METHOD toy_vector_dense");
+    }
+    // Reversed argument order also matches.
+    let plan = limbo_exec_rows(
+        &conn,
+        &format!(
+            "EXPLAIN QUERY PLAN SELECT id FROM vectors \
+             ORDER BY vector_distance_cos({q}, embedding) LIMIT 5"
+        ),
+    );
+    assert_that!(plan).has_step_containing("QUERY INDEX METHOD toy_vector_dense");
+}

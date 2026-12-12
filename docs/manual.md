@@ -1312,8 +1312,13 @@ shows `QUERY INDEX METHOD toy_vector_dense (approx)` for such indexes.
 `NOT INDEXED` always forces the exact scan path. Queries with
 `OFFSET`, extra `WHERE` filters, `GROUP BY`, or `DISTINCT` do not use
 the method and fall back to scan plus sorter. The indexed column must
-contain `Float32Dense` vectors of one dimension; `NULL` or mismatched
-rows error exactly as the scalar distance functions do. The in-memory
+contain `Float32Dense` vector blobs of one dimension in a rowid table;
+other stored types (text-encoded vectors, `Float64Dense`, sparse
+vectors) and `NaN`/`Inf` coordinates error instead of computing —
+the scalar functions accept some of those inputs, so only use this
+method on columns that already hold `Float32Dense` blobs. `NULL` or
+dimension-mismatched rows error with the same messages as the scalar
+distance functions. The in-memory
 prefix cache is derived state (the table stays the source of truth):
 it is built lazily under a snapshot token, invalidated on writes, and
 never persisted.
