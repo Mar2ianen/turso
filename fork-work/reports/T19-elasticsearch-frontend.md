@@ -44,3 +44,7 @@ Aggregations; hybrid `query`+`knn` (RRF recipe exists in SQL, translation deferr
 ## Hybrid query+knn slice
 
 Combined `_search` with both `query` (match/query_string) and `knn` now executes the T12 RRF recipe as one SQL statement (both branches keep their exact index-method pattern shapes in subqueries; outer CTE fuses ranks, late-materializes `_source` via join). `_score` is the RRF score; `hits.total` is the fused candidate count. Branch depth = `knn.k` widened to `from+size` (window-capped). `knn`+`sort`/`aggs` remain explicit 400s; hybrid with non-match queries is rejected. Oracle test compares fused ids/order/scores against RRF of the two public-API branch lists. 17/17 crate tests PASS (`reports/raw/T19/test-hybrid2.log`).
+
+## Hybrid review fixes
+
+Review APPROVE-WITH-FIXES applied: empty hybrid pages (from beyond end / size=0) recount the fused union instead of total 0 (mirrors knn-only fallback); explicit `knn.k=0` honoured as empty in both paths; manual qualifications added (branch depth = max(k, from+size) capped at 10000 on both branches, match/query_string required, residuals filter the BM25 branch only, total is the branch-truncated union). Regression tests added; 18/18 PASS (`reports/raw/T19/test-hybrid-final.log`).
