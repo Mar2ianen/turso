@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 // Workspace Clippy runs with `--all-features`, which enables `turso`'s
 // mimalloc-backed global allocator. Skip the benchmark-only dhat allocator
 // under Clippy so the lint build does not try to link two allocators.
-#[cfg(not(clippy))]
+#[cfg(all(not(clippy), feature = "dhat-alloc"))]
 #[global_allocator]
 static ALLOC: dhat::Alloc = dhat::Alloc;
 
@@ -99,8 +99,16 @@ impl WorkloadObserver for SnapshotObserver {
     }
 }
 
+#[allow(unreachable_code)] // fail-fast exit when built without dhat-alloc
 fn main() -> Result<()> {
-    #[cfg(not(clippy))]
+    #[cfg(not(feature = "dhat-alloc"))]
+    {
+        eprintln!(
+            "this binary requires the `dhat-alloc` feature (DHAT must be the global allocator; it conflicts with turso's mimalloc allocator in workspace builds)"
+        );
+        std::process::exit(2);
+    }
+    #[cfg(all(not(clippy), feature = "dhat-alloc"))]
     let _profiler = dhat::Profiler::new_heap();
 
     tracing_subscriber::fmt()
@@ -152,7 +160,10 @@ async fn async_main(args: Args) -> Result<()> {
     let mut snapshots = observer.snapshots;
     snapshots.push(final_snap.clone());
 
+    #[cfg(feature = "dhat-alloc")]
     let dhat_stats = dhat::HeapStats::get();
+    #[cfg(not(feature = "dhat-alloc"))]
+    let dhat_stats = memory_benchmark::measure::zero_heap_stats();
     let report = MemoryReport {
         mode: args.mode.to_string(),
         workload: workload_name,

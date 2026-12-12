@@ -5,7 +5,7 @@ description: How to benchmark and analyze memory usage in Turso using the memory
 
 # Memory Benchmarking & Analysis
 
-`perf/memory` benchmarks memory use of SQL workloads in WAL and MVCC journal modes. It uses `dhat` as the global allocator (every heap allocation) and `memory-stats` for RSS. Each run writes `dhat-heap.json` to the current directory.
+`perf/memory` benchmarks memory use of SQL workloads in WAL and MVCC journal modes. It uses `dhat` as the global allocator with `--features dhat-alloc` (every heap allocation; the feature conflicts with turso's mimalloc allocator, so `--workspace --all-features` cannot enable both) and `memory-stats` for RSS. Each run writes `dhat-heap.json` to the current directory.
 
 - Crate: `perf/memory/` (docs: `perf/memory/README.md`)
 - CodSpeed bench crate: `perf/memory/codspeed/` (allocation tracking in CI)
@@ -16,8 +16,8 @@ Use `--release` for byte and peak comparisons. Debug builds are fine for checkin
 ## Running a Workload
 
 ```bash
-cargo run --release -p memory-benchmark -- --mode wal --workload insert-heavy -i 100 -b 100
-cargo run --release -p memory-benchmark -- --mode mvcc --workload mixed -i 100 -b 100 --connections 4
+cargo run --release -p memory-benchmark --features dhat-alloc -- --mode wal --workload insert-heavy -i 100 -b 100
+cargo run --release -p memory-benchmark --features dhat-alloc -- --mode mvcc --workload mixed -i 100 -b 100 --connections 4
 ```
 
 Run `--help` for all flags (`--checkpoint`, `--cache-size`, `--format`, and others). Workloads: `insert-heavy`, `read-heavy`, `mixed`, `scan-heavy`, `recursive-cte`, `series-blob`, `update-churn`. `update-churn` creates superseded row versions, which is the MVCC GC case.
@@ -41,7 +41,7 @@ Workflow for a suspected regression: run the workload, look at `--modules`, dril
 `mvcc-row-memory` measures heap that one MVCC transaction keeps per written row (one `INSERT`, `UPDATE` or `DELETE` over every row of `t(id INTEGER PRIMARY KEY, v BLOB)`). Use it for changes to version chains, write sets and tombstones.
 
 ```bash
-cargo run -p memory-benchmark --bin mvcc-row-memory -- \
+cargo run -p memory-benchmark --features dhat-alloc --bin mvcc-row-memory -- \
   --statement insert|update|delete --rows 100000 --payload-bytes 100 \
   --mode mvcc|wal --dhat-file /tmp/rows.json
 python3 perf/memory/analyze-dhat.py /tmp/rows.json --sort-by eb --top 10
@@ -54,7 +54,7 @@ The byte values are requested bytes, so debug and release builds give the same n
 `fts-memory` measures allocations of FTS queries. Commands, corpus options and limits are in `perf/memory/README.md`.
 
 ```bash
-cargo run -p memory-benchmark --features fts --bin fts-memory -- \
+cargo run -p memory-benchmark --features fts,dhat-alloc --bin fts-memory -- \
   --query common --state warm --documents 10000 --queries 100 --dhat-file /tmp/fts-warm.json
 ```
 

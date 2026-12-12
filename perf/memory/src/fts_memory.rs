@@ -9,7 +9,7 @@ use serde::Serialize;
 use std::path::PathBuf;
 use std::time::Instant;
 
-#[cfg(not(clippy))]
+#[cfg(all(not(clippy), feature = "dhat-alloc"))]
 #[global_allocator]
 static ALLOC: dhat::Alloc = dhat::Alloc;
 

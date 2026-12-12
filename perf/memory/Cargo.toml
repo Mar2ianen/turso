@@ -20,11 +20,12 @@ path = "src/mvcc_row_memory.rs"
 [[bin]]
 name = "fts-memory"
 path = "src/fts_memory.rs"
-required-features = ["fts"]
+required-features = ["fts", "dhat-alloc"]
 
 [features]
 stacker = ["turso/stacker"]
 fts = ["turso/fts", "dep:tempfile", "dep:turso_core", "dep:turso_sqlite"]
+dhat-alloc = ["dep:dhat"]
 
 [dependencies]
 turso_sqlite = { path = "../../sqlite/frontend", optional = true }
@@ -37,7 +38,7 @@ tracing-subscriber = { workspace = true }
 tracing = { workspace = true }
 stacker = "0.1"
 memory-stats = "1.2.0"
-dhat = "0.3"
+dhat = { version = "0.3", optional = true }
 serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true }
 anyhow = { workspace = true }
