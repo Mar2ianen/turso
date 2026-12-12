@@ -20,7 +20,7 @@ Statuses: TODO / CLAIMED / BLOCKED / REVIEW / VERIFIED. Claim in a coordinated u
 | T13 | Embedding API | T00 | REVIEW |
 | T14 | Query IR | T00 | REVIEW |
 | T15 | Semantic cache | T14 | REVIEW |
-| T16 | PGO | T14,T15 | BLOCKED |
+| T16 | PGO | T14,T15 | REVIEW |
 | T17 | Query fusion | T03,T14,T15,T16 | TODO |
 | T18 | Compute API | T06 | REVIEW |
 | T19 | Elasticsearch frontend | T04,T11,T12 | REVIEW |
@@ -84,3 +84,4 @@ Coordination log:
 - T17/T22 audits done; T22 slice1a verification pushed to main reports (RuBQ NDCG 0.3690 vs 0.3637 baseline, lab DB copy opens with 2,260,410 rows, originals untouched).
 - T17: slice 1 pushed on t17-query-fusion, merged to integration ff8a354137. Advice-only workload linter (parse-only grouping findings) + 8 boundary tests (reset recompute, spill, plan-cache freshness, JSON reset, IVM commit/rollback, linter skip rules). Review APPROVE-WITH-FIXES applied (exact IVM asserts, multi-statement tail reporting, attach/detach volatile, VALUES/compound exclusion). Bench baseline recorded (cache on/off parity, no claim). Automatic fusion deferred (no data version on pin). Evidence fork-work/reports/T17-query-fusion.md.
 - T22 slice1c: RuBQ hybrid bench in scratch harness — BM25 NDCG@10 0.3690, dense-approx 0.6560, RRF(equiponderant k=60) 0.5161 (worse than dense-only at top-10, best recall@100 0.9290). Honest negative for equal-weight RRF; weighted fusion is the follow-up. Production switch still NOT performed (needs owner permission).
+- T16: compiler-PGO loop completed via -Cinstrument-coverage training route (profile-generate segfaults in compiler-rt flush on 1.88+1.95 regardless of LTO/mimalloc/link flags). Held-out T21 eval: PGO ingest ~40% SLOWER than plain release on every variant/round (seeds 3737/9999), queries unchanged — negative result per pre-registered threshold, no profile changes adopted. Goal's in-engine profiler remains unimplemented. Evidence fork-work/reports/T16-workload-pgo.md.
