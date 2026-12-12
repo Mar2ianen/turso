@@ -52,6 +52,13 @@ fn vector_f32_distance_cos_simsimd(v1: &[f32], v2: &[f32]) -> f64 {
     )
 }
 
+/// Slice-level f32 cosine for batch consumers: same conventions as
+/// `vector_distance_cos` on dense vectors (both-zero -> 0.0), without
+/// per-row `Vector` parsing.
+pub(crate) fn f32_slice_distance_cos(v1: &[f32], v2: &[f32]) -> f64 {
+    vector_f32_distance_cos_simsimd(v1, v2)
+}
+
 #[allow(dead_code)]
 fn vector_f32_distance_cos_rust(v1: &[f32], v2: &[f32]) -> f64 {
     let (mut dot, mut norm1, mut norm2) = (0.0, 0.0, 0.0);

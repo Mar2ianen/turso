@@ -14,6 +14,11 @@
 
 pub mod alloc;
 pub use turso_ast as ast;
+#[cfg(any(feature = "fuzz", feature = "bench"))]
+pub mod batch_compute;
+#[cfg(not(any(feature = "fuzz", feature = "bench")))]
+#[allow(dead_code)] // staged slice: wired from benches/tests, planner integration is a later slice
+pub(crate) mod batch_compute;
 pub mod busy;
 pub mod cdc;
 #[cfg(feature = "cli_only")]
