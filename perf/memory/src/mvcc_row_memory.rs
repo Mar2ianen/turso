@@ -55,6 +55,13 @@ struct Report {
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> Result<()> {
     let args = Args::parse();
+    #[cfg(not(feature = "dhat-alloc"))]
+    {
+        eprintln!(
+            "this binary requires the `dhat-alloc` feature (DHAT must be the global allocator; it conflicts with turso's mimalloc allocator in workspace builds)"
+        );
+        std::process::exit(2);
+    }
     let dir = std::env::temp_dir().join(format!("turso-mvcc-row-memory-{}", std::process::id()));
     std::fs::create_dir_all(&dir)?;
     let db_path = dir.join("rows.db").to_string_lossy().into_owned();
@@ -89,13 +96,6 @@ async fn measure(db_path: &str, args: &Args) -> Result<Report> {
         Statement::Delete => "DELETE FROM t".to_string(),
     };
 
-    #[cfg(not(feature = "dhat-alloc"))]
-    {
-        eprintln!(
-            "this binary requires the `dhat-alloc` feature (DHAT must be the global allocator; it conflicts with turso's mimalloc allocator in workspace builds)"
-        );
-        std::process::exit(2);
-    }
     #[cfg(all(not(clippy), feature = "dhat-alloc"))]
     let _profiler = dhat::Profiler::builder().file_name(&args.dhat_file).build();
     conn.execute("BEGIN", ()).await?;
