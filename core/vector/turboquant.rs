@@ -808,7 +808,8 @@ mod tests {
     #[test]
     #[ignore = "needs external corpus dump via TURBOQUANT_CORPUS_DIR"]
     fn turboquant_corpus_eval() {
-        let dir = std::env::var_os("TURBOQUANT_CORPUS_DIR").expect("TURBOQUANT_CORPUS_DIR must be set");
+        let dir =
+            std::env::var_os("TURBOQUANT_CORPUS_DIR").expect("TURBOQUANT_CORPUS_DIR must be set");
         let read_f32 = |name: &str| -> Vec<f32> {
             let bytes = std::fs::read(std::path::Path::new(&dir).join(name)).unwrap();
             bytes
@@ -831,20 +832,18 @@ mod tests {
         let queries = read_f32("query.bin");
         let rows = corpus.len() / dims;
         let query_rows = queries.len() / dims;
-        let corpus_ids: Vec<String> = std::fs::read_to_string(
-            std::path::Path::new(&dir).join("corpus_ids.tsv"),
-        )
-        .unwrap()
-        .lines()
-        .map(|s| s.to_owned())
-        .collect();
-        let query_ids: Vec<String> = std::fs::read_to_string(
-            std::path::Path::new(&dir).join("query_ids.tsv"),
-        )
-        .unwrap()
-        .lines()
-        .map(|s| s.to_owned())
-        .collect();
+        let corpus_ids: Vec<String> =
+            std::fs::read_to_string(std::path::Path::new(&dir).join("corpus_ids.tsv"))
+                .unwrap()
+                .lines()
+                .map(|s| s.to_owned())
+                .collect();
+        let query_ids: Vec<String> =
+            std::fs::read_to_string(std::path::Path::new(&dir).join("query_ids.tsv"))
+                .unwrap()
+                .lines()
+                .map(|s| s.to_owned())
+                .collect();
         assert_eq!(corpus_ids.len(), rows);
         assert_eq!(query_ids.len(), query_rows);
         let id_to_idx: std::collections::HashMap<&str, usize> = corpus_ids
@@ -885,7 +884,10 @@ mod tests {
                 .map(|i| {
                     let d = &corpus[i * dims..(i + 1) * dims];
                     (
-                        q.iter().zip(d.iter()).map(|(a, b)| (*a as f64) * (*b as f64)).sum(),
+                        q.iter()
+                            .zip(d.iter())
+                            .map(|(a, b)| (*a as f64) * (*b as f64))
+                            .sum(),
                         i,
                     )
                 })
@@ -933,8 +935,14 @@ mod tests {
                 total_recall += recall(&est_top10, &exact_top10(q));
             }
             let mean_recall = total_recall / eval_queries.len() as f64;
-            eprintln!("turboquant {label}: mean recall@10 = {mean_recall:.4} over {} queries", eval_queries.len());
-            assert!(mean_recall > 0.3, "{label} recall@10 {mean_recall} below sanity floor");
+            eprintln!(
+                "turboquant {label}: mean recall@10 = {mean_recall:.4} over {} queries",
+                eval_queries.len()
+            );
+            assert!(
+                mean_recall > 0.3,
+                "{label} recall@10 {mean_recall} below sanity floor"
+            );
 
             // Two-stage measurement (priority experiment): TQ as
             // candidate generator (top-100), exact rerank of those
@@ -959,7 +967,10 @@ mod tests {
                         .map(|&i| {
                             let d = &corpus[i * dims..(i + 1) * dims];
                             (
-                                q.iter().zip(d.iter()).map(|(a, b)| (*a as f64) * (*b as f64)).sum(),
+                                q.iter()
+                                    .zip(d.iter())
+                                    .map(|(a, b)| (*a as f64) * (*b as f64))
+                                    .sum(),
                                 i,
                             )
                         })
@@ -1002,6 +1013,99 @@ mod tests {
                     let top10: Vec<usize> = rescored.into_iter().map(|(_, i)| i).collect();
                     mse_recall += recall(&top10, &exact_top10(q));
                 }
+
+                // Float8 rerank: candidates are re-scored from a
+                // min/max 8-bit side representation (1 byte/coordinate
+                // + alpha/shift), no fp32 storage. Query stays fp32;
+                // the f8 dot kernel handles mixed f32 query via the
+                // Vector API by constructing an f32 query vector.
+                let mut f8_recall = 0.0;
+                let f8_codes: Vec<Vec<u8>> = (0..rows)
+                    .map(|i| {
+                        let d = &corpus[i * dims..(i + 1) * dims];
+                        let (mn, mx) = d
+                            .iter()
+                            .fold((f32::INFINITY, f32::NEG_INFINITY), |(mn, mx), &x| {
+                                (mn.min(x), mx.max(x))
+                            });
+                        let alpha = (mx - mn) / 255.0;
+                        d.iter()
+                            .map(|&x| {
+                                if alpha == 0.0 {
+                                    0u8
+                                } else {
+                                    (((x - mn) / alpha + 0.5) as i32).clamp(0, 255) as u8
+                                }
+                            })
+                            .collect()
+                    })
+                    .collect();
+                let f8_params: Vec<(f32, f32)> = (0..rows)
+                    .map(|i| {
+                        let d = &corpus[i * dims..(i + 1) * dims];
+                        let (mn, mx) = d
+                            .iter()
+                            .fold((f32::INFINITY, f32::NEG_INFINITY), |(mn, mx), &x| {
+                                (mn.min(x), mx.max(x))
+                            });
+                        ((mx - mn) / 255.0, mn)
+                    })
+                    .collect();
+                for &qi in &eval_queries {
+                    let q = &queries[qi * dims..(qi + 1) * dims];
+                    let mut scored: Vec<(f64, usize)> = Vec::with_capacity(rows);
+                    for (i, code) in codes.iter().enumerate() {
+                        scored.push((codec.estimate_dot(code, q).unwrap(), i));
+                    }
+                    scored.sort_by(|a, b| b.0.total_cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
+                    scored.truncate(100);
+                    let mut rescored: Vec<(f64, usize)> = Vec::with_capacity(100);
+                    for &i in scored.iter().map(|(_, i)| i) {
+                        let (alpha, shift) = f8_params[i];
+                        let qb: Vec<u8> = f8_codes[i].clone();
+                        let doc_vec = crate::vector::vector_types::Vector::from_f8(
+                            dims,
+                            crate::types::ValueBlob::from(qb),
+                            alpha,
+                            shift,
+                        )
+                        .unwrap();
+                        let query_vec = crate::vector::vector_types::Vector {
+                            vector_type: crate::vector::vector_types::VectorType::Float32Dense,
+                            dims,
+                            owned: Some(crate::types::ValueBlob::from(
+                                q.iter().flat_map(|x| x.to_le_bytes()).collect::<Vec<u8>>(),
+                            )),
+                            refer: None,
+                        };
+                        let d = crate::vector::operations::distance_dot::vector_distance_dot(
+                            &doc_vec, &query_vec,
+                        );
+                        // Mixed-type dot may be rejected by check_distance_operands;
+                        // fall back to manual dequantized dot in that case.
+                        let d = match d {
+                            Ok(v) => v,
+                            Err(_) => f8_codes[i]
+                                .iter()
+                                .zip(q.iter())
+                                .map(|(&qb, &qv)| {
+                                    ((alpha * qb as f32 + shift) as f64) * (qv as f64)
+                                })
+                                .sum(),
+                        };
+                        rescored.push((d, i));
+                    }
+                    rescored.sort_by(|a, b| b.0.total_cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
+                    rescored.truncate(10);
+                    let top10: Vec<usize> = rescored.into_iter().map(|(_, i)| i).collect();
+                    f8_recall += recall(&top10, &exact_top10(q));
+                }
+                eprintln!(
+                    "turboquant ip3 two-stage f8 rerank recall@10 = {:.4} over {} queries (side bytes/doc = {})",
+                    f8_recall / eval_queries.len() as f64,
+                    eval_queries.len(),
+                    dims + 8
+                );
                 eprintln!(
                     "turboquant ip3 two-stage mse-decode rerank recall@10 = {:.4} over {} queries",
                     mse_recall / eval_queries.len() as f64,
