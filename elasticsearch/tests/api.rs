@@ -570,3 +570,65 @@ fn hybrid_query_knn_matches_rrf_oracle() {
         assert!((gs - ws).abs() < 1e-12, "rrf score {gs} vs {ws}");
     }
 }
+
+#[test]
+fn hybrid_empty_page_total_and_k0() {
+    let dir = tempfile::tempdir().unwrap();
+    let conn = test_conn(dir.path().join("t.db").to_str().unwrap());
+    let mapping =
+        br#"{"mappings":{"properties":{"title":{"type":"text"},"emb":{"type":"dense_vector"}}}}"#;
+    assert_eq!(handle(&conn, "PUT", "/docs", mapping, true).0, 200);
+    let bulk = b"{\"index\":{\"_id\":\"1\"}}\n{\"title\":\"turso turso\",\"emb\":[1,0,0,0]}\n{\"index\":{\"_id\":\"2\"}}\n{\"title\":\"turso\",\"emb\":[0,1,0,0]}\n{\"index\":{\"_id\":\"3\"}}\n{\"title\":\"other\",\"emb\":[1,0,0,0]}\n";
+    assert_eq!(handle(&conn, "POST", "/docs/_bulk", bulk, true).0, 200);
+
+    // Beyond-end page: empty hits but total = fused union size (3:
+    // bm25 {1,2} ∪ dense {1,3,2}).
+    let (s, r) = search(
+        &conn,
+        br#"{"query":{"match":{"title":"turso"}},"knn":{"field":"emb","query_vector":[1,0,0,0],"k":10},"from":50,"size":10}"#,
+    );
+    assert_eq!(s, 200, "{r}");
+    assert_eq!(r["hits"]["total"]["value"], 3);
+    assert_eq!(r["hits"]["hits"].as_array().unwrap().len(), 0);
+
+    // size=0: empty hits, correct total.
+    let (s, r) = search(
+        &conn,
+        br#"{"query":{"match":{"title":"turso"}},"knn":{"field":"emb","query_vector":[1,0,0,0],"k":10},"size":0}"#,
+    );
+    assert_eq!(s, 200, "{r}");
+    assert_eq!(r["hits"]["total"]["value"], 3);
+
+    // Explicit k=0: honoured as empty candidate set (matches knn-only).
+    let (s, r) = search(
+        &conn,
+        br#"{"query":{"match":{"title":"turso"}},"knn":{"field":"emb","query_vector":[1,0,0,0],"k":0},"size":10}"#,
+    );
+    assert_eq!(s, 200, "{r}");
+    assert_eq!(r["hits"]["total"]["value"], 0);
+    assert_eq!(r["hits"]["hits"].as_array().unwrap().len(), 0);
+
+    // Residual term inside hybrid query filters the BM25 branch only:
+    // bool must(match turso) + term(title-ish n/a) — use tag-free corpus:
+    // term on title via json_extract equality is exact-text; use bool
+    // must match + must term on a field present in doc 1 only via title
+    // exact string "turso turso".
+    let (s, r) = search(
+        &conn,
+        br#"{"query":{"bool":{"must":[{"match":{"title":"turso"}},{"term":{"title":"turso turso"}}]}},"knn":{"field":"emb","query_vector":[1,0,0,0],"k":10},"size":10}"#,
+    );
+    assert_eq!(s, 200, "{r}");
+    assert_eq!(ids(&r)[0], "1");
+
+    // k widening: k=1 but size=10 -> branch depth widens to 10, so the
+    // dense-only doc 3 (dense rank 2) still appears in fused results.
+    let (s, r) = search(
+        &conn,
+        br#"{"query":{"match":{"title":"turso"}},"knn":{"field":"emb","query_vector":[1,0,0,0],"k":1},"size":10}"#,
+    );
+    assert_eq!(s, 200, "{r}");
+    assert!(
+        ids(&r).iter().any(|i| i == "3"),
+        "widened branch must include doc 3: {r}"
+    );
+}
