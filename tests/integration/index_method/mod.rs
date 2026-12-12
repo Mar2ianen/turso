@@ -7471,3 +7471,334 @@ fn fts_drop_index_fails_while_an_fts_query_is_reading(tmp_db: TempDatabase) {
     let integrity: Vec<(String,)> = conn.exec_rows("PRAGMA integrity_check");
     assert_eq!(integrity, vec![("ok".to_string(),)]);
 }
+
+// ---- T10: toy_vector_dense (dense f32 index method) ----
+
+fn dense_corpus_sql(rows: usize, dims: usize, seed: u64) -> Vec<String> {
+    let mut state = seed;
+    let mut next = move || {
+        state ^= state << 13;
+        state ^= state >> 7;
+        state ^= state << 17;
+        ((state >> 40) as f64 / (1u64 << 23) as f64) - 1.0
+    };
+    (0..rows)
+        .map(|id| {
+            let vals: Vec<String> = (0..dims).map(|_| format!("{:.6}", next())).collect();
+            format!(
+                "INSERT INTO vectors VALUES ({}, vector32('[{}]'))",
+                id + 1,
+                vals.join(",")
+            )
+        })
+        .collect()
+}
+
+fn dense_query_vector(dims: usize, seed: u64) -> String {
+    let mut state = seed;
+    let vals: Vec<String> = (0..dims)
+        .map(|_| {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            format!("{:.6}", ((state >> 40) as f64 / (1u64 << 23) as f64) - 1.0)
+        })
+        .collect();
+    format!("vector32('[{}]')", vals.join(","))
+}
+
+fn dense_setup(conn: &Arc<turso_core::Connection>, with_sql: &str) {
+    conn.execute("CREATE TABLE vectors(id INTEGER PRIMARY KEY, embedding)")
+        .unwrap();
+    conn.execute(format!(
+        "CREATE INDEX vectors_idx ON vectors USING toy_vector_dense (embedding) {with_sql}"
+    ))
+    .unwrap();
+    for sql in dense_corpus_sql(200, 16, 12345) {
+        conn.execute(sql).unwrap();
+    }
+}
+
+#[turso_macros::test]
+fn test_vector_dense_exact_matches_scan(tmp_db: TempDatabase) {
+    let conn = tmp_db.connect_limbo();
+    dense_setup(&conn, "");
+    let q = dense_query_vector(16, 999);
+    for (func, order) in [
+        ("vector_distance_cos", "ASC"),
+        ("vector_distance_l2", "ASC"),
+        ("vector_distance_dot", "DESC"),
+    ] {
+        let indexed = limbo_exec_rows(
+            &conn,
+            &format!(
+                "SELECT id, {func}(embedding, {q}) AS d FROM vectors ORDER BY d {order} LIMIT 10"
+            ),
+        );
+        let scanned = limbo_exec_rows(
+            &conn,
+            &format!(
+                "SELECT id, {func}(embedding, {q}) AS d FROM vectors NOT INDEXED ORDER BY d {order} LIMIT 10"
+            ),
+        );
+        assert_eq!(indexed.len(), 10, "{func}");
+        assert_eq!(
+            indexed, scanned,
+            "{func} exact-by-default must equal scan+sort"
+        );
+    }
+}
+
+#[turso_macros::test]
+fn test_vector_dense_eqp_positive_negative_offset(tmp_db: TempDatabase) {
+    let conn = tmp_db.connect_limbo();
+    dense_setup(&conn, "");
+    let q = dense_query_vector(16, 999);
+    let query =
+        format!("SELECT id FROM vectors ORDER BY vector_distance_cos(embedding, {q}) LIMIT 5");
+    let plan = limbo_exec_rows(&conn, &format!("EXPLAIN QUERY PLAN {query}"));
+    assert_that!(plan).has_step_containing("QUERY INDEX METHOD toy_vector_dense");
+
+    // OFFSET falls back to exact scan+sort (documented pattern limitation).
+    let offset_query = format!(
+        "SELECT id FROM vectors ORDER BY vector_distance_cos(embedding, {q}) LIMIT 5 OFFSET 3"
+    );
+    let plan = limbo_exec_rows(&conn, &format!("EXPLAIN QUERY PLAN {offset_query}"));
+    assert_that!(plan).has_no_step_containing("INDEX METHOD");
+
+    // Own-row query argument must not use the index method.
+    assert_that!(limbo_exec_rows(
+        &conn,
+        "EXPLAIN QUERY PLAN SELECT id FROM vectors \
+             ORDER BY vector_distance_cos(embedding, embedding) LIMIT 5"
+    ))
+    .has_no_step_containing("INDEX METHOD");
+}
+
+#[turso_macros::test]
+fn test_vector_dense_approx_disclosure_recall_and_exact_distances(tmp_db: TempDatabase) {
+    let conn = tmp_db.connect_limbo();
+    conn.execute("CREATE TABLE vectors(id INTEGER PRIMARY KEY, embedding)")
+        .unwrap();
+    conn.execute(
+        "CREATE INDEX vectors_idx ON vectors USING toy_vector_dense (embedding) \
+         WITH (oversample = 8, prefix = 4)",
+    )
+    .unwrap();
+    // Clustered corpus: 8 centers in 16 dims, rows = center + small noise.
+    let mut state = 4242u64;
+    let mut next = move || {
+        state ^= state << 13;
+        state ^= state >> 7;
+        state ^= state << 17;
+        ((state >> 40) as f64 / (1u64 << 23) as f64) - 1.0
+    };
+    let centers: Vec<Vec<f64>> = (0..8)
+        .map(|_| (0..16).map(|_| next() * 2.0).collect())
+        .collect();
+    for id in 0..400i64 {
+        let c = &centers[(id as usize) % 8];
+        let vals: Vec<String> = c
+            .iter()
+            .map(|v| format!("{:.6}", v + next() * 0.01))
+            .collect();
+        conn.execute(format!(
+            "INSERT INTO vectors VALUES ({}, vector32('[{}]'))",
+            id + 1,
+            vals.join(",")
+        ))
+        .unwrap();
+    }
+    // Query near center 0.
+    let qvals: Vec<String> = centers[0]
+        .iter()
+        .map(|v| format!("{:.6}", v + next() * 0.001))
+        .collect();
+    let q = format!("vector32('[{}]')", qvals.join(","));
+    let approx = limbo_exec_rows(
+        &conn,
+        &format!(
+            "SELECT id, vector_distance_cos(embedding, {q}) AS d FROM vectors \
+             ORDER BY d LIMIT 10"
+        ),
+    );
+    let exact = limbo_exec_rows(
+        &conn,
+        &format!(
+            "SELECT id, vector_distance_cos(embedding, {q}) AS d FROM vectors \
+             NOT INDEXED ORDER BY d LIMIT 10"
+        ),
+    );
+    let approx_ids: Vec<i64> = approx
+        .iter()
+        .map(|r| match r[0] {
+            rusqlite::types::Value::Integer(i) => i,
+            _ => unreachable!(),
+        })
+        .collect();
+    let exact_ids: Vec<i64> = exact
+        .iter()
+        .map(|r| match r[0] {
+            rusqlite::types::Value::Integer(i) => i,
+            _ => unreachable!(),
+        })
+        .collect();
+    let hits = approx_ids
+        .iter()
+        .filter(|id| exact_ids.contains(id))
+        .count();
+    assert!(hits >= 8, "approx recall@10 {hits}/10 too low");
+    // Reported distances must be exact scalar distances for returned rows.
+    for row in &approx {
+        let id = match row[0] {
+            rusqlite::types::Value::Integer(i) => i,
+            _ => unreachable!(),
+        };
+        let expected = limbo_exec_rows(
+            &conn,
+            &format!(
+                "SELECT vector_distance_cos(embedding, {q}) FROM vectors NOT INDEXED WHERE id = {id}"
+            ),
+        );
+        assert_eq!(row[1], expected[0][0], "distance for id {id} must be exact");
+    }
+    // EQP discloses approximation.
+    let plan = limbo_exec_rows(
+        &conn,
+        &format!(
+            "EXPLAIN QUERY PLAN SELECT id FROM vectors \
+             ORDER BY vector_distance_cos(embedding, {q}) LIMIT 10"
+        ),
+    );
+    assert_that!(plan).has_step_containing("toy_vector_dense (approx)");
+}
+
+#[turso_macros::test]
+fn test_vector_dense_cache_hit_miss_and_update(tmp_db: TempDatabase) {
+    let conn = tmp_db.connect_limbo();
+    dense_setup(&conn, "");
+    let q = dense_query_vector(16, 999);
+    let query =
+        format!("SELECT id FROM vectors ORDER BY vector_distance_cos(embedding, {q}) LIMIT 5");
+    let first = limbo_exec_rows(&conn, &query);
+    let second = limbo_exec_rows(&conn, &query); // cache hit path
+    assert_eq!(first, second);
+    // Write through the table invalidates the cache epoch.
+    let far = dense_query_vector(16, 555);
+    conn.execute(format!("UPDATE vectors SET embedding = {far} WHERE id = 1"))
+        .unwrap();
+    let after = limbo_exec_rows(&conn, &query);
+    let scanned = limbo_exec_rows(
+        &conn,
+        &format!(
+            "SELECT id FROM vectors NOT INDEXED \
+             ORDER BY vector_distance_cos(embedding, {q}) LIMIT 5"
+        ),
+    );
+    assert_eq!(after, scanned);
+    // Rollback of a nearer row leaves the previous nearest unchanged.
+    conn.execute("BEGIN").unwrap();
+    conn.execute(format!("UPDATE vectors SET embedding = {q} WHERE id = 2"))
+        .unwrap();
+    conn.execute("ROLLBACK").unwrap();
+    assert_eq!(limbo_exec_rows(&conn, &query), after);
+}
+
+#[turso_macros::test]
+fn test_vector_dense_ties_null_and_dims_errors(tmp_db: TempDatabase) {
+    let conn = tmp_db.connect_limbo();
+    conn.execute("CREATE TABLE vectors(id INTEGER PRIMARY KEY, embedding)")
+        .unwrap();
+    conn.execute("CREATE INDEX vectors_idx ON vectors USING toy_vector_dense (embedding)")
+        .unwrap();
+    // Duplicated vectors: ties break by rowid ascending.
+    for id in [5i64, 3, 9, 1, 7] {
+        conn.execute(format!(
+            "INSERT INTO vectors VALUES ({id}, vector32('[1,0,0,0]'))"
+        ))
+        .unwrap();
+    }
+    conn.execute("INSERT INTO vectors VALUES (2, vector32('[0,1,0,0]'))")
+        .unwrap();
+    let rows = limbo_exec_rows(
+        &conn,
+        "SELECT id FROM vectors \
+         ORDER BY vector_distance_cos(embedding, vector32('[1,0,0,0]')) LIMIT 3",
+    );
+    assert_eq!(rows, vec![row![1], row![3], row![5]]);
+
+    // Dimension mismatch errors like the scalar path.
+    let err = conn
+        .execute(
+            "SELECT id FROM vectors \
+             ORDER BY vector_distance_cos(embedding, vector32('[1,0,0]')) LIMIT 3",
+        )
+        .unwrap_err();
+    assert!(
+        err.to_string().contains("same dimensions"),
+        "dims mismatch error: {err}"
+    );
+
+    // NULL row: indexed query must not silently skip it (scalar path errors).
+    conn.execute("INSERT INTO vectors VALUES (4, NULL)")
+        .unwrap();
+    let indexed_err = conn.execute(
+        "SELECT id FROM vectors \
+         ORDER BY vector_distance_cos(embedding, vector32('[1,0,0,0]')) LIMIT 3",
+    );
+    assert!(
+        indexed_err.is_err(),
+        "NULL row must error, got {indexed_err:?}"
+    );
+}
+
+#[turso_macros::test(mvcc)]
+fn test_vector_dense_mvcc_sql(tmp_db: TempDatabase) {
+    let conn = tmp_db.connect_limbo();
+    conn.execute("CREATE TABLE vectors(id INTEGER PRIMARY KEY, embedding)")
+        .unwrap();
+    conn.execute("CREATE INDEX vectors_idx ON vectors USING toy_vector_dense (embedding)")
+        .unwrap();
+    conn.execute(
+        "INSERT INTO vectors VALUES \
+         (1, vector32('[1,0,0,0]')), (2, vector32('[0,1,0,0]'))",
+    )
+    .unwrap();
+    let nearest = |v: &str| {
+        limbo_exec_rows(
+            &conn,
+            &format!(
+                "SELECT id FROM vectors \
+                 ORDER BY vector_distance_cos(embedding, vector32('{v}')) LIMIT 1"
+            ),
+        )
+    };
+    assert_eq!(nearest("[1,0,0,0]"), vec![row![1]]);
+    conn.execute("BEGIN").unwrap();
+    conn.execute("UPDATE vectors SET embedding = vector32('[0,0,1,0]') WHERE id = 1")
+        .unwrap();
+    assert_eq!(nearest("[0,0,1,0]"), vec![row![1]]);
+    conn.execute("ROLLBACK").unwrap();
+    assert_eq!(nearest("[1,0,0,0]"), vec![row![1]]);
+}
+
+#[turso_macros::test]
+fn test_vector_dense_join_eqp(tmp_db: TempDatabase) {
+    let conn = tmp_db.connect_limbo();
+    // Approx mode: candidate set is small, so the join DP cost model
+    // prefers the index method over a full scan of vectors.
+    dense_setup(&conn, "WITH (oversample = 8, prefix = 4)");
+    conn.execute("CREATE TABLE labels(vid INTEGER PRIMARY KEY, tag TEXT)")
+        .unwrap();
+    conn.execute("INSERT INTO labels VALUES (1, 'a'), (2, 'b'), (3, 'c')")
+        .unwrap();
+    let q = dense_query_vector(16, 999);
+    let plan = limbo_exec_rows(
+        &conn,
+        &format!(
+            "EXPLAIN QUERY PLAN SELECT l.tag, v.id FROM labels l, vectors v \
+             ORDER BY vector_distance_cos(v.embedding, {q}) LIMIT 5"
+        ),
+    );
+    assert_that!(plan).has_step_containing("QUERY INDEX METHOD toy_vector_dense (approx)");
+}

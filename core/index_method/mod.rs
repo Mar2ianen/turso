@@ -24,6 +24,7 @@ pub mod backing_btree;
 pub mod backing_store;
 #[cfg(all(feature = "fts", not(target_family = "wasm")))]
 pub mod fts;
+pub mod toy_vector_dense;
 pub mod toy_vector_sparse_ivf;
 
 pub use backing_store::{
@@ -32,6 +33,7 @@ pub use backing_store::{
 
 pub const BACKING_BTREE_INDEX_METHOD_NAME: &str = "backing_btree";
 pub const TOY_VECTOR_SPARSE_IVF_INDEX_METHOD_NAME: &str = "toy_vector_sparse_ivf";
+pub const TOY_VECTOR_DENSE_INDEX_METHOD_NAME: &str = "toy_vector_dense";
 
 /// Default for `PRAGMA fts_merge_threshold`: the number of visible FTS
 /// segments a statement flush may leave behind before the write path merges
@@ -91,6 +93,12 @@ pub trait IndexMethodAttachment: std::fmt::Debug + Send + Sync {
         parameters: &HashMap<i32, ast::Expr>,
     ) -> Option<Box<ast::Expr>> {
         crate::util::try_substitute_parameters(pattern, parameters)
+    }
+
+    /// Suffix appended to the method name in EXPLAIN QUERY PLAN output,
+    /// e.g. " (approx)" for approximate methods. Default: none.
+    fn eqp_suffix(&self) -> &str {
+        ""
     }
 
     /// Called when ALTER TABLE renames column `from` of the indexed table to `to`
