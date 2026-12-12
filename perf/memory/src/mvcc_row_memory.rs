@@ -53,6 +53,7 @@ struct Report {
 }
 
 #[tokio::main(flavor = "current_thread")]
+#[allow(unreachable_code, unused_variables)] // fail-fast exit when built without dhat-alloc
 async fn main() -> Result<()> {
     let args = Args::parse();
     #[cfg(not(feature = "dhat-alloc"))]
