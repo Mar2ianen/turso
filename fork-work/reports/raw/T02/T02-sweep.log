@@ -1,0 +1,5 @@
+card=1000 distinct=(0.421, 39.4) distinct2=(0.42, 39.2) countdistinct=(0.423, 37.7)
+card=10000 distinct=(0.512, 45.8) distinct2=(0.516, 45.9) countdistinct=(0.502, 37.7)
+card=100000 distinct=(0.806, 109.8) distinct2=(0.807, 109.7) countdistinct=(0.683, 49.8)
+card=300000 distinct=(1.376, 266.8) distinct2=(1.374, 265.5) countdistinct=(0.998, 83.2)
+card=1000000 distinct=(29.04, 671.0) distinct2=(29.37, 671.3) countdistinct=(28.483, 196.2)

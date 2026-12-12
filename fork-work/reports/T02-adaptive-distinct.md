@@ -75,3 +75,7 @@ Release `tursodb`, 5M rows / 1000 distinct keys (`grp`, short payload), `wait4` 
 | DISTINCT without covering index | 0.40 s | 43.6 MiB |
 
 Covering-index distinct (planner slice) is 2.6× faster at equal RSS in this shape. Raw: `reports/raw/T02/gates-t02-t03.json`. Radix-port remains deferred.
+
+## Cardinality cliff fixed (spilled DISTINCT duplicate scan)
+
+Sweep at 5M rows (release): keys 1k/10k/100k/300k/1M DISTINCT = 0.42s/0.51s/0.81s/1.38s/**29s** (RSS 671 MiB). Root cause: after spill, `insert_distinct` linearly scanned the whole partition buffer for a duplicate on every insert — quadratic in buffer size (spill threshold is the 64 MiB release mem budget crossed between 300k and 1M keys). Fix (`897d1f2533` lineage on t02-distinct, merged to integration): `PartitionBuffer` maintains a hash→count index; the duplicate check short-circuits in O(1) when the hash is absent. Same 1M-key workload after fix: DISTINCT 1.77s, count(DISTINCT) 0.43s. Radix estimator port remains deferred (the cliff was not estimator-related).
