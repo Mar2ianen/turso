@@ -1,4 +1,5 @@
 mod cache;
+pub(crate) mod compact;
 mod error;
 pub(crate) mod jsonb;
 mod ops;
