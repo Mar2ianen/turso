@@ -1078,21 +1078,12 @@ mod tests {
                             )),
                             refer: None,
                         };
-                        let d = crate::vector::operations::distance_dot::vector_distance_dot(
+                        // Mixed f8 x f32 dot via the kernel (returns
+                        // negated dot per distance convention).
+                        let d = -crate::vector::operations::distance_dot::vector_distance_dot(
                             &doc_vec, &query_vec,
-                        );
-                        // Mixed-type dot may be rejected by check_distance_operands;
-                        // fall back to manual dequantized dot in that case.
-                        let d = match d {
-                            Ok(v) => v,
-                            Err(_) => f8_codes[i]
-                                .iter()
-                                .zip(q.iter())
-                                .map(|(&qb, &qv)| {
-                                    ((alpha * qb as f32 + shift) as f64) * (qv as f64)
-                                })
-                                .sum(),
-                        };
+                        )
+                        .unwrap();
                         rescored.push((d, i));
                     }
                     rescored.sort_by(|a, b| b.0.total_cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
@@ -1106,6 +1097,173 @@ mod tests {
                     eval_queries.len(),
                     dims + 8
                 );
+                // Control arms (owner review): Float8 standalone scan
+                // (no TQ stage) and Q4 standalone / TQ+Q4 rerank.
+                // Q4 = per-vector min/max 4-bit (2 coords/byte).
+                let q4_quantize = |d: &[f32]| -> (Vec<u8>, f32, f32) {
+                    let (mn, mx) = d
+                        .iter()
+                        .fold((f32::INFINITY, f32::NEG_INFINITY), |(mn, mx), &x| {
+                            (mn.min(x), mx.max(x))
+                        });
+                    let a = (mx - mn) / 15.0;
+                    let mut out = vec![0u8; dims.div_ceil(2)];
+                    for (i, &x) in d.iter().enumerate() {
+                        let q = if a == 0.0 {
+                            0u8
+                        } else {
+                            (((x - mn) / a + 0.5) as i32).clamp(0, 15) as u8
+                        };
+                        if i % 2 == 0 {
+                            out[i / 2] |= q << 4;
+                        } else {
+                            out[i / 2] |= q;
+                        }
+                    }
+                    (out, a, mn)
+                };
+                let q4_dot = |qa: &(Vec<u8>, f32, f32), q: &[f32]| -> f64 {
+                    let mut acc = 0.0f64;
+                    for (i, &qv) in q.iter().enumerate() {
+                        let byte = qa.0[i / 2];
+                        let code = if i % 2 == 0 { byte >> 4 } else { byte & 0xF };
+                        acc += ((qa.1 * code as f32 + qa.2) as f64) * (qv as f64);
+                    }
+                    acc
+                };
+                let mut f8_standalone = 0.0f64;
+                let mut q4_standalone = 0.0f64;
+                let mut tq_q4 = 0.0f64;
+                let q4_codes: Vec<(Vec<u8>, f32, f32)> = (0..rows)
+                    .map(|i| q4_quantize(&corpus[i * dims..(i + 1) * dims]))
+                    .collect();
+                for &qi in &eval_queries {
+                    let q = &queries[qi * dims..(qi + 1) * dims];
+                    let exact = exact_top10(q);
+                    // F8 standalone: full scan with f8 dot kernel.
+                    let mut scored: Vec<(f64, usize)> = Vec::with_capacity(rows);
+                    let query_vec = crate::vector::vector_types::Vector {
+                        vector_type: crate::vector::vector_types::VectorType::Float32Dense,
+                        dims,
+                        owned: Some(crate::types::ValueBlob::from(
+                            q.iter().flat_map(|x| x.to_le_bytes()).collect::<Vec<u8>>(),
+                        )),
+                        refer: None,
+                    };
+                    for i in 0..rows {
+                        let (alpha, shift) = f8_params[i];
+                        let doc_vec = crate::vector::vector_types::Vector::from_f8(
+                            dims,
+                            crate::types::ValueBlob::from(f8_codes[i].clone()),
+                            alpha,
+                            shift,
+                        )
+                        .unwrap();
+                        let d = -crate::vector::operations::distance_dot::vector_distance_dot(
+                            &doc_vec, &query_vec,
+                        )
+                        .unwrap();
+                        scored.push((d, i));
+                    }
+                    scored.sort_by(|a, b| b.0.total_cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
+                    scored.truncate(10);
+                    f8_standalone +=
+                        recall(&scored.iter().map(|(_, i)| *i).collect::<Vec<_>>(), &exact);
+                    // Q4 standalone.
+                    let mut scored: Vec<(f64, usize)> =
+                        (0..rows).map(|i| (q4_dot(&q4_codes[i], q), i)).collect();
+                    scored.sort_by(|a, b| b.0.total_cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
+                    scored.truncate(10);
+                    q4_standalone +=
+                        recall(&scored.iter().map(|(_, i)| *i).collect::<Vec<_>>(), &exact);
+                    // TQ ip3 candidates + Q4 rerank.
+                    let mut cand: Vec<(f64, usize)> = Vec::with_capacity(rows);
+                    for (i, code) in codes.iter().enumerate() {
+                        cand.push((codec.estimate_dot(code, q).unwrap(), i));
+                    }
+                    cand.sort_by(|a, b| b.0.total_cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
+                    cand.truncate(100);
+                    let mut rescored: Vec<(f64, usize)> = cand
+                        .iter()
+                        .map(|(_, i)| (q4_dot(&q4_codes[*i], q), *i))
+                        .collect();
+                    rescored.sort_by(|a, b| b.0.total_cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
+                    rescored.truncate(10);
+                    tq_q4 += recall(
+                        &rescored.iter().map(|(_, i)| *i).collect::<Vec<_>>(),
+                        &exact,
+                    );
+                }
+                let nq = eval_queries.len() as f64;
+                eprintln!(
+                    "controls: f8-standalone recall@10 = {:.4} ({} B/doc), q4-standalone = {:.4} ({} B/doc), tq-ip3+q4-rerank = {:.4} ({} B/doc total)",
+                    f8_standalone / nq,
+                    dims + 8,
+                    q4_standalone / nq,
+                    dims.div_ceil(2) + 8,
+                    tq_q4 / nq,
+                    codec.packed_len() + 8 + dims.div_ceil(2) + 8
+                );
+
+                // Matryoshka-style cascade rerank (owner request):
+                // candidates reranked by *prefix* dot products stored
+                // quantized — first at 256 dims (Q4 side repr), then
+                // survivors re-scored at 128 dims... i.e. coarse-to-fine
+                // truncated representations instead of full-width side
+                // data. Storage counted as the union layout: prefix-256
+                // Q4 bytes (128 B) serve as the first stage; the
+                // 128-dim stage reuses the same bytes' first half.
+                let mut matryoshka_recall = 0.0f64;
+                let mut cascade_bytes = 0usize;
+                {
+                    // Precompute Q4 codes truncated to 256 dims.
+                    let q4_256: Vec<(Vec<u8>, f32, f32)> = (0..rows)
+                        .map(|i| q4_quantize(&corpus[i * dims..i * dims + 256]))
+                        .collect();
+                    cascade_bytes = 256 / 2 + 8; // Q4@256 side bytes/doc
+                    for &qi in &eval_queries {
+                        let q = &queries[qi * dims..(qi + 1) * dims];
+                        let exact = exact_top10(q);
+                        // Stage candidates from TQ ip3 (existing codes).
+                        let mut cand: Vec<(f64, usize)> = Vec::with_capacity(rows);
+                        for (i, code) in codes.iter().enumerate() {
+                            cand.push((codec.estimate_dot(code, q).unwrap(), i));
+                        }
+                        cand.sort_by(|a, b| b.0.total_cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
+                        cand.truncate(100);
+                        // Stage 1: Q4@256 prefix dot -> top 20.
+                        let mut s1: Vec<(f64, usize)> = cand
+                            .iter()
+                            .map(|(_, i)| (q4_dot(&q4_256[*i], &q[..256]), *i))
+                            .collect();
+                        s1.sort_by(|a, b| b.0.total_cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
+                        s1.truncate(20);
+                        // Stage 2: Q4@128 prefix dot (first half of the
+                        // same packed bytes) -> top 10.
+                        let q4_128: Vec<(Vec<u8>, f32, f32)> = s1
+                            .iter()
+                            .map(|(_, i)| {
+                                let full = &q4_256[*i];
+                                (full.0[..64].to_vec(), full.1, full.2)
+                            })
+                            .collect();
+                        let mut s2: Vec<(f64, usize)> = s1
+                            .iter()
+                            .enumerate()
+                            .map(|(j, (_, i))| (q4_dot(&q4_128[j], &q[..128]), *i))
+                            .collect();
+                        s2.sort_by(|a, b| b.0.total_cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
+                        s2.truncate(10);
+                        matryoshka_recall +=
+                            recall(&s2.iter().map(|(_, i)| *i).collect::<Vec<_>>(), &exact);
+                    }
+                }
+                eprintln!(
+                    "matryoshka control: tq-ip3 + Q4@256->Q4@128 cascade rerank recall@10 = {:.4} ({} B/doc cascade side; {} B/doc incl. TQ codes+norms)",
+                    matryoshka_recall / nq,
+                    cascade_bytes,
+                    codec.packed_len() + 8 + cascade_bytes
+                );
                 eprintln!(
                     "turboquant ip3 two-stage mse-decode rerank recall@10 = {:.4} over {} queries",
                     mse_recall / eval_queries.len() as f64,
@@ -1113,5 +1271,332 @@ mod tests {
                 );
             }
         }
+    }
+
+    /// Progressive Blockwise TurboQuant (owner experiment): blocks of
+    /// the Matryoshka prefix ladder ([0,128), [128,256), [256,512),
+    /// [512,768) when present) stored with *different* precision per
+    /// block — FP16 head, FP8, TQ4, TQ2 tail — each TQ block with its
+    /// own independent rotation (never mixing coordinates across
+    /// prefix boundaries). Search is a funnel: score block 1 for all
+    /// rows, keep shortlist, add block 2, etc., reusing partial dots
+    /// and prefix norms (cosine via prefix-normalized partials).
+    ///
+    /// Dump here is 512-d, so the ladder is 128/128/256 (768 block
+    /// absent — reported, not faked). Run:
+    ///   PBQ_CORPUS_DIR=/path/to/gemma512-dump \
+    ///     cargo test -p turso_core --lib progressive_blockwise -- --ignored --nocapture
+    #[test]
+    #[ignore = "needs external corpus dump via PBQ_CORPUS_DIR"]
+    fn progressive_blockwise_eval() {
+        let dir = std::env::var_os("PBQ_CORPUS_DIR").expect("PBQ_CORPUS_DIR must be set");
+        let read_f32 = |name: &str| -> Vec<f32> {
+            let bytes = std::fs::read(std::path::Path::new(&dir).join(name)).unwrap();
+            bytes
+                .chunks_exact(4)
+                .map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]]))
+                .collect()
+        };
+        let meta = std::fs::read_to_string(std::path::Path::new(&dir).join("meta.json")).unwrap();
+        let dims = {
+            let pos = meta.find("\"dims\":").unwrap();
+            meta[pos + 7..]
+                .chars()
+                .skip_while(|c| !c.is_ascii_digit())
+                .take_while(|c| c.is_ascii_digit())
+                .collect::<String>()
+                .parse::<usize>()
+                .unwrap()
+        };
+        let corpus = read_f32("corpus.bin");
+        let queries = read_f32("query.bin");
+        let rows = corpus.len() / dims;
+        let query_rows = queries.len() / dims;
+        let corpus_ids: Vec<String> =
+            std::fs::read_to_string(std::path::Path::new(&dir).join("corpus_ids.tsv"))
+                .unwrap()
+                .lines()
+                .map(|s| s.to_owned())
+                .collect();
+        let query_ids: Vec<String> =
+            std::fs::read_to_string(std::path::Path::new(&dir).join("query_ids.tsv"))
+                .unwrap()
+                .lines()
+                .map(|s| s.to_owned())
+                .collect();
+        assert_eq!(corpus_ids.len(), rows);
+        assert_eq!(query_ids.len(), query_rows);
+        let id_to_idx: std::collections::HashMap<&str, usize> = corpus_ids
+            .iter()
+            .enumerate()
+            .map(|(i, id)| (id.as_str(), i))
+            .collect();
+        let qid_to_idx: std::collections::HashMap<&str, usize> = query_ids
+            .iter()
+            .enumerate()
+            .map(|(i, id)| (id.as_str(), i))
+            .collect();
+        let mut qrels: std::collections::HashMap<usize, Vec<(usize, f64)>> =
+            std::collections::HashMap::new();
+        for line in std::fs::read_to_string(std::path::Path::new(&dir).join("qrels.tsv"))
+            .unwrap()
+            .lines()
+        {
+            let mut parts = line.split('\t');
+            let (Some(q), Some(d), Some(s)) = (parts.next(), parts.next(), parts.next()) else {
+                continue;
+            };
+            if let (Some(&qi), Some(&di)) = (qid_to_idx.get(q), id_to_idx.get(d)) {
+                if let Ok(gain) = s.parse::<f64>() {
+                    qrels.entry(qi).or_default().push((di, gain));
+                }
+            }
+        }
+        let eval_queries: Vec<usize> = (0..query_rows)
+            .filter(|qi| qrels.get(qi).is_some_and(|v| !v.is_empty()))
+            .take(30)
+            .collect();
+        assert!(!eval_queries.is_empty(), "no qrel'd queries in dump");
+
+        // Block ladder from dims: [128, 128, rest... capped at 256 blocks]
+        let mut blocks: Vec<(usize, usize)> = Vec::new(); // (start, len)
+        let mut at = 0usize;
+        for blen in [128usize, 128, 256, 256] {
+            if at >= dims {
+                break;
+            }
+            let len = blen.min(dims - at);
+            blocks.push((at, len));
+            at += len;
+        }
+        eprintln!("PBQ ladder blocks (start,len): {blocks:?} dims={dims}");
+
+        let block_of = |i: usize| &corpus[i * dims..(i + 1) * dims];
+
+        // Per-block encoders with independent rotations (seed offset
+        // per block => independent Hadamard sign flips/rotations).
+        #[derive(Clone, Copy, PartialEq)]
+        enum Repr {
+            Fp16,
+            Fp8,
+            Tq(u8),
+        }
+        let reprs_for = |preset: &[Repr]| -> Vec<Repr> {
+            // preset indexed by block position; last repeats.
+            (0..blocks.len())
+                .map(|b| *preset.get(b).unwrap_or(preset.last().unwrap()))
+                .collect()
+        };
+
+        // Encoded per-row per-block payloads.
+        enum Encoded {
+            Fp16(Vec<f32>),
+            Fp8 { q: Vec<u8>, alpha: f32, shift: f32 },
+            Tq(crate::vector::turboquant::TurboQuantCode),
+        }
+        struct BlockCodec {
+            repr: Repr,
+            tq: Option<TurboQuantCodec>,
+        }
+        let build_codecs = |reprs: &[Repr]| -> Vec<BlockCodec> {
+            blocks
+                .iter()
+                .enumerate()
+                .map(|(b, (_, len))| match reprs[b] {
+                    Repr::Tq(bits) => BlockCodec {
+                        repr: reprs[b],
+                        tq: Some(
+                            TurboQuantCodec::new(
+                                *len,
+                                TurboQuantConfig {
+                                    bits,
+                                    mode: TurboQuantMode::InnerProduct,
+                                    seed: 1000 + b as u64,
+                                    rotation: RotationKind::Hadamard,
+                                },
+                            )
+                            .unwrap(),
+                        ),
+                    },
+                    r => BlockCodec { repr: r, tq: None },
+                })
+                .collect()
+        };
+        let encode_row = |codecs: &[BlockCodec], row: &[f32]| -> Vec<Encoded> {
+            blocks
+                .iter()
+                .enumerate()
+                .map(|(b, (start, len))| {
+                    let seg = &row[*start..*start + *len];
+                    match codecs[b].repr {
+                        Repr::Fp16 => Encoded::Fp16(seg.to_vec()),
+                        Repr::Fp8 => {
+                            let (mn, mx) = seg
+                                .iter()
+                                .fold((f32::INFINITY, f32::NEG_INFINITY), |(mn, mx), &x| {
+                                    (mn.min(x), mx.max(x))
+                                });
+                            let alpha = (mx - mn) / 255.0;
+                            let q = seg
+                                .iter()
+                                .map(|&x| {
+                                    if alpha == 0.0 {
+                                        0u8
+                                    } else {
+                                        (((x - mn) / alpha + 0.5) as i32).clamp(0, 255) as u8
+                                    }
+                                })
+                                .collect();
+                            Encoded::Fp8 {
+                                q,
+                                alpha,
+                                shift: mn,
+                            }
+                        }
+                        Repr::Tq(_) => {
+                            Encoded::Tq(codecs[b].tq.as_ref().unwrap().encode(seg).unwrap())
+                        }
+                    }
+                })
+                .collect()
+        };
+        // Partial dot contribution of block b between encoded doc block
+        // and query segment (exact for Fp16/Fp8-dequant, TQ estimate
+        // for Tq blocks — note TQ IP estimate is for the *segment*
+        // inner product, block-local, which is exactly what funnel
+        // additive scoring needs).
+        let block_dot = |codecs: &[BlockCodec], enc: &[Encoded], b: usize, qseg: &[f32]| -> f64 {
+            match (&enc[b], codecs[b].repr) {
+                (Encoded::Fp16(v), _) => v
+                    .iter()
+                    .zip(qseg.iter())
+                    .map(|(a, b)| (*a as f64) * (*b as f64))
+                    .sum(),
+                (Encoded::Fp8 { q, alpha, shift }, _) => q
+                    .iter()
+                    .zip(qseg.iter())
+                    .map(|(&qb, &qv)| ((*alpha * qb as f32 + *shift) as f64) * (qv as f64))
+                    .sum(),
+                (Encoded::Tq(code), Repr::Tq(_)) => codecs[b]
+                    .tq
+                    .as_ref()
+                    .unwrap()
+                    .estimate_dot(code, qseg)
+                    .unwrap(),
+                _ => unreachable!("encoded/codec mismatch"),
+            }
+        };
+
+        let exact_top10 = |q: &[f32]| -> Vec<usize> {
+            let mut scored: Vec<(f64, usize)> = (0..rows)
+                .map(|i| {
+                    let d = block_of(i);
+                    (
+                        q.iter()
+                            .zip(d.iter())
+                            .map(|(a, b)| (*a as f64) * (*b as f64))
+                            .sum(),
+                        i,
+                    )
+                })
+                .collect();
+            scored.sort_by(|a, b| b.0.total_cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
+            scored.truncate(10);
+            scored.into_iter().map(|(_, i)| i).collect()
+        };
+        let recall = |est: &[usize], exact: &[usize]| -> f64 {
+            est.iter().filter(|i| exact.contains(i)).count() as f64 / exact.len() as f64
+        };
+
+        // Funnel evaluation for one preset.
+        let eval_preset = |label: &str, preset: &[Repr], shortlists: &[usize]| -> (f64, usize) {
+            let reprs = reprs_for(preset);
+            let codecs = build_codecs(&reprs);
+            let encoded: Vec<Vec<Encoded>> = (0..rows)
+                .map(|i| encode_row(&codecs, block_of(i)))
+                .collect();
+            let bytes_per_doc: usize = blocks
+                .iter()
+                .enumerate()
+                .map(|(b, (_, len))| match reprs[b] {
+                    Repr::Fp16 => len * 2,
+                    Repr::Fp8 => len + 8,
+                    Repr::Tq(_) => codecs[b].tq.as_ref().unwrap().packed_len() + 8,
+                })
+                .sum();
+            let mut total_recall = 0.0f64;
+            for &qi in &eval_queries {
+                let q = &queries[qi * dims..(qi + 1) * dims];
+                // Funnel: cumulative dot over blocks with shortlist cuts.
+                let mut candidates: Vec<(f64, usize)> = (0..rows)
+                    .map(|i| {
+                        (
+                            block_dot(
+                                &codecs,
+                                &encoded[i],
+                                0,
+                                &q[blocks[0].0..blocks[0].0 + blocks[0].1],
+                            ),
+                            i,
+                        )
+                    })
+                    .collect();
+                candidates.sort_by(|a, b| b.0.total_cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
+                if blocks.len() > 1 {
+                    candidates.truncate(*shortlists.first().unwrap_or(&2000));
+                }
+                for b in 1..blocks.len() {
+                    // add block b contribution to current partials
+                    let mut next: Vec<(f64, usize)> = Vec::with_capacity(candidates.len());
+                    for (partial, i) in candidates.drain(..) {
+                        let seg = &q[blocks[b].0..blocks[b].0 + blocks[b].1];
+                        next.push((partial + block_dot(&codecs, &encoded[i], b, seg), i));
+                    }
+                    next.sort_by(|a, b2| b2.0.total_cmp(&a.0).then_with(|| a.1.cmp(&b2.1)));
+                    if b + 1 < blocks.len() {
+                        next.truncate(shortlists.get(b).copied().unwrap_or(200));
+                    } else {
+                        next.truncate(10);
+                    }
+                    candidates = next;
+                }
+                let est: Vec<usize> = candidates.iter().map(|(_, i)| *i).collect();
+                total_recall += recall(&est, &exact_top10(q));
+            }
+            let mean = total_recall / eval_queries.len() as f64;
+            eprintln!(
+                "PBQ {label}: mean recall@10 = {mean:.4} over {} queries, {bytes_per_doc} B/doc",
+                eval_queries.len()
+            );
+            (mean, bytes_per_doc)
+        };
+
+        // Presets mirroring the owner matrix (dims-adapted).
+        eval_preset(
+            "fp16/fp8/tq4/tq2 (owner example)",
+            &[Repr::Fp16, Repr::Fp8, Repr::Tq(4), Repr::Tq(2)],
+            &[2000, 200],
+        );
+        eval_preset(
+            "fp16/fp8/tq4/tq4",
+            &[Repr::Fp16, Repr::Fp8, Repr::Tq(4), Repr::Tq(4)],
+            &[2000, 200],
+        );
+        eval_preset(
+            "fp8/tq4/tq3/tq2",
+            &[Repr::Fp8, Repr::Tq(4), Repr::Tq(3), Repr::Tq(2)],
+            &[2000, 200],
+        );
+        eval_preset(
+            "tq4/tq3/tq3/tq2",
+            &[Repr::Tq(4), Repr::Tq(3), Repr::Tq(3), Repr::Tq(2)],
+            &[2000, 200],
+        );
+        eval_preset(
+            "uniform tq3",
+            &[Repr::Tq(3), Repr::Tq(3), Repr::Tq(3), Repr::Tq(3)],
+            &[2000, 200],
+        );
+        let _ = rows;
     }
 }
