@@ -1,0 +1,5 @@
+$ synctest run testing/synctest/tests --filter mvcc --tursodb /home/arch/turso-work/.shared-target/debug/tursodb
+PASS testing/synctest/tests/mvcc-logical.synctest::reopen-keeps-mvcc-and-data (143.3ms)
+
+1 passed, 0 failed, 0 skipped in 143.6ms
+exit:0

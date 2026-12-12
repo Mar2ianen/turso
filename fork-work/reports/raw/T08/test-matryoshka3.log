@@ -1,0 +1,13 @@
+   Compiling turso_core v0.9.0-pre.8 (/home/arch/turso-work/wt/t08-matryoshka/core)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 15.78s
+     Running unittests lib.rs (/home/arch/turso-work/.shared-target/debug/deps/turso_core-9aed88cfac10577d)
+
+running 5 tests
+test vector::matryoshka::tests::matryoshka_corpus_eval ... ignored, env-gated lab corpus dump (T08_CORPUS_DIR), see fork-work/bench/t08/preprocess_dump.py
+test vector::matryoshka::tests::prefix_cosine_renormalizes ... ok
+test vector::matryoshka::tests::cascade_approx_and_errors ... ok
+test vector::matryoshka::tests::f8_prefix_matches_dequantized_oracle ... ok
+test vector::matryoshka::tests::cascade_exact_bounded_matches_brute_force ... ok
+
+test result: ok. 4 passed; 0 failed; 1 ignored; 0 measured; 1968 filtered out; finished in 0.09s
+

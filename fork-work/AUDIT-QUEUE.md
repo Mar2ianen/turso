@@ -12,7 +12,7 @@ Statuses: TODO / CLAIMED / BLOCKED / REVIEW / VERIFIED. Claim in a coordinated u
 | T05 | Memory | T00 | REVIEW |
 | T06 | Vector primitives | T00 | REVIEW |
 | T07 | TurboQuant | T06 | REVIEW |
-| T08 | Matryoshka | T06,T07 | CLAIMED |
+| T08 | Matryoshka | T06,T07 | REVIEW |
 | T09 | Dense cache | T06,T20 (snapshot contract) | TODO |
 | T10 | ANN planner | T06,T08,T09 | TODO |
 | T11 | Tantivy | T00 | REVIEW |
@@ -24,7 +24,7 @@ Statuses: TODO / CLAIMED / BLOCKED / REVIEW / VERIFIED. Claim in a coordinated u
 | T17 | Query fusion | T03,T14,T15,T16 | TODO |
 | T18 | Compute API | T06 | REVIEW |
 | T19 | Elasticsearch frontend | T04,T11,T12 | TODO |
-| T20 | MVCC/recovery | T00,T01 for final verification | CLAIMED |
+| T20 | MVCC/recovery | T00,T01 for final verification | REVIEW |
 | T21 | Observability | T00 | REVIEW |
 | T22 | NedoBot | T00,T01,T11,T12,T20 for production | TODO |
 
@@ -63,3 +63,5 @@ Coordination log:
 - T07: BLOCK fixes 09e94ecc3f pushed (QJL sqrt(D2) normalization, slope test fails-without-fix verified); remains REVIEW.
 - T18: review fixes 31f569ca21 pushed (row filter, NaN keys, bench composition + comparative numbers); remains REVIEW.
 - T08/T20: owner=main session (+research subagents), base=0a340583ea, CLAIMED 2026-12-12, worktrees pending audits.
+- T08: slice 1 38f31d228e pushed (cascade evaluator on T06 tip; Gemma512 corpus NDCG@128 0.674 survival 0.960, ExactBounded survivor frac 1.0 at 128); REVIEW pending review.
+- T20: audit slice 460db66ce3 pushed (checkpoint 7/7 + write-failure 4/4, limbo_sim seeds, synctest 82 pass/2 skip, VACUUM backup smoke both modes); REVIEW pending review.
