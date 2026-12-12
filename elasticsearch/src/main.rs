@@ -22,7 +22,7 @@ fn main() {
         match args[i].as_str() {
             "--bind" => bind = args.get(i + 1).cloned().unwrap_or_else(|| usage()),
             "--db" => db_path = args.get(i + 1).cloned().unwrap_or_else(|| usage()),
-            "--token-env" => token_env = args.get(i + 1).cloned(),
+            "--token-env" => token_env = Some(args.get(i + 1).cloned().unwrap_or_else(|| usage())),
             "-h" | "--help" => usage(),
             other => {
                 eprintln!("unknown argument {other}");
@@ -31,7 +31,22 @@ fn main() {
         }
         i += 2;
     }
-    let token = token_env.and_then(|name| std::env::var(name).ok());
+    let token = match &token_env {
+        Some(name) => {
+            // Fail closed: a requested token that is absent or empty
+            // must never silently disable authentication.
+            match std::env::var(name) {
+                Ok(v) if !v.is_empty() => Some(v),
+                _ => {
+                    eprintln!(
+                        "error: --token-env {name} requested but the variable is                          unset or empty; refusing to start unauthenticated"
+                    );
+                    std::process::exit(2);
+                }
+            }
+        }
+        None => None,
+    };
     #[allow(clippy::arc_with_non_send_sync)]
     let io = Arc::new(PlatformIO::new().unwrap());
     let opts = DatabaseOpts::new().with_index_method(true);
@@ -142,8 +157,12 @@ fn handle_client(
             .map(|a| a == format!("Bearer {expected}"))
             .unwrap_or(false),
     };
-    let conn = state.lock().expect("state poisoned").clone();
+    // Hold the serialization lock across the whole handler call:
+    // dropping it between statements would let concurrent requests
+    // interleave multi-statement transactions (review BLOCK).
+    let conn = state.lock().unwrap_or_else(|e| e.into_inner());
     let (status, json) = turso_search_http::handle(&conn, &method, &path, &body, token_ok);
+    drop(conn);
     write_response(&mut stream, status, &json.to_string())
 }
 
