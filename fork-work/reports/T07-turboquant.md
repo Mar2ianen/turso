@@ -149,6 +149,71 @@ finished first (1,252/1,252); corpus embeds RU then EN in one
 resumable chain. Sorted-by-length order means early per-minute rates
 (shortest docs) are not representative of the long tail.
 
-Pending: PBQ release run on both dumps (all qrel'd queries: recall,
-NDCG, per-stage survival, bytes/doc, latency, RSS) once embedding
-completes; results appended here with raw logs.
+Completed 2026-12-13: RU 261,280 docs (elapsed 24,901 s, errors=[])
+and EN 257,891 docs (elapsed 19,561 s, errors=[]). Both dumps verified:
+bin bytes == rows×768×4 exactly, ids unique, zero missing qrel docs
+or queries, sampled row norms exactly 1.0, dims=768.
+
+CPU thread/worker check (same 256-doc RU set, 1200-char cap,
+55,124 tokens total; servers idle otherwise):
+
+| Mode | docs/s | tokens/s | RSS |
+|---|---|---|---|
+| CUDA only (4 clients) | 5.37 | 1157 | 597 MiB process, 546 MiB VRAM, GPU 100% |
+| CPU 4 threads | 5.33 | 1147 | 629 MiB |
+| CPU 6 threads | 5.37 | 1156 | 629 MiB |
+| CPU 8 threads | 5.37 | 1156 | 630 MiB |
+| CPU 12 threads | 5.36 | 1155 | 632 MiB |
+| 2 independent CPU workers (3t + 3t) | 5.60 | 1205 | — |
+| CPU+CUDA concurrent | 5.24 | 1129 | — |
+
+Thread count does not move throughput (4→12 threads flat); two CPU
+workers are within noise (+4%). The plateau is not thread-bound.
+
+### PBQ release run, MIRACL dumps (768-d, blocks 128/128/256/256)
+
+Exact-embedding reference NDCG@10: RU 0.8488 (1,252 queries),
+EN 0.7423 (799 queries). Survival = fraction of exact top-10 still
+in the funnel after each stage.
+
+MIRACL-RU (261,280 docs):
+
+| Preset | Recall@10 | NDCG@10 | Survival/stage | p50 funnel | B/doc |
+|---|---|---|---|---|---|
+| fp16/fp8/tq4/tq2 | 0.9220 | 0.8420 | .999/.999/.999/.922 | 65.9 ms | 600 |
+| fp16/fp8/tq4/tq4 | 0.9560 | 0.8493 | .999/.999/.999/.956 | 65.2 ms | 664 |
+| fp8/tq4/tq3/tq2 | 0.9083 | 0.8391 | .999/.999/.999/.908 | 71.6 ms | 384 |
+| tq4/tq3/tq3/tq2 | 0.8914 | 0.8360 | .997/.997/.997/.891 | 667.5 ms | 304 |
+| uniform tq3 | 0.8779 | 0.8342 | .980/.979/.979/.878 | 578.1 ms | 320 |
+
+MIRACL-EN (257,891 docs):
+
+| Preset | Recall@10 | NDCG@10 | Survival/stage | p50 funnel | B/doc |
+|---|---|---|---|---|---|
+| fp16/fp8/tq4/tq2 | 0.9013 | 0.7308 | .996/.996/.996/.901 | 64.9 ms | 600 |
+| fp16/fp8/tq4/tq4 | 0.9469 | 0.7348 | .996/.996/.996/.947 | 62.6 ms | 664 |
+| fp8/tq4/tq3/tq2 | 0.8837 | 0.7262 | .996/.995/.995/.884 | 60.8 ms | 384 |
+| tq4/tq3/tq3/tq2 | 0.8658 | 0.7244 | .988/.987/.987/.866 | 667.5 ms | 304 |
+| uniform tq3 | 0.8443 | 0.7169 | .950/.948/.948/.844 | 572.4 ms | 320 |
+
+Process RSS (VmHWM): 6,142 MiB (RU run) / 4,279 MiB (EN run) — the
+test process holds corpus + all five preset encodings' working set
+sequentially, so this is eval harness footprint, not production.
+Test time: RU 2,038 s, EN 1,295 s (release, single thread).
+
+Findings: (1) losses concentrate in the final block — survival stays
+≥0.979 through stage 3 in every preset, then the TQ2 tail drops it
+to 0.86–0.92; upgrading only the tail tq2→tq4 (+64 B/doc) recovers
++0.034/+0.046 recall (RU/EN) and reaches/exceeds exact NDCG on RU.
+(2) A cheap FP16/FP8 head block makes stage-0 a plain dot scan
+(p50 ~65 ms/query over 260k docs); TQ-headed presets pay
+`estimate_dot` over the full corpus at stage 0 (p50 ~580–670 ms).
+Production funnel implication: keep the head block exact-ish, spend
+bits on the tail. (3) Uniform TQ3 is dominated by fp8/tq4/tq3/tq2 at
+similar bytes (384 vs 320 B/doc, +0.03/+0.04 recall).
+
+Raw logs: `reports/raw/T07/T07-pbq-ru250k.log`,
+`T07-pbq-en250k.log`, embedding logs `T07-embed-ru250k.log` /
+`T07-embed-en250k.log`, bench scripts alongside. Dumps stay on the
+station (`/srv/storage/research/work/miracl-{ru,en}250k-gguf768/`,
+~800 MB each); prefixes/quants derive from them without re-inference.

@@ -1,0 +1,16 @@
+=== PBQ EN start 2026-12-13T11:56:47+03:00 ===
+
+running 1 test
+test vector::turboquant::tests::progressive_blockwise_eval ... PBQ ladder blocks (start,len): [(0, 128), (128, 128), (256, 256), (512, 256)] dims=768
+PBQ exact reference: ndcg@10 = 0.7423 over 799 queries
+PBQ fp16/fp8/tq4/tq2 (owner example): mean recall@10 = 0.9013 ndcg@10 = 0.7308 (exact 0.7423) survival/stage = [0.996, 0.996, 0.996, 0.901] funnel p50 = 64.9 ms mean = 65.3 ms over 799 queries, 600 B/doc, RSS = 4263 MiB
+PBQ fp16/fp8/tq4/tq4: mean recall@10 = 0.9469 ndcg@10 = 0.7348 (exact 0.7423) survival/stage = [0.996, 0.996, 0.996, 0.947] funnel p50 = 62.6 ms mean = 62.9 ms over 799 queries, 664 B/doc, RSS = 4279 MiB
+PBQ fp8/tq4/tq3/tq2: mean recall@10 = 0.8837 ndcg@10 = 0.7262 (exact 0.7423) survival/stage = [0.996, 0.995, 0.995, 0.884] funnel p50 = 60.8 ms mean = 60.8 ms over 799 queries, 384 B/doc, RSS = 4279 MiB
+PBQ tq4/tq3/tq3/tq2: mean recall@10 = 0.8658 ndcg@10 = 0.7244 (exact 0.7423) survival/stage = [0.988, 0.987, 0.987, 0.866] funnel p50 = 667.5 ms mean = 667.0 ms over 799 queries, 304 B/doc, RSS = 4279 MiB
+PBQ uniform tq3: mean recall@10 = 0.8443 ndcg@10 = 0.7169 (exact 0.7423) survival/stage = [0.950, 0.948, 0.948, 0.844] funnel p50 = 572.4 ms mean = 572.6 ms over 799 queries, 320 B/doc, RSS = 4279 MiB
+ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1970 filtered out; finished in 1295.44s
+
+=== PBQ EN exit:0 2026-12-13T12:18:22+03:00 ===
+PBQ-CHAIN-DONE
