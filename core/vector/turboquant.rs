@@ -903,6 +903,10 @@ pub(crate) fn fp8_dot_scalar(bytes: &[u8], qv: &[f32]) -> f32 {
 #[target_feature(enable = "avx2,fma")]
 pub(crate) unsafe fn fp8_dot_avx2(bytes: &[u8], qv: &[f32]) -> f32 {
     use std::arch::x86_64::*;
+    // SAFETY (caller contract): exactly 128 elements in both
+    // slices; dispatchers enforce this before calling.
+    debug_assert_eq!(bytes.len(), 128);
+    debug_assert_eq!(qv.len(), 128);
     unsafe {
         let mut acc = _mm256_setzero_ps();
         for k in 0..4 {
@@ -930,10 +934,21 @@ pub(crate) unsafe fn fp8_dot_avx2(bytes: &[u8], qv: &[f32]) -> f32 {
 }
 #[inline]
 pub(crate) fn fp8_dot(bytes: &[u8], qv: &[f32], mode: DotMode) -> f32 {
+    // The AVX2 kernels process exactly 128 coordinates via raw
+    // pointers; any other length must take the scalar path. This
+    // guard is load-bearing: callers with head coords != 128 (and
+    // any future caller) would otherwise read out of bounds (UB).
+    debug_assert_eq!(bytes.len(), qv.len());
     match mode {
         DotMode::Scalar => fp8_dot_scalar(bytes, qv),
         #[cfg(target_arch = "x86_64")]
-        DotMode::Avx2 => unsafe { fp8_dot_avx2(bytes, qv) },
+        DotMode::Avx2 => {
+            if bytes.len() == 128 && qv.len() == 128 {
+                unsafe { fp8_dot_avx2(bytes, qv) }
+            } else {
+                fp8_dot_scalar(bytes, qv)
+            }
+        }
         #[cfg(not(target_arch = "x86_64"))]
         DotMode::Avx2 => fp8_dot_scalar(bytes, qv),
     }
@@ -968,6 +983,9 @@ pub(crate) fn fp8_dot_int_scalar(bytes: &[u8], qint: &[i8]) -> i32 {
 #[target_feature(enable = "avx2")]
 pub(crate) unsafe fn fp8_dot_int_avx2(bytes: &[u8], qint: &[i8]) -> i32 {
     use std::arch::x86_64::*;
+    // SAFETY (caller contract): exactly 128 elements; see fp8_dot.
+    debug_assert_eq!(bytes.len(), 128);
+    debug_assert_eq!(qint.len(), 128);
     unsafe {
         let mut acc = _mm256_setzero_si256();
         let ones = _mm256_set1_epi16(1);
@@ -985,19 +1003,31 @@ pub(crate) unsafe fn fp8_dot_int_avx2(bytes: &[u8], qint: &[i8]) -> i32 {
 }
 #[inline]
 pub(crate) fn fp8_dot_int(bytes: &[u8], qint: &[i8], mode: DotMode) -> i32 {
+    // Same 128-coordinate precondition as fp8_dot: the AVX2 kernel
+    // reads exactly 128 elements via raw pointers.
+    debug_assert_eq!(bytes.len(), qint.len());
     match mode {
         DotMode::Scalar => fp8_dot_int_scalar(bytes, qint),
         #[cfg(target_arch = "x86_64")]
-        DotMode::Avx2 => unsafe { fp8_dot_int_avx2(bytes, qint) },
+        DotMode::Avx2 => {
+            if bytes.len() == 128 && qint.len() == 128 {
+                unsafe { fp8_dot_int_avx2(bytes, qint) }
+            } else {
+                fp8_dot_int_scalar(bytes, qint)
+            }
+        }
         #[cfg(not(target_arch = "x86_64"))]
         DotMode::Avx2 => fp8_dot_int_scalar(bytes, qint),
     }
 }
 pub(crate) fn quantize_query_i8(qseg: &[f32]) -> ([i8; 128], f32) {
+    // Contract: qseg.len() <= 128 (the output is a fixed 128-wide
+    // array). Longer inputs are a caller bug; never index past it.
+    debug_assert!(qseg.len() <= 128, "quantize_query_i8 requires len <= 128");
     let mx = qseg.iter().fold(0.0f32, |a, v| a.max(v.abs()));
     let s = if mx > 0.0 { mx / 63.0 } else { 1.0 };
     let mut out = [0i8; 128];
-    for (i, v) in qseg.iter().enumerate() {
+    for (i, v) in qseg.iter().take(128).enumerate() {
         out[i] = (v / s).round().clamp(-63.0, 63.0) as i8;
     }
     (out, s)
@@ -1954,6 +1984,27 @@ mod tests {
             let ia = fp8_dot_int_scalar(&bytes, &qint);
             let ib = fp8_dot_int(&bytes, &qint, mode);
             assert_eq!(ia, ib, "int dot {ia} vs {ib}");
+        }
+        // Non-128 lengths must take the scalar path (the AVX2
+        // kernels read exactly 128 elements; regression test for
+        // the out-of-bounds read when head coords != 128).
+        for len in [1usize, 7, 64, 100, 127, 129, 256] {
+            let bytes: Vec<u8> = (0..len).map(|_| (rng.next_f64() * 256.0) as u8).collect();
+            let qv: Vec<f32> = (0..len).map(|_| rng.next_gaussian() as f32 * 0.1).collect();
+            let a = fp8_dot_scalar(&bytes, &qv);
+            let b = fp8_dot(&bytes, &qv, mode);
+            assert!(
+                (a - b).abs() < 1e-3 * a.abs().max(1.0),
+                "len={len} float {a} vs {b}"
+            );
+            let qint: Vec<i8> = (0..len)
+                .map(|_| (rng.next_f64() * 127.0) as i8 - 63)
+                .collect();
+            assert_eq!(
+                fp8_dot_int_scalar(&bytes, &qint),
+                fp8_dot_int(&bytes, &qint, mode),
+                "len={len} int dot"
+            );
         }
         // extract() vs unpack_codes on random packed data.
         let idx: Vec<usize> = (0..100).map(|i| (i * 7) % 16).collect();

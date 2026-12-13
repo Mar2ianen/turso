@@ -17,12 +17,16 @@
 //! - Footer (16 B): crc32 u32 (IEEE, over all preceding bytes),
 //!   total_len u64 (whole file), end magic "PBQE" (4 B).
 //!
-//! Write protocol: build fully in memory, write `<path>.tmp`,
-//! fsync file, rename over `<path>`, fsync parent directory. A
-//! crash leaves the old published file or an ignored `.tmp`,
-//! never a torn file. Open validates magic, version, layout
-//! bounds, section arithmetic and CRC before any scan; corruption
-//! is an error, never a panic or silent misread.
+//! Write protocol: build fully in memory, write a unique
+//! `<path>.tmp-<pid>-<n>`, fsync file, rename over `<path>`,
+//! fsync parent directory (errors propagated). A crash leaves
+//! the old published file or an ignored tmp, never a torn file.
+//! Open validates magic, version, layout bounds, section
+//! arithmetic (incl. packed_len vs codec agreement and section
+//! non-overlap) and CRC before any scan; corruption is an error,
+//! never a panic or silent misread. On unix the file is mmap'd
+//! read-only (pages fault in on demand; RSS bounded by touched
+//! pages); other platforms read it into memory.
 //!
 //! Scope boundary: standalone store file, not yet a Turso
 //! B-tree/blob integration. Engine snapshot/WAL/MVCC semantics
@@ -371,10 +375,15 @@ pub fn write_blockwise(
     out.extend_from_slice(&END_MAGIC);
     debug_assert_eq!(out.len() as u64, total_len);
 
-    // Atomic publish: tmp + fsync + rename + dir fsync.
+    // Atomic publish: unique tmp + fsync + rename + dir fsync.
+    // The tmp name carries pid + a process counter so concurrent
+    // writers to the same path never share a temp file.
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static TMP_COUNTER: AtomicU64 = AtomicU64::new(0);
+    let n = TMP_COUNTER.fetch_add(1, Ordering::Relaxed);
     let mut tmp_os = path.as_os_str().to_os_string();
-    tmp_os.push(".tmp");
-    let tmp_path = std::path::PathBuf::from(tmp_os);
+    tmp_os.push(format!(".tmp-{}-{n}", std::process::id()));
+    let tmp_path = std::path::PathBuf::from(&tmp_os);
     {
         use std::io::Write;
         let mut f = std::fs::File::create(&tmp_path)?;
@@ -384,16 +393,64 @@ pub fn write_blockwise(
     std::fs::rename(&tmp_path, path)?;
     if let Some(parent) = path.parent() {
         if !parent.as_os_str().is_empty() {
-            if let Ok(dir) = std::fs::File::open(parent) {
-                let _ = dir.sync_all();
-            }
+            // Propagate: a failed dir fsync means the rename may not
+            // be durable — silently ignoring it would fake durability.
+            let dir = std::fs::File::open(parent)?;
+            dir.sync_all()?;
         }
     }
     Ok(out.len())
 }
 
+/// Backing bytes: owned buffer (tests, non-unix) or read-only
+/// mmap (unix file-backed open — pages fault in on demand, RSS
+/// stays bounded by touched pages, evictable by the OS).
+enum Storage {
+    Memory(Vec<u8>),
+    #[cfg(unix)]
+    Mapped {
+        #[allow(dead_code)] // kept alive for the mapping's lifetime
+        file: std::fs::File,
+        ptr: *mut u8,
+        len: usize,
+    },
+}
+
+impl Storage {
+    fn as_slice(&self) -> &[u8] {
+        match self {
+            Storage::Memory(v) => v,
+            #[cfg(unix)]
+            Storage::Mapped { ptr, len, .. } => {
+                // SAFETY: mapping covers the whole validated file
+                // length for the life of this Storage (munmap in Drop).
+                unsafe { std::slice::from_raw_parts(*ptr, *len) }
+            }
+        }
+    }
+}
+
+impl std::ops::Deref for Storage {
+    type Target = [u8];
+    fn deref(&self) -> &[u8] {
+        self.as_slice()
+    }
+}
+
+#[cfg(unix)]
+impl Drop for Storage {
+    fn drop(&mut self) {
+        if let Storage::Mapped { ptr, len, .. } = self {
+            // SAFETY: ptr/len came from our own mmap in open().
+            unsafe {
+                libc::munmap(*ptr as *mut libc::c_void, *len);
+            }
+        }
+    }
+}
+
 pub struct BlockwiseStore {
-    data: Vec<u8>,
+    data: Storage,
     blocks: Vec<BlockDesc>,
     rows: usize,
     dims: usize,
@@ -404,31 +461,72 @@ pub struct BlockwiseStore {
 
 impl BlockwiseStore {
     pub fn open(path: &Path) -> StoreResult<Self> {
-        let data = std::fs::read(path)?;
-        Self::from_bytes(data)
+        #[cfg(unix)]
+        {
+            use std::os::unix::io::AsRawFd;
+            let file = std::fs::File::open(path)?;
+            let len = file.metadata()?.len() as usize;
+            if len == 0 {
+                return Err(StoreError::Truncated);
+            }
+            // SAFETY: PROT_READ private mapping of a regular file we
+            // just opened; length from metadata; unmapped in Drop.
+            // A concurrent truncation by another writer could SIGBUS
+            // on access — accepted for this experimental slice (the
+            // writer publishes via atomic rename, so readers open a
+            // complete file; in-place truncation is out of contract).
+            let ptr = unsafe {
+                libc::mmap(
+                    std::ptr::null_mut(),
+                    len,
+                    libc::PROT_READ,
+                    libc::MAP_PRIVATE,
+                    file.as_raw_fd(),
+                    0,
+                )
+            };
+            if ptr == libc::MAP_FAILED {
+                return Err(StoreError::Io(std::io::Error::last_os_error()));
+            }
+            Self::from_storage(Storage::Mapped {
+                file,
+                ptr: ptr as *mut u8,
+                len,
+            })
+        }
+        #[cfg(not(unix))]
+        {
+            let data = std::fs::read(path)?;
+            Self::from_storage(Storage::Memory(data))
+        }
     }
 
     pub fn from_bytes(data: Vec<u8>) -> StoreResult<Self> {
+        Self::from_storage(Storage::Memory(data))
+    }
+
+    fn from_storage(storage: Storage) -> StoreResult<Self> {
+        let data: &[u8] = storage.as_slice();
         if data.len() < HEADER_LEN + FOOTER_LEN {
             return Err(StoreError::Truncated);
         }
         if data[0..8] != MAGIC {
             return Err(StoreError::BadMagic);
         }
-        let version = get_u32(&data, 8);
+        let version = get_u32(data, 8);
         if version != STORE_VERSION {
             return Err(StoreError::UnsupportedVersion(version));
         }
-        let header_len = get_u32(&data, 12) as usize;
+        let header_len = get_u32(data, 12) as usize;
         if header_len < HEADER_LEN || header_len > data.len() {
             return Err(StoreError::InvalidLayout("header_len out of range"));
         }
-        let nblocks = get_u32(&data, 16) as usize;
+        let nblocks = get_u32(data, 16) as usize;
         if nblocks == 0 || header_len + nblocks * DESC_LEN > data.len() - FOOTER_LEN {
             return Err(StoreError::InvalidLayout("descriptor table out of range"));
         }
-        let dims = get_u32(&data, 20) as usize;
-        let rows = get_u64(&data, 24) as usize;
+        let dims = get_u32(data, 20) as usize;
+        let rows = get_u64(data, 24) as usize;
         if dims == 0 {
             return Err(StoreError::InvalidLayout("dims is zero"));
         }
@@ -437,11 +535,11 @@ impl BlockwiseStore {
         if data[flen - 4..] != END_MAGIC {
             return Err(StoreError::BadEndMagic);
         }
-        let total_len = get_u64(&data, flen - 12) as usize;
+        let total_len = get_u64(data, flen - 12) as usize;
         if total_len != flen {
             return Err(StoreError::InvalidLayout("footer total_len mismatch"));
         }
-        let stored_crc = get_u32(&data, flen - 16);
+        let stored_crc = get_u32(data, flen - 16);
         let computed = crc32(&data[..flen - FOOTER_LEN]);
         if stored_crc != computed {
             return Err(StoreError::CrcMismatch {
@@ -453,7 +551,7 @@ impl BlockwiseStore {
         let mut coord_sum = 0usize;
         for bi in 0..nblocks {
             let at = header_len + bi * DESC_LEN;
-            let kind_raw = get_u32(&data, at);
+            let kind_raw = get_u32(data, at);
             let kind = match kind_raw {
                 KIND_FP8_HEAD => BlockKind::Fp8Head,
                 KIND_TQ_MSE => BlockKind::TqMse,
@@ -461,13 +559,13 @@ impl BlockwiseStore {
             };
             let desc = BlockDesc {
                 kind,
-                bits: get_u32(&data, at + 4),
-                coords: get_u32(&data, at + 8),
-                packed_len: get_u32(&data, at + 12),
-                seed: get_u64(&data, at + 16),
-                rotation: get_u32(&data, at + 24),
-                offset: get_u64(&data, at + 28),
-                len: get_u64(&data, at + 36),
+                bits: get_u32(data, at + 4),
+                coords: get_u32(data, at + 8),
+                packed_len: get_u32(data, at + 12),
+                seed: get_u64(data, at + 16),
+                rotation: get_u32(data, at + 24),
+                offset: get_u64(data, at + 28),
+                len: get_u64(data, at + 36),
             };
             // Section bounds + arithmetic vs rows.
             let (off, len) = (desc.offset as usize, desc.len as usize);
@@ -491,15 +589,41 @@ impl BlockwiseStore {
         if blocks.first().is_none_or(|b| b.kind != BlockKind::Fp8Head) {
             return Err(StoreError::InvalidLayout("first block must be FP8 head"));
         }
+        // Sections must not overlap each other, the descriptor
+        // table, or the footer.
+        {
+            let mut spans: Vec<(usize, usize)> = blocks
+                .iter()
+                .map(|d| (d.offset as usize, d.offset as usize + d.len as usize))
+                .collect();
+            spans.sort_unstable();
+            let mut prev_end = header_len + nblocks * DESC_LEN;
+            for (start, end) in spans {
+                if start < prev_end || end > flen - FOOTER_LEN {
+                    return Err(StoreError::InvalidLayout(
+                        "sections overlap or out of bounds",
+                    ));
+                }
+                prev_end = end;
+            }
+        }
         let mut codecs: Vec<Option<TurboQuantCodec>> = Vec::with_capacity(blocks.len());
         for desc in &blocks {
             match desc.kind {
                 BlockKind::Fp8Head => codecs.push(None),
-                BlockKind::TqMse => codecs.push(Some(codec_for(desc)?)),
+                BlockKind::TqMse => {
+                    let codec = codec_for(desc)?;
+                    // Descriptor must agree with the codec it names:
+                    // a lying packed_len would corrupt every scan.
+                    if desc.packed_len != codec.packed_len() as u32 {
+                        return Err(StoreError::InvalidLayout("packed_len mismatch vs codec"));
+                    }
+                    codecs.push(Some(codec));
+                }
             }
         }
         Ok(BlockwiseStore {
-            data,
+            data: storage,
             blocks,
             rows,
             dims,
@@ -535,6 +659,11 @@ impl BlockwiseStore {
         let rows = self.rows;
         let head = &self.blocks[0];
         let hc = head.coords as usize;
+        // NOTE: madvise(MADV_SEQUENTIAL/WILLNEED) hints on the head
+        // section were measured (cold first scan after eviction)
+        // and did not help — synchronous mmap faults at QD1 dominate
+        // (~70us/page). The persistent slice needs explicit batched
+        // reads (pread/async), not fault-driven access. See T07.
         let head_sec = self.section(head);
         let codes_end = rows * hc;
         let alpha_at = head.offset as usize + codes_end;
@@ -621,9 +750,15 @@ impl BlockwiseStore {
             let nscale = 1.0f32 / (codec.padded_dims() as f32).sqrt();
             let is_last = ti + 1 == n_tq;
             let cut = if is_last { k } else { CUT1.max(k) };
-            let mut next: Vec<(f32, f32, u32)> = Vec::with_capacity(cand.len());
-            for &(raw_prev, nsq_prev, idx) in &cand {
-                let i = idx as usize;
+            // Touch rows in id order: sequential page faults /
+            // readahead for cold mmap scans (measured 1.9s -> )
+            // instead of random faults in rank order.
+            let mut order: Vec<usize> = (0..cand.len()).collect();
+            order.sort_unstable_by_key(|&p| cand[p].2);
+            let mut contribs: Vec<f32> = vec![0.0f32; cand.len()];
+            let mut norms: Vec<f32> = vec![0.0f32; cand.len()];
+            for &p in &order {
+                let i = cand[p].2 as usize;
                 let pbytes = &sec[i * pl..(i + 1) * pl];
                 let mut acc = 0.0f32;
                 let mut bitpos = 0usize;
@@ -633,7 +768,13 @@ impl BlockwiseStore {
                     acc += table[c * levels + code_idx];
                 }
                 let norm = get_f32(&self.data, norms_at + i * 4);
-                next.push((raw_prev + acc * norm * nscale, nsq_prev + norm * norm, idx));
+                contribs[p] = acc * norm * nscale;
+                norms[p] = norm;
+            }
+            let mut next: Vec<(f32, f32, u32)> = Vec::with_capacity(cand.len());
+            for (p, &(raw_prev, nsq_prev, idx)) in cand.iter().enumerate() {
+                let norm = norms[p];
+                next.push((raw_prev + contribs[p], nsq_prev + norm * norm, idx));
             }
             next.sort_by(|a, b| {
                 let sa = if a.1 > 0.0 { a.0 / a.1.sqrt() } else { 0.0 };
@@ -899,15 +1040,41 @@ mod tests {
         let store = BlockwiseStore::open(&store_path).unwrap();
         assert_eq!(store.rows(), rows);
 
+        // Cold-cache probe (unix): evict the mapping's pages after
+        // open+CRC (madvise DONTNEED on the mapping itself +
+        // fadvise on a fresh fd), then time the first scan
+        // separately — it faults head+tail pages in from disk.
+        #[cfg(unix)]
+        {
+            use std::os::unix::io::AsRawFd;
+            if let Storage::Mapped { ptr, len, .. } = &store.data {
+                // SAFETY: our own read-only mapping; DONTNEED drops
+                // its PTEs, next access re-faults from the file.
+                unsafe {
+                    libc::madvise(*ptr as *mut libc::c_void, *len, libc::MADV_DONTNEED);
+                }
+            }
+            if let Ok(f) = std::fs::File::open(&store_path) {
+                // SAFETY: fadvise on our own fd, whole file.
+                unsafe {
+                    libc::posix_fadvise(f.as_raw_fd(), 0, 0, libc::POSIX_FADV_DONTNEED);
+                }
+            }
+        }
         let mut recall_sum = 0.0f64;
         let mut ndcg_sum = 0.0f64;
         let mut lat_ms: Vec<f64> = Vec::with_capacity(eval_queries.len());
+        let mut cold_ms = 0.0f64;
         for (qpos, &qi) in eval_queries.iter().enumerate() {
             let tq = std::time::Instant::now();
             let top = store
                 .scan_topk(&queries[qi * dims..(qi + 1) * dims], 10)
                 .unwrap();
-            lat_ms.push(tq.elapsed().as_secs_f64() * 1000.0);
+            let elapsed_ms = tq.elapsed().as_secs_f64() * 1000.0;
+            if qpos == 0 {
+                cold_ms = elapsed_ms;
+            }
+            lat_ms.push(elapsed_ms);
             let exact = &exact_tops[qpos];
             recall_sum += top
                 .iter()
@@ -944,9 +1111,19 @@ mod tests {
         let n = eval_queries.len() as f64;
         let recall = recall_sum / n;
         let ndcg = ndcg_sum / n;
+        let rss_mb = std::fs::read_to_string("/proc/self/status")
+            .ok()
+            .and_then(|s| {
+                s.lines()
+                    .find(|l| l.starts_with("VmRSS:"))
+                    .and_then(|l| l.split_whitespace().nth(1))
+                    .and_then(|v| v.parse::<f64>().ok())
+                    .map(|kb| kb / 1024.0)
+            })
+            .unwrap_or(0.0);
         eprintln!(
             "STORE tq3tail file={size} B ({:.1} B/row incl header/footer) build={build_s:.1}s rows={rows} \
-             recall@10={recall:.4} ndcg@10={ndcg:.4} scan p50={:.2} ms p95={:.2} ms p99={:.2} ms",
+             recall@10={recall:.4} ndcg@10={ndcg:.4} scan p50={:.2} ms p95={:.2} ms p99={:.2} ms cold_first={cold_ms:.2} ms RSS={rss_mb:.0} MiB",
             size as f64 / rows as f64,
             pct(0.50),
             pct(0.95),
