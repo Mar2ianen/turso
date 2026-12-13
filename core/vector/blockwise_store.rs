@@ -24,9 +24,9 @@
 //! Open validates magic, version, layout bounds, section
 //! arithmetic (incl. packed_len vs codec agreement and section
 //! non-overlap) and CRC before any scan; corruption is an error,
-//! never a panic or silent misread. On unix the file is mmap'd
-//! read-only (pages fault in on demand; RSS bounded by touched
-//! pages); other platforms read it into memory.
+//! never a panic or silent misread. File-backed opens read via
+//! `pread` in bounded blocks/windows (no mmap faults; RSS is
+//! O(block)); `from_bytes` keeps an owned buffer for tests.
 //!
 //! Scope boundary: standalone store file, not yet a Turso
 //! B-tree/blob integration. Engine snapshot/WAL/MVCC semantics
@@ -134,32 +134,40 @@ impl From<std::io::Error> for StoreError {
 type StoreResult<T> = Result<T, StoreError>;
 
 // CRC32 (IEEE 802.3), table-driven.
-fn crc32(data: &[u8]) -> u32 {
-    const fn build_table() -> [u32; 256] {
-        let mut table = [0u32; 256];
-        let mut i = 0;
-        while i < 256 {
-            let mut c = i as u32;
-            let mut k = 0;
-            while k < 8 {
-                c = if c & 1 != 0 {
-                    0xedb8_8320 ^ (c >> 1)
-                } else {
-                    c >> 1
-                };
-                k += 1;
-            }
-            table[i] = c;
-            i += 1;
+const CRC_TABLE: [u32; 256] = {
+    let mut table = [0u32; 256];
+    let mut i = 0;
+    while i < 256 {
+        let mut c = i as u32;
+        let mut k = 0;
+        while k < 8 {
+            c = if c & 1 != 0 {
+                0xedb8_8320 ^ (c >> 1)
+            } else {
+                c >> 1
+            };
+            k += 1;
         }
-        table
+        table[i] = c;
+        i += 1;
     }
-    static TABLE: [u32; 256] = build_table();
-    let mut crc = 0xffff_ffffu32;
+    table
+};
+
+/// Incremental CRC32 (IEEE) state update; pair with `crc32_finish`.
+fn crc32_update(mut crc: u32, data: &[u8]) -> u32 {
     for &b in data {
-        crc = TABLE[((crc ^ b as u32) & 0xff) as usize] ^ (crc >> 8);
+        crc = CRC_TABLE[((crc ^ b as u32) & 0xff) as usize] ^ (crc >> 8);
     }
+    crc
+}
+
+fn crc32_finish(crc: u32) -> u32 {
     crc ^ 0xffff_ffff
+}
+
+fn crc32(data: &[u8]) -> u32 {
+    crc32_finish(crc32_update(0xffff_ffff, data))
 }
 
 fn put_u32(out: &mut Vec<u8>, v: u32) {
@@ -248,7 +256,7 @@ pub fn write_blockwise(
 /// return rowids instead of positional indices. The published
 /// file is an immutable generation: re-writing the same path
 /// atomically replaces it, and already-open readers keep seeing
-/// the old generation (rename over an open mmap'd inode).
+/// the old generation (rename over an open file handle).
 pub fn write_blockwise_with_ids(
     path: &Path,
     corpus: &[f32],
@@ -464,48 +472,49 @@ pub fn write_blockwise_with_ids(
     Ok(out.len())
 }
 
-/// Backing bytes: owned buffer (tests, non-unix) or read-only
-/// mmap (unix file-backed open — pages fault in on demand, RSS
-/// stays bounded by touched pages, evictable by the OS).
+/// Backing storage: owned buffer (`from_bytes`, tests, non-unix
+/// fallback) or a plain file read via `pread` (unix). Reads are
+/// batched/streamed by the scanner (8192-row blocks, 64 KiB tail
+/// windows) with bounded buffers — RSS stays O(block), never
+/// O(corpus) or O(file). Cold scans are device-bandwidth bound
+/// (measured: HDD ~62 MB/s sequential; mmap fault-driven scans
+/// measured no better cold and bounded RSS matters more).
 enum Storage {
     Memory(Vec<u8>),
     #[cfg(unix)]
-    Mapped {
-        #[allow(dead_code)] // kept alive for the mapping's lifetime
-        file: std::fs::File,
-        ptr: *mut u8,
-        len: usize,
-    },
+    File(std::fs::File),
 }
 
 impl Storage {
-    fn as_slice(&self) -> &[u8] {
+    fn len(&self) -> StoreResult<usize> {
         match self {
-            Storage::Memory(v) => v,
+            Storage::Memory(v) => Ok(v.len()),
             #[cfg(unix)]
-            Storage::Mapped { ptr, len, .. } => {
-                // SAFETY: mapping covers the whole validated file
-                // length for the life of this Storage (munmap in Drop).
-                unsafe { std::slice::from_raw_parts(*ptr, *len) }
-            }
+            Storage::File(f) => Ok(f.metadata()?.len() as usize),
         }
     }
-}
 
-impl std::ops::Deref for Storage {
-    type Target = [u8];
-    fn deref(&self) -> &[u8] {
-        self.as_slice()
-    }
-}
-
-#[cfg(unix)]
-impl Drop for Storage {
-    fn drop(&mut self) {
-        if let Storage::Mapped { ptr, len, .. } = self {
-            // SAFETY: ptr/len came from our own mmap in open().
-            unsafe {
-                libc::munmap(*ptr as *mut libc::c_void, *len);
+    fn read_at(&self, offset: u64, buf: &mut [u8]) -> StoreResult<()> {
+        match self {
+            Storage::Memory(v) => {
+                let start = offset as usize;
+                let end = start.checked_add(buf.len()).ok_or(StoreError::Truncated)?;
+                if end > v.len() {
+                    return Err(StoreError::Truncated);
+                }
+                buf.copy_from_slice(&v[start..end]);
+                Ok(())
+            }
+            #[cfg(unix)]
+            Storage::File(f) => {
+                use std::os::unix::fs::FileExt;
+                f.read_exact_at(buf, offset).map_err(|e| {
+                    if e.kind() == std::io::ErrorKind::UnexpectedEof {
+                        StoreError::Truncated
+                    } else {
+                        StoreError::Io(e)
+                    }
+                })
             }
         }
     }
@@ -516,6 +525,7 @@ pub struct BlockwiseStore {
     blocks: Vec<BlockDesc>,
     rows: usize,
     dims: usize,
+    len: usize,
     /// Codecs built once at open (construction solves the Lloyd-Max
     /// codebook — rebuilding per query would dominate scan time).
     codecs: Vec<Option<TurboQuantCodec>>,
@@ -525,36 +535,8 @@ impl BlockwiseStore {
     pub fn open(path: &Path) -> StoreResult<Self> {
         #[cfg(unix)]
         {
-            use std::os::unix::io::AsRawFd;
             let file = std::fs::File::open(path)?;
-            let len = file.metadata()?.len() as usize;
-            if len == 0 {
-                return Err(StoreError::Truncated);
-            }
-            // SAFETY: PROT_READ private mapping of a regular file we
-            // just opened; length from metadata; unmapped in Drop.
-            // A concurrent truncation by another writer could SIGBUS
-            // on access — accepted for this experimental slice (the
-            // writer publishes via atomic rename, so readers open a
-            // complete file; in-place truncation is out of contract).
-            let ptr = unsafe {
-                libc::mmap(
-                    std::ptr::null_mut(),
-                    len,
-                    libc::PROT_READ,
-                    libc::MAP_PRIVATE,
-                    file.as_raw_fd(),
-                    0,
-                )
-            };
-            if ptr == libc::MAP_FAILED {
-                return Err(StoreError::Io(std::io::Error::last_os_error()));
-            }
-            Self::from_storage(Storage::Mapped {
-                file,
-                ptr: ptr as *mut u8,
-                len,
-            })
+            Self::from_storage(Storage::File(file))
         }
         #[cfg(not(unix))]
         {
@@ -568,54 +550,55 @@ impl BlockwiseStore {
     }
 
     fn from_storage(storage: Storage) -> StoreResult<Self> {
-        let data: &[u8] = storage.as_slice();
-        if data.len() < HEADER_LEN + FOOTER_LEN {
+        let flen = storage.len()?;
+        if flen < HEADER_LEN + FOOTER_LEN {
             return Err(StoreError::Truncated);
         }
-        if data[0..8] != MAGIC {
+        let mut header = [0u8; HEADER_LEN];
+        storage.read_at(0, &mut header)?;
+        if header[0..8] != MAGIC {
             return Err(StoreError::BadMagic);
         }
-        let version = get_u32(data, 8);
+        let version = get_u32(&header, 8);
         let desc_len = match version {
             1 => DESC_LEN_V1,
             2 => DESC_LEN_V2,
             other => return Err(StoreError::UnsupportedVersion(other)),
         };
-        let header_len = get_u32(data, 12) as usize;
-        if header_len < HEADER_LEN || header_len > data.len() {
+        let header_len = get_u32(&header, 12) as usize;
+        if header_len < HEADER_LEN || header_len > flen {
             return Err(StoreError::InvalidLayout("header_len out of range"));
         }
-        let nblocks = get_u32(data, 16) as usize;
-        if nblocks == 0 || header_len + nblocks * desc_len > data.len() - FOOTER_LEN {
+        let nblocks = get_u32(&header, 16) as usize;
+        let desc_bytes = nblocks
+            .checked_mul(desc_len)
+            .ok_or(StoreError::InvalidLayout("descriptor table overflow"))?;
+        if nblocks == 0 || header_len + desc_bytes > flen - FOOTER_LEN {
             return Err(StoreError::InvalidLayout("descriptor table out of range"));
         }
-        let dims = get_u32(data, 20) as usize;
-        let rows = get_u64(data, 24) as usize;
+        let dims = get_u32(&header, 20) as usize;
+        let rows = get_u64(&header, 24) as usize;
         if dims == 0 || dims > (1 << 20) {
             return Err(StoreError::InvalidLayout("dims out of range"));
         }
-        // Footer before layout checks that index into sections.
-        let flen = data.len();
-        if data[flen - 4..] != END_MAGIC {
+        let mut footer = [0u8; FOOTER_LEN];
+        storage.read_at((flen - FOOTER_LEN) as u64, &mut footer)?;
+        if footer[12..16] != END_MAGIC {
             return Err(StoreError::BadEndMagic);
         }
-        let total_len = get_u64(data, flen - 12) as usize;
+        let total_len = get_u64(&footer, 4) as usize;
         if total_len != flen {
             return Err(StoreError::InvalidLayout("footer total_len mismatch"));
         }
-        let stored_crc = get_u32(data, flen - 16);
-        let computed = crc32(&data[..flen - FOOTER_LEN]);
-        if stored_crc != computed {
-            return Err(StoreError::CrcMismatch {
-                stored: stored_crc,
-                computed,
-            });
-        }
+        let stored_crc = get_u32(&footer, 0);
+        let mut desc_buf = vec![0u8; desc_bytes];
+        storage.read_at(header_len as u64, &mut desc_buf)?;
+
         let mut blocks: Vec<BlockDesc> = Vec::with_capacity(nblocks);
         let mut coord_sum = 0usize;
         for bi in 0..nblocks {
-            let at = header_len + bi * desc_len;
-            let kind_raw = get_u32(data, at);
+            let at = bi * desc_len;
+            let kind_raw = get_u32(&desc_buf, at);
             let kind = match kind_raw {
                 KIND_FP8_HEAD => BlockKind::Fp8Head,
                 KIND_TQ_MSE => BlockKind::TqMse,
@@ -624,35 +607,35 @@ impl BlockwiseStore {
             };
             let desc = BlockDesc {
                 kind,
-                bits: get_u32(data, at + 4),
-                coords: get_u32(data, at + 8),
-                packed_len: get_u32(data, at + 12),
-                seed: get_u64(data, at + 16),
-                rotation: get_u32(data, at + 24),
+                bits: get_u32(&desc_buf, at + 4),
+                coords: get_u32(&desc_buf, at + 8),
+                packed_len: get_u32(&desc_buf, at + 12),
+                seed: get_u64(&desc_buf, at + 16),
+                rotation: get_u32(&desc_buf, at + 24),
                 codec_version: if version >= 2 {
-                    get_u32(data, at + 28)
+                    get_u32(&desc_buf, at + 28)
                 } else {
                     0
                 },
                 codebook_version: if version >= 2 {
-                    get_u32(data, at + 32)
+                    get_u32(&desc_buf, at + 32)
                 } else {
                     0
                 },
                 section_crc: if version >= 2 {
-                    get_u32(data, at + 36)
+                    get_u32(&desc_buf, at + 36)
                 } else {
                     0
                 },
                 offset: if version >= 2 {
-                    get_u64(data, at + 40)
+                    get_u64(&desc_buf, at + 40)
                 } else {
-                    get_u64(data, at + 28)
+                    get_u64(&desc_buf, at + 28)
                 },
                 len: if version >= 2 {
-                    get_u64(data, at + 48)
+                    get_u64(&desc_buf, at + 48)
                 } else {
-                    get_u64(data, at + 36)
+                    get_u64(&desc_buf, at + 36)
                 },
             };
             // Section bounds + arithmetic vs rows.
@@ -685,25 +668,6 @@ impl BlockwiseStore {
             if kind != BlockKind::Ids {
                 coord_sum += desc.coords as usize;
             }
-            // v2: per-section CRC verified at open (bounded by the
-            // section bounds checked above).
-            if version >= 2 {
-                let computed = crc32(&data[off..off + len]);
-                if computed != desc.section_crc {
-                    return Err(StoreError::CrcMismatch {
-                        stored: desc.section_crc,
-                        computed,
-                    });
-                }
-                if kind == BlockKind::TqMse
-                    && (desc.codec_version != CODEC_VERSION
-                        || desc.codebook_version != CODEBOOK_VERSION)
-                {
-                    return Err(StoreError::InvalidLayout(
-                        "unsupported codec/codebook version",
-                    ));
-                }
-            }
             blocks.push(desc);
         }
         if coord_sum != dims {
@@ -722,14 +686,15 @@ impl BlockwiseStore {
         }
         // Sections must not overlap each other, the descriptor
         // table, or the footer.
+        let mut spans: Vec<(usize, usize, usize)> = blocks
+            .iter()
+            .enumerate()
+            .map(|(i, d)| (d.offset as usize, d.offset as usize + d.len as usize, i))
+            .collect();
+        spans.sort_unstable();
         {
-            let mut spans: Vec<(usize, usize)> = blocks
-                .iter()
-                .map(|d| (d.offset as usize, d.offset as usize + d.len as usize))
-                .collect();
-            spans.sort_unstable();
-            let mut prev_end = header_len + nblocks * desc_len;
-            for (start, end) in spans {
+            let mut prev_end = header_len + desc_bytes;
+            for &(start, end, _) in &spans {
                 if start < prev_end || end > flen - FOOTER_LEN {
                     return Err(StoreError::InvalidLayout(
                         "sections overlap or out of bounds",
@@ -738,11 +703,70 @@ impl BlockwiseStore {
                 prev_end = end;
             }
         }
+        // Streaming CRC pass over [0, flen-FOOTER): whole-file CRC
+        // plus per-section CRCs (v2), segmented at section bounds.
+        // Bounded memory (1 MiB chunks), sequential reads.
+        {
+            let mut whole = crc32_update(0xffff_ffffu32, &[]);
+            let mut sec_state: Vec<u32> = blocks.iter().map(|_| 0xffff_ffffu32).collect();
+            let crc_end = flen - FOOTER_LEN;
+            let mut buf = vec![0u8; 1 << 20];
+            let mut pos = 0usize;
+            let mut span_idx = 0usize;
+            while pos < crc_end {
+                let take = buf.len().min(crc_end - pos);
+                storage.read_at(pos as u64, &mut buf[..take])?;
+                whole = crc32_update(whole, &buf[..take]);
+                if version >= 2 {
+                    let c1 = pos + take;
+                    while span_idx < spans.len() && spans[span_idx].1 <= pos {
+                        span_idx += 1;
+                    }
+                    let mut si = span_idx;
+                    while si < spans.len() && spans[si].0 < c1 {
+                        let (s0, s1, bi) = spans[si];
+                        let lo = s0.max(pos) - pos;
+                        let hi = s1.min(c1) - pos;
+                        if hi > lo {
+                            sec_state[bi] = crc32_update(sec_state[bi], &buf[lo..hi]);
+                        }
+                        si += 1;
+                    }
+                }
+                pos += take;
+            }
+            let computed_whole = crc32_finish(whole);
+            if computed_whole != stored_crc {
+                return Err(StoreError::CrcMismatch {
+                    stored: stored_crc,
+                    computed: computed_whole,
+                });
+            }
+            if version >= 2 {
+                for (bi, desc) in blocks.iter().enumerate() {
+                    let computed = crc32_finish(sec_state[bi]);
+                    if computed != desc.section_crc {
+                        return Err(StoreError::CrcMismatch {
+                            stored: desc.section_crc,
+                            computed,
+                        });
+                    }
+                }
+            }
+        }
         let mut codecs: Vec<Option<TurboQuantCodec>> = Vec::with_capacity(blocks.len());
         for desc in &blocks {
             match desc.kind {
                 BlockKind::Fp8Head | BlockKind::Ids => codecs.push(None),
                 BlockKind::TqMse => {
+                    if version >= 2
+                        && (desc.codec_version != CODEC_VERSION
+                            || desc.codebook_version != CODEBOOK_VERSION)
+                    {
+                        return Err(StoreError::InvalidLayout(
+                            "unsupported codec/codebook version",
+                        ));
+                    }
                     let codec = codec_for(desc)?;
                     // Descriptor must agree with the codec it names:
                     // a lying packed_len would corrupt every scan.
@@ -758,6 +782,7 @@ impl BlockwiseStore {
             blocks,
             rows,
             dims,
+            len: flen,
             codecs,
         })
     }
@@ -772,14 +797,11 @@ impl BlockwiseStore {
         &self.blocks
     }
 
-    fn section(&self, desc: &BlockDesc) -> &[u8] {
-        let (o, l) = (desc.offset as usize, desc.len as usize);
-        &self.data[o..o + l]
-    }
-
-    /// Funnel scan: FP8-head blocked int-dot stage (bounded memory),
-    /// then packed-ADC MSE stages with prefix-cosine scoring.
-    /// Returns up to `k` row ids in rank order.
+    /// Funnel scan: FP8-head blocked int-dot stage (bounded
+    /// memory, streamed block reads), then packed-ADC MSE stages
+    /// with prefix-cosine scoring; tail rows are read in id order
+    /// through 64 KiB windows. Returns up to `k` rowids (explicit
+    /// ids section when present, else positional indices).
     pub fn scan_topk(&self, query: &[f32], k: usize) -> StoreResult<Vec<u64>> {
         if query.len() != self.dims {
             return Err(StoreError::DimensionMismatch);
@@ -793,17 +815,10 @@ impl BlockwiseStore {
         let rows = self.rows;
         let head = &self.blocks[0];
         let hc = head.coords as usize;
-        // NOTE: madvise(MADV_SEQUENTIAL/WILLNEED) hints on the head
-        // section were measured (cold first scan after eviction)
-        // and did not help — synchronous mmap faults at QD1 dominate
-        // (~70us/page). The persistent slice needs explicit batched
-        // reads (pread/async), not fault-driven access. See T07.
-        let head_sec = self.section(head);
-        let codes_end = rows * hc;
-        let alpha_at = head.offset as usize + codes_end;
-        let shift_at = alpha_at + rows * 4;
-        let normsq_at = shift_at + rows * 4;
-        let _ = head_sec;
+        let codes_off = head.offset;
+        let alpha_off = codes_off + (rows * hc) as u64;
+        let shift_off = alpha_off + (rows * 4) as u64;
+        let normsq_off = shift_off + (rows * 4) as u64;
         let dmode = dot_mode();
         let qseg = &query[..hc];
         let qsum: f32 = qseg.iter().sum();
@@ -817,33 +832,43 @@ impl BlockwiseStore {
                 1.0,
             )
         };
-        let head_off = head.offset as usize;
-        let score_of = |i: usize, data: &[u8]| -> (f32, f32) {
-            let bytes = &data[head_off + i * hc..head_off + (i + 1) * hc];
-            let alpha = get_f32(data, alpha_at + i * 4);
-            let shift = get_f32(data, shift_at + i * 4);
-            let raw = if hc == 128 {
-                let barr: &[u8; 128] = bytes.try_into().expect("hc == 128 checked");
-                alpha * (fp8_dot_int_prepared(barr, &qq) as f64 * sq) as f32 + shift * qsum
-            } else {
-                alpha * fp8_dot(bytes, qseg, dmode) + shift * qsum
-            };
-            let nsq = get_f32(data, normsq_at + i * 4);
-            (if nsq > 0.0 { raw / nsq.sqrt() } else { 0.0 }, raw)
-        };
-        // Blocked bounded top-K0.
+        // Blocked bounded top-K0 with streamed block reads.
         let keep0 = CUT0.max(k).min(rows);
         let cmp_desc = |a: &(f32, f32, u32), b: &(f32, f32, u32)| {
             b.0.total_cmp(&a.0).then_with(|| a.2.cmp(&b.2))
         };
         let mut best: Vec<(f32, f32, u32)> = Vec::with_capacity(keep0 + BLOCKED_TOPK);
         let mut blk: Vec<(f32, f32, u32)> = Vec::with_capacity(BLOCKED_TOPK);
+        let mut codes_buf = vec![0u8; BLOCKED_TOPK * hc];
+        let mut meta_buf = vec![0u8; BLOCKED_TOPK * 4];
+        let mut shift_buf = vec![0u8; BLOCKED_TOPK * 4];
+        let mut normsq_buf = vec![0u8; BLOCKED_TOPK * 4];
         for start in (0..rows).step_by(BLOCKED_TOPK) {
-            blk.clear();
             let end = (start + BLOCKED_TOPK).min(rows);
-            for i in start..end {
-                let (s, r) = score_of(i, &self.data);
-                blk.push((s, r, i as u32));
+            let cnt = end - start;
+            self.data
+                .read_at(codes_off + (start * hc) as u64, &mut codes_buf[..cnt * hc])?;
+            self.data
+                .read_at(alpha_off + (start * 4) as u64, &mut meta_buf[..cnt * 4])?;
+            self.data
+                .read_at(shift_off + (start * 4) as u64, &mut shift_buf[..cnt * 4])?;
+            self.data
+                .read_at(normsq_off + (start * 4) as u64, &mut normsq_buf[..cnt * 4])?;
+            blk.clear();
+            for li in 0..cnt {
+                let i = start + li;
+                let bytes = &codes_buf[li * hc..(li + 1) * hc];
+                let alpha = get_f32(&meta_buf, li * 4);
+                let shift = get_f32(&shift_buf, li * 4);
+                let nsq = get_f32(&normsq_buf, li * 4);
+                let raw = if hc == 128 {
+                    let barr: &[u8; 128] = bytes.try_into().expect("hc == 128 checked");
+                    alpha * (fp8_dot_int_prepared(barr, &qq) as f64 * sq) as f32 + shift * qsum
+                } else {
+                    alpha * fp8_dot(bytes, qseg, dmode) + shift * qsum
+                };
+                let score = if nsq > 0.0 { raw / nsq.sqrt() } else { 0.0 };
+                blk.push((score, raw, i as u32));
             }
             if blk.len() > keep0 {
                 blk.select_nth_unstable_by(keep0, cmp_desc);
@@ -856,11 +881,27 @@ impl BlockwiseStore {
             }
         }
         best.sort_by(cmp_desc);
-        // Candidates: (raw, prefix_normsq, idx)
-        let mut cand: Vec<(f32, f32, u32)> = best
-            .iter()
-            .map(|&(_s, r, idx)| (r, get_f32(&self.data, normsq_at + idx as usize * 4), idx))
-            .collect();
+        // Candidates: (raw, prefix_normsq, idx). Normsq for the
+        // shortlist comes from one streamed pass over the normsq
+        // array region for just the candidate rows (windowed).
+        let mut cand: Vec<(f32, f32, u32)> = Vec::with_capacity(best.len());
+        {
+            let mut nr = WindowReader::new(self);
+            let mut nb = [0u8; 4];
+            // best is score-sorted; read norms in id order via the
+            // window cache by visiting candidates sorted by id:
+            let mut order: Vec<usize> = (0..best.len()).collect();
+            order.sort_unstable_by_key(|&p| best[p].2);
+            let mut nsq_by_pos: Vec<f32> = vec![0.0f32; best.len()];
+            for &p in &order {
+                let idx = best[p].2 as usize;
+                nr.get(normsq_off + (idx * 4) as u64, &mut nb)?;
+                nsq_by_pos[p] = get_f32(&nb, 0);
+            }
+            for (p, &(_s, r, idx)) in best.iter().enumerate() {
+                cand.push((r, nsq_by_pos[p], idx));
+            }
+        }
 
         // TQ-MSE stages (Ids block, if present, is not a stage).
         let tq_blocks: Vec<(usize, &BlockDesc)> = self
@@ -885,30 +926,35 @@ impl BlockwiseStore {
                     table[c * levels + l] = (codec.codebook()[l] as f32) * rv;
                 }
             }
-            let sec = self.section(desc);
             let pl = desc.packed_len as usize;
-            let norms_at = desc.offset as usize + rows * pl;
+            let sec_off = desc.offset;
+            let norms_off = sec_off + (rows * pl) as u64;
             let nscale = 1.0f32 / (codec.padded_dims() as f32).sqrt();
             let is_last = ti + 1 == n_tq;
             let cut = if is_last { k } else { CUT1.max(k) };
-            // Touch rows in id order: sequential page faults /
-            // readahead for cold mmap scans (measured 1.9s -> )
-            // instead of random faults in rank order.
+            // Touch rows in id order through 64 KiB windows:
+            // sequential-ish IO for cold scans instead of random
+            // faults (measured cold decomposition in T07).
             let mut order: Vec<usize> = (0..cand.len()).collect();
             order.sort_unstable_by_key(|&p| cand[p].2);
             let mut contribs: Vec<f32> = vec![0.0f32; cand.len()];
             let mut norms: Vec<f32> = vec![0.0f32; cand.len()];
+            let mut row_reader = WindowReader::new(self);
+            let mut norm_reader = WindowReader::new(self);
+            let mut row_buf = vec![0u8; pl];
+            let mut norm_buf = [0u8; 4];
             for &p in &order {
                 let i = cand[p].2 as usize;
-                let pbytes = &sec[i * pl..(i + 1) * pl];
+                row_reader.get(sec_off + (i * pl) as u64, &mut row_buf)?;
                 let mut acc = 0.0f32;
                 let mut bitpos = 0usize;
                 for c in 0..coords {
-                    let code_idx = extract(pbytes, bitpos, desc.bits as u8);
+                    let code_idx = extract(&row_buf, bitpos, desc.bits as u8);
                     bitpos += desc.bits as usize;
                     acc += table[c * levels + code_idx];
                 }
-                let norm = get_f32(&self.data, norms_at + i * 4);
+                norm_reader.get(norms_off + (i * 4) as u64, &mut norm_buf)?;
+                let norm = get_f32(&norm_buf, 0);
                 contribs[p] = acc * norm * nscale;
                 norms[p] = norm;
             }
@@ -930,14 +976,67 @@ impl BlockwiseStore {
         // section is present; otherwise positional (v1 semantics).
         match self.blocks.iter().find(|d| d.kind == BlockKind::Ids) {
             Some(desc) => {
-                let off = desc.offset as usize;
-                Ok(cand
-                    .iter()
-                    .map(|c| get_u64(&self.data, off + c.2 as usize * 8))
-                    .collect())
+                let off = desc.offset;
+                let mut id_buf = [0u8; 8];
+                let mut out = Vec::with_capacity(cand.len());
+                for c in &cand {
+                    self.data.read_at(off + c.2 as u64 * 8, &mut id_buf)?;
+                    out.push(get_u64(&id_buf, 0));
+                }
+                Ok(out)
             }
             None => Ok(cand.iter().map(|c| c.2 as u64).collect()),
         }
+    }
+}
+
+/// 64 KiB windowed reader over the store file: sequential-ish
+/// access pattern for sorted candidate rows, bounded memory.
+struct WindowReader<'a> {
+    store: &'a BlockwiseStore,
+    win_start: u64,
+    buf: Vec<u8>,
+    win_len: usize,
+    valid: bool,
+}
+
+const WINDOW: usize = 64 * 1024;
+
+impl<'a> WindowReader<'a> {
+    fn new(store: &'a BlockwiseStore) -> Self {
+        WindowReader {
+            store,
+            win_start: 0,
+            buf: vec![0u8; WINDOW],
+            win_len: 0,
+            valid: false,
+        }
+    }
+
+    fn get(&mut self, off: u64, out: &mut [u8]) -> StoreResult<()> {
+        if out.is_empty() {
+            return Ok(());
+        }
+        let in_win = self.valid
+            && off >= self.win_start
+            && off + out.len() as u64 <= self.win_start + self.win_len as u64;
+        if !in_win {
+            self.win_start = off & !(WINDOW as u64 - 1);
+            let want = (WINDOW as u64).min(self.store.len as u64 - self.win_start);
+            self.store
+                .data
+                .read_at(self.win_start, &mut self.buf[..want as usize])?;
+            self.win_len = want as usize;
+            self.valid = true;
+        }
+        let s = (off - self.win_start) as usize;
+        if s + out.len() > self.win_len {
+            // Row straddles the aligned window boundary (or EOF
+            // tail): read it directly, still bounded by validation.
+            return self.store.data.read_at(off, out);
+        }
+        out.copy_from_slice(&self.buf[s..s + out.len()]);
+        Ok(())
     }
 }
 
@@ -1121,7 +1220,7 @@ mod tests {
             .iter()
             .all(|id| *id >= 1_000_000 && (*id - 1_000_000) % 7 == 0));
         // Gen 2 overwrites the path atomically; the already-open
-        // reader keeps seeing generation 1 (mmap inode / snapshot).
+        // reader keeps seeing generation 1 (open fd / snapshot).
         write_blockwise_with_ids(&path, &corpus_b, dims, [4, 3, 3], Some(&ids)).unwrap();
         let top1_again = reader1.scan_topk(&q, 10).unwrap();
         assert_eq!(top1, top1_again, "open reader pinned to generation 1");
@@ -1204,9 +1303,9 @@ mod tests {
         assert_eq!(crc32(b""), 0);
     }
 
-    /// Cold-IO probe: evict page cache (madvise + fadvise), then
+    /// Cold-IO probe: evict page cache (fadvise), then
     /// time (a) sequential pread of the head section, (b) first
-    /// mmap scan, (c) second scan. Separates device bandwidth
+    /// pread scan, (c) second scan. Separates device bandwidth
     /// from synchronous fault costs. Unix-only.
     #[test]
     #[cfg(unix)]
@@ -1221,12 +1320,6 @@ mod tests {
         let (hoff, hlen) = (head.offset as usize, head.len as usize);
         let q = vec![0.01f32; store.dims()];
         let evict = |store: &BlockwiseStore| {
-            if let Storage::Mapped { ptr, len, .. } = &store.data {
-                // SAFETY: our own read-only mapping.
-                unsafe {
-                    libc::madvise(*ptr as *mut libc::c_void, *len, libc::MADV_DONTNEED);
-                }
-            }
             if let Ok(f) = std::fs::File::open(&store_path) {
                 // SAFETY: fadvise on our own fd, whole file.
                 unsafe {
@@ -1251,7 +1344,7 @@ mod tests {
             "COLDPROBE pread head {hlen} B in {pread_ms:.1} ms ({:.0} MB/s)",
             hlen as f64 / (pread_ms / 1000.0) / 1e6
         );
-        // (b) first mmap scan right after (head now cache-warm from pread).
+        // (b) first scan right after (head now cache-warm from pread).
         let t0 = std::time::Instant::now();
         let top = store.scan_topk(&q, 10).unwrap();
         eprintln!(
@@ -1274,7 +1367,7 @@ mod tests {
             "COLDPROBE readahead+scan: {:.1} ms",
             t0.elapsed().as_secs_f64() * 1000.0
         );
-        // (c) evict again, first mmap scan fully cold + warm second.
+        // (c) evict again, first scan fully cold + warm second.
         evict(&store);
         let t0 = std::time::Instant::now();
         let _ = store.scan_topk(&q, 10).unwrap();
@@ -1284,7 +1377,7 @@ mod tests {
             let _ = store.scan_topk(&q, 10).unwrap();
         }
         let warm_ms = t0.elapsed().as_secs_f64() * 1000.0 / 10.0;
-        eprintln!("COLDPROBE mmap cold_first={cold_ms:.1} ms warm_avg10={warm_ms:.2} ms");
+        eprintln!("COLDPROBE pread cold_first={cold_ms:.1} ms warm_avg10={warm_ms:.2} ms");
     }
 
     /// End-to-end persistence check on a MIRACL dump: build the
@@ -1399,20 +1492,13 @@ mod tests {
         let store = BlockwiseStore::open(&store_path).unwrap();
         assert_eq!(store.rows(), rows);
 
-        // Cold-cache probe (unix): evict the mapping's pages after
-        // open+CRC (madvise DONTNEED on the mapping itself +
-        // fadvise on a fresh fd), then time the first scan
-        // separately — it faults head+tail pages in from disk.
+        // Cold-cache probe (unix): evict the file's pages from
+        // the OS page cache after open+CRC (fadvise DONTNEED on a
+        // fresh fd), then time the first scan separately — it
+        // reads head+tail sections from disk via pread.
         #[cfg(unix)]
         {
             use std::os::unix::io::AsRawFd;
-            if let Storage::Mapped { ptr, len, .. } = &store.data {
-                // SAFETY: our own read-only mapping; DONTNEED drops
-                // its PTEs, next access re-faults from the file.
-                unsafe {
-                    libc::madvise(*ptr as *mut libc::c_void, *len, libc::MADV_DONTNEED);
-                }
-            }
             if let Ok(f) = std::fs::File::open(&store_path) {
                 // SAFETY: fadvise on our own fd, whole file.
                 unsafe {
