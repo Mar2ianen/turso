@@ -983,7 +983,17 @@ impl Database {
 
         let db_size = db_file.size()?;
 
-        let shared_page_cache = Arc::new(RwLock::new(PageCache::default()));
+        let shared_page_cache = {
+            let mut cache = PageCache::default();
+            // RAM compressed tier (feature `compressed-page-cache`):
+            // retain compressed copies of evicted clean pages up to
+            // the default budget. Off unless the feature is on.
+            #[cfg(feature = "compressed-page-cache")]
+            cache.set_compressed_cache_budget(Some(
+                crate::storage::page_cache::DEFAULT_COMPRESSED_CACHE_BUDGET_BYTES,
+            ));
+            Arc::new(RwLock::new(cache))
+        };
         let syms = SymbolTable::new();
         let arena_size = if std::env::var("TESTING").is_ok_and(|v| v.eq_ignore_ascii_case("true")) {
             BufferPool::TEST_ARENA_SIZE

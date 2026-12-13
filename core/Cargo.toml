@@ -64,6 +64,9 @@ optimizer_params = ["serde", "dep:serde_json"]
 stacker = ["dep:stacker"]
 percentile = []
 simd = ["dep:simsimd"]
+# Experimental RAM-only compressed page-cache tier (HOT raw /
+# WARM+COLD compressed). No on-disk format change; off by default.
+compressed-page-cache = []
 avx512 = []
 # Experimental: safe SIMD backend via archmage+magetypes capability tokens
 # (alternative to the hand-written AVX2 kernels in vector::turboquant).
