@@ -648,13 +648,21 @@ retained as A/B baseline until review acceptance.
 Cold-IO decomposition (probe, RU store, HDD /srv/storage at
 62 MB/s sequential): head-section pread streaming 0.62 s
 (59 MB/s, device-bound), scan-after-pread-head 1.15 s (tail
-faults), full cold mmap scan 1.79–1.87 s, readahead(2) no help
+reads), full cold scan 1.79–1.87 s, readahead(2) no help
 (1.77 s), warm 4.5–4.8 ms. Conclusion: cold latency on this
-device is bandwidth-bound (~107 MB touched ≈ 1.7 s floor);
-mmap retained (warm zero-copy beats pread copies; cold equal).
-Batched async IO via the Turso pager belongs to the B-tree
-integration slice. Per-section CRC + codec/codebook versions +
-optional rowid section landed as format v2 (v1 files still
-read; generation pinning via atomic rename verified by test).
+device is bandwidth-bound (~107 MB touched ≈ 1.7 s floor).
+
+Batched pread IO then implemented (fdf4c9e1c9), replacing mmap:
+stage-0 streams the head in 8192-row blocks, tail rows are read
+in id order through 64 KiB windows, open validates via one
+streaming CRC pass; RSS is O(block). Measured: warm p50
+8.79 ms RU / 8.16 ms EN (mmap was 4.6 ms — pread copies cost
+~4 ms, still within the ≤10 ms gate), cold first scan
+2.06 s / 1.79 s ≈ device floor. Quality unchanged
+(RU 0.9346/0.8447, EN 0.9160/0.7377). Per-section CRC +
+codec/codebook versions + optional rowid section landed as
+format v2 (v1 files still read; generation pinning via atomic
+rename verified by test). Batched async IO via the Turso pager
+belongs to the B-tree integration slice.
 Raw: `reports/raw/T07/cold-probe.log`.
 
