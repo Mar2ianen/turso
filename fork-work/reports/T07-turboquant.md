@@ -516,5 +516,33 @@ determinism, CRC/magic/version/truncation corruption, atomic
 publish with leftover `.tmp`. Scope boundary: standalone store
 file — B-tree/blob integration with snapshot/WAL/MVCC semantics
 is the next slice; the layout maps 1:1 onto future pages.
-Raw: `reports/raw/T07/store-{ru,en}250k.log`.
+Raw: `reports/raw/T07/store-{ru,en}250k.log`;
+hardened re-run `store2-{ru,en}250k.log` (p50 4.59/4.47 ms).
+
+### Post-review hardening (owner BLOCK, 1fac7245ea + 2380e5bf3f)
+
+- **OOB read fixed**: AVX2 FP8 kernels read exactly 128 coords via
+  raw pointers, but dispatch ignored slice length — head coords
+  < 128 (allowed by the store layout) meant out-of-bounds reads
+  (UB). Dispatchers now require len == 128 for AVX2 (scalar
+  otherwise), kernels carry debug_assert contracts,
+  `quantize_query_i8` cannot over-index. Regression test with
+  lengths 1/7/64/100/127/129/256 verified failing pre-fix and
+  passing after.
+- Validator: `packed_len` cross-checked against rebuilt codecs;
+  section overlap/bounds vs descriptor table and footer enforced.
+- Directory fsync errors now propagate (no silent durability
+  faking); temp files are unique per writer (pid + counter).
+- Lazy reads: unix `open()` mmaps read-only (non-unix: owned
+  buffer). Cold-cache probe (madvise+fadvise eviction after open):
+  first scan **1.84 s (RU) / 1.79 s (EN)** vs warm 4.6 ms —
+  synchronous QD1 mmap faults (~70 µs/page over ~26k touched
+  pages) dominate; MADV_SEQUENTIAL/WILLNEED hints measured no
+  help and were removed. Tail rows are now touched in id order
+  (warm 5.07→4.53 ms; cold unchanged — fault latency, not
+  locality, bound). Conclusion: the persistent IO path needs
+  batched pread/async reads (Turso pager style), not fault-driven
+  mmap access. RSS printed by the harness (~5.9 GiB) is the test
+  process incl. the f32 corpus; store-attributable residency is
+  bounded by touched pages (≤107 MB file), vs 803 MB f32 corpus.
 

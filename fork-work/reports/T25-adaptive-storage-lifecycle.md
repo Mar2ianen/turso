@@ -1,0 +1,110 @@
+# T25 — Adaptive Storage Lifecycle (research + design)
+
+Status: REVIEW (design grounded in owner source review + fork measurements; no implementation yet)
+Sources: owner review of Telegram Android / TDLib / ZLeanStore sources (2026-12-13);
+fork measurements in T07/T24 reports. Items marked *(reported)* are
+owner-verified from upstream sources, not re-fetched here.
+
+## Prior art
+
+### Telegram Android (Java over SQLite)
+- `AutoDeleteMediaTask`: media GC at most once/24h; excludes in-use
+  files; per-chat TTLs via file DB + exceptions; when the size limit
+  is exceeded, evict by last-use time (*reported*). Default retentions
+  (*reported*, CacheByChatsController): private chats ∞, groups 30d,
+  channels 7d, stories 2d. The size cap (`cache_limit`, e.g. 4 GiB)
+  bounds media files, not the SQLite file.
+- `MessagesStorage.clearLocalDatabase()`: semantic eviction inside
+  SQLite — excludes encrypted dialogs, keeps rows referenced by
+  `last_mid`/`last_mid_i`, deletes cached history + derived indexes,
+  rebuilds holes tables, then VACUUM (*reported*).
+- Holes: `messages_holes(uid, start, end)` records missing ranges;
+  reads check range membership (*reported*: `createFirstHoles`,
+  read-path checks). The DB remembers what it does not have locally
+  and may need to refetch.
+
+### TDLib (C++)
+- `StorageManager`/`FileGcWorker` (*reported*): stats → exclude
+  protected types/chats/recent files → TTL expiry → LRU eviction to
+  size/count limits; daily-ish scheduled GC with jitter, statistics,
+  cancellation; `optimizeStorage` API exposes size/TTL/count/type/
+  per-chat-exception knobs. GC noted by its own authors as
+  memory-hungry (full stats in RAM). Operates on files, not DB pages.
+
+### Compressed-page precedents (*reported*)
+- ZLeanStore (VLDB 2026): independently compresses 4 KiB pages and
+  packs them; YCSB-A throughput ×1.65–2.24, flash writes ÷6.2–9.8/txn.
+- InnoDB: compressed page cache keeps a compressed copy on eviction;
+  policy balances CPU vs I/O.
+- SQLite ZIPVFS: variable-length page mapping exists in the SQLite
+  ecosystem (logical page ids stable, physical packing variable) —
+  but physical format then diverges from standard SQLite files.
+
+## Design for Turso (proposal, not committed format)
+
+Three independent attributes per data class: **hotness** (access
+temperature), **recoverability** (durable / re-derivable / rebuildable),
+**compressibility** (measured per page/class). Lifecycle actions:
+Promote (decompress to RAM), Compress (densify), Invalidate (drop
+derived), Reclaim (physical GC, snapshot-aware).
+
+| State | Representation |
+|---|---|
+| Hot, current | uncompressed in RAM |
+| Cold, current | dense compression (target ≈200 MB Anatase-class DBs: chunked zstd text 57 MB + FTS-residue fix + PBQ vectors 880 MiB→ per-class) |
+| Recoverable cache | budget eviction by cost, not just LRU |
+| Stale derived | invalidate + lazy rebuild |
+| Unreferenced by any snapshot | physical GC |
+
+Content-aware codec choice (pager gets page-class hints):
+text → zstd+dict/chunked; B-tree keys → prefix/delta; FTS postings →
+delta+bitpacking; JSONB → structural; PBQ vectors → raw/light
+(already dense); hot mutable pages → raw/LZ4.
+Cost model per page: `C = f_r·(T_io + T_decode) + f_w·T_encode + λ·S`,
+λ = dynamic price of RAM/disk; hysteresis against re-compression churn.
+Evidence from fork measurements: PBQ scan is stage-0-bound (~37 MB
+head reads/query at 261k rows), so physical layout (packing, sorted
+candidate reads) matters as much as codec choice; mmap-fault cold
+reads measured 1.8 s vs 5 ms warm (T07) — batched pread/async IO is
+required, fault-driven access is not an IO strategy.
+
+Physical sketch: stable logical page ids + variable-length packed
+physical blocks + transactional page map (out-of-place writes,
+map flip in-txn, old versions freed after snapshot release).
+T24.4 (compressed page cache in RAM only, HOT/WARM/COLD tiers)
+is implementable without changing the on-disk format at all and
+multiplies effective cache capacity (~3× at 256 MiB budget →
+~640 MiB equivalent, before allocator/metadata overhead).
+
+### Recoverable ranges (the Telegram-holes idea, engine-level)
+Three-state lookup:
+```
+enum Lookup<T> { Hit(T), NotFound, NotCached }
+```
+App declares a restore provider per recoverable table/range; the
+engine owns eviction, holes bookkeeping, refetch coalescing.
+Correctness boundary (hard requirement): ordinary SQL must never
+silently return partial aggregates over missing ranges
+(`COUNT(*)` over a hole must error or return an explicitly-marked
+incomplete result — design decision, default = error). Eviction of
+recoverable rows is a transaction (indexes updated atomically);
+non-recoverable data (secrets, drafts, durable rows) is never
+auto-classified as cache. Cost-aware eviction can beat Telegram's
+LRU: cheap-to-restore evicted first, expensive kept compressed.
+
+Anatase policy sketch (owner): message archive = durable + lossless
+compression; PBQ embeddings = derived + compressed; `/userstats`
+results = invalidate-on-dependency-change; RAG cache = cost-aware
+eviction; external API answers = TTL+eviction; old MVCC versions =
+snapshot-aware GC.
+
+## Slices (in dependency order)
+- T24.1 `dbstat` vtab (diagnostics first; design in T24 report).
+- T24.2 FTS-build freelist residue fix (16,238 pages reproduced on
+  fresh DBs; upstream-PR candidate pending owner permission).
+- T24.3 Chunked zstd text storage (64 KiB len-prefixed, 0.378× measured).
+- T24.4 Compressed page cache HOT/WARM/COLD (RAM-only, no format change).
+- T24.5 Persistent compressed pages (page map; format decision gated
+  on T24.1–T24.4 evidence; batched-read IO path from T07 cold lesson).
+- T25 Recoverable ranges + lifecycle policies (Lookup trichotomy,
+  holes, provider API, SQL completeness semantics).
