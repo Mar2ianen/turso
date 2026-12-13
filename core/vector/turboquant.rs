@@ -1038,9 +1038,10 @@ mod simd_lib_backend {
     }
 
     pub(super) fn fp8_dot_int_lib(bytes: &[u8], qint: &[i8]) -> i32 {
-        // Intrinsics bodies are fixed-128; preserve the scalar
-        // dispatcher's any-length semantics outside that.
-        if bytes.len() != 128 || qint.len() != 128 {
+        // Intrinsics bodies are fixed-128 and maddubs saturates
+        // beyond |q| <= 63: preserve the scalar dispatcher's
+        // any-length/any-value semantics outside the proved range.
+        if bytes.len() != 128 || qint.len() != 128 || !qint.iter().all(|x| (-63..=63).contains(x)) {
             return super::fp8_dot_int_scalar(bytes, qint);
         }
         attuned!(
@@ -1068,6 +1069,9 @@ pub(crate) enum DotMode {
     // AVX-512 intrinsics land (currently unstable here).
 }
 pub(crate) fn dot_mode() -> DotMode {
+    // Reflects the active production backend (turso_vector_simd
+    // under the default build, archmage under `simd-lib`): both
+    // expose an AVX2-class tier on x86-64 with FMA.
     #[cfg(target_arch = "x86_64")]
     {
         if std::is_x86_feature_detected!("avx2") && std::is_x86_feature_detected!("fma") {
@@ -1086,6 +1090,10 @@ pub(crate) fn fp8_dot_scalar(bytes: &[u8], qv: &[f32]) -> f32 {
 }
 #[cfg(target_arch = "x86_64")]
 #[target_feature(enable = "avx2,fma")]
+// Legacy hand-written kernel: retained as the A/B baseline for
+// the turso_vector_simd crate until review accepts the boundary
+// crate as the sole production path. Not called by dispatchers.
+#[allow(dead_code)]
 pub(crate) unsafe fn fp8_dot_avx2(bytes: &[u8], qv: &[f32]) -> f32 {
     use std::arch::x86_64::*;
     // SAFETY (caller contract): exactly 128 elements in both
@@ -1125,24 +1133,18 @@ pub(crate) fn fp8_dot(bytes: &[u8], qv: &[f32], _mode: DotMode) -> f32 {
 
 #[cfg(not(feature = "simd-lib"))]
 #[inline]
-pub(crate) fn fp8_dot(bytes: &[u8], qv: &[f32], mode: DotMode) -> f32 {
-    // The AVX2 kernels process exactly 128 coordinates via raw
-    // pointers; any other length must take the scalar path. This
-    // guard is load-bearing: callers with head coords != 128 (and
-    // any future caller) would otherwise read out of bounds (UB).
-    debug_assert_eq!(bytes.len(), qv.len());
-    match mode {
-        DotMode::Scalar => fp8_dot_scalar(bytes, qv),
-        #[cfg(target_arch = "x86_64")]
-        DotMode::Avx2 => {
-            if bytes.len() == 128 && qv.len() == 128 {
-                unsafe { fp8_dot_avx2(bytes, qv) }
-            } else {
-                fp8_dot_scalar(bytes, qv)
-            }
-        }
-        #[cfg(not(target_arch = "x86_64"))]
-        DotMode::Avx2 => fp8_dot_scalar(bytes, qv),
+pub(crate) fn fp8_dot(bytes: &[u8], qv: &[f32], _mode: DotMode) -> f32 {
+    // Production path delegates to the dependency-free
+    // turso_vector_simd crate (narrow unsafe boundary, fixed-array
+    // specialized kernels, scalar fallback). The hand-written
+    // AVX2 kernels below are retained as the A/B baseline for
+    // review (microbench compares both) and are not called here.
+    if bytes.len() == 128 && qv.len() == 128 {
+        let ba: &[u8; 128] = bytes.try_into().expect("len checked");
+        let qa: &[f32; 128] = qv.try_into().expect("len checked");
+        turso_vector_simd::fp8_dot_128(ba, qa)
+    } else {
+        turso_vector_simd::fp8_dot(bytes, qv)
     }
 }
 
@@ -1173,6 +1175,8 @@ pub(crate) fn fp8_dot_int_scalar(bytes: &[u8], qint: &[i8]) -> i32 {
 }
 #[cfg(target_arch = "x86_64")]
 #[target_feature(enable = "avx2")]
+// Legacy A/B baseline; see fp8_dot_avx2.
+#[allow(dead_code)]
 pub(crate) unsafe fn fp8_dot_int_avx2(bytes: &[u8], qint: &[i8]) -> i32 {
     use std::arch::x86_64::*;
     // SAFETY (caller contract): exactly 128 elements; see fp8_dot.
@@ -1201,35 +1205,62 @@ pub(crate) fn fp8_dot_int(bytes: &[u8], qint: &[i8], _mode: DotMode) -> i32 {
 
 #[cfg(not(feature = "simd-lib"))]
 #[inline]
-pub(crate) fn fp8_dot_int(bytes: &[u8], qint: &[i8], mode: DotMode) -> i32 {
-    // Same 128-coordinate precondition as fp8_dot: the AVX2 kernel
-    // reads exactly 128 elements via raw pointers.
-    debug_assert_eq!(bytes.len(), qint.len());
-    match mode {
-        DotMode::Scalar => fp8_dot_int_scalar(bytes, qint),
-        #[cfg(target_arch = "x86_64")]
-        DotMode::Avx2 => {
-            if bytes.len() == 128 && qint.len() == 128 {
-                unsafe { fp8_dot_int_avx2(bytes, qint) }
-            } else {
-                fp8_dot_int_scalar(bytes, qint)
-            }
+pub(crate) fn fp8_dot_int(bytes: &[u8], qint: &[i8], _mode: DotMode) -> i32 {
+    // Same delegation as fp8_dot: the crate's QuantizedQuery8 type
+    // carries the |q| <= 63 invariant the maddubs path needs;
+    // values produced by quantize_query_i8 always satisfy it.
+    if bytes.len() == 128 && qint.len() == 128 {
+        let ba: &[u8; 128] = bytes.try_into().expect("len checked");
+        let qa: &[i8; 128] = qint.try_into().expect("len checked");
+        if let Some(qq) = turso_vector_simd::QuantizedQuery8::try_from_i8(*qa) {
+            return turso_vector_simd::u8_i8_dot_128(ba, &qq);
         }
-        #[cfg(not(target_arch = "x86_64"))]
-        DotMode::Avx2 => fp8_dot_int_scalar(bytes, qint),
+    }
+    turso_vector_simd::u8_i8_dot(bytes, qint)
+}
+/// Build the invariant-carrying quantized query once per scan
+/// (hot paths must use this + `fp8_dot_int_prepared`, not the
+/// per-row validating `fp8_dot_int`). Precondition: `q.len() <= 128`.
+pub(crate) fn prepare_int_query(q: &[f32]) -> (turso_vector_simd::QuantizedQuery8, f64) {
+    assert!(q.len() <= 128, "prepare_int_query requires len <= 128");
+    turso_vector_simd::QuantizedQuery8::quantize_i8_63(q).expect("len <= 128 checked above")
+}
+
+/// Integer dot against a pre-validated quantized query (no
+/// per-row bound validation). Dispatches like `fp8_dot_int`.
+pub(crate) fn fp8_dot_int_prepared(
+    bytes: &[u8; 128],
+    q: &turso_vector_simd::QuantizedQuery8,
+) -> i32 {
+    #[cfg(feature = "simd-lib")]
+    {
+        simd_lib_backend::fp8_dot_int_lib(bytes, q.as_array())
+    }
+    #[cfg(not(feature = "simd-lib"))]
+    {
+        turso_vector_simd::u8_i8_dot_128(bytes, q)
     }
 }
+
 pub(crate) fn quantize_query_i8(qseg: &[f32]) -> ([i8; 128], f32) {
     // Contract: qseg.len() <= 128 (the output is a fixed 128-wide
     // array). Longer inputs are a caller bug; never index past it.
     debug_assert!(qseg.len() <= 128, "quantize_query_i8 requires len <= 128");
-    let mx = qseg.iter().fold(0.0f32, |a, v| a.max(v.abs()));
-    let s = if mx > 0.0 { mx / 63.0 } else { 1.0 };
+    // Finite-only maximum (NaN ignored by f32::max; +-Inf saturates
+    // after clamping); ratio in f64 so subnormal maxima do not
+    // divide by an underflowed-to-zero scale. The returned f32
+    // scale can still underflow to 0 for subnormal-only inputs —
+    // production paths use prepare_int_query (f64 scale) instead.
+    let mx = qseg
+        .iter()
+        .filter(|v| v.is_finite())
+        .fold(0.0f64, |a, v| a.max((*v as f64).abs()));
+    let scale = if mx > 0.0 { mx / 63.0 } else { 1.0 };
     let mut out = [0i8; 128];
     for (i, v) in qseg.iter().take(128).enumerate() {
-        out[i] = (v / s).round().clamp(-63.0, 63.0) as i8;
+        out[i] = (*v as f64 / scale).round().clamp(-63.0, 63.0) as i8;
     }
-    (out, s)
+    (out, scale as f32)
 }
 
 #[cfg(test)]
@@ -2354,6 +2385,71 @@ mod tests {
         eprintln!(
             "MICRO float128 lib={lib_f:.1}ns hand={hand_f:.1}ns | int128 lib={lib_i:.1}ns hand={hand_i:.1}ns (acc {acc} {acc2} {acc3} {acc4})"
         );
+    }
+
+    #[test]
+    #[ignore = "A/B microbench: turso_vector_simd crate vs hand-written AVX2 kernels"]
+    fn simd_crate_vs_hand_microbench() {
+        let mut rng = Rng::new(31337);
+        let nrows = 1024usize;
+        let mut rows_b: Vec<u8> = Vec::with_capacity(nrows * 128);
+        let mut rows_q: Vec<f32> = Vec::with_capacity(nrows * 128);
+        let mut rows_qi: Vec<i8> = Vec::with_capacity(nrows * 128);
+        for _ in 0..nrows * 128 {
+            rows_b.push((rng.next_f64() * 256.0) as u8);
+            rows_q.push(rng.next_gaussian() as f32);
+            rows_qi.push((rng.next_f64() * 127.0) as i8 - 63);
+        }
+        let iters = 200_000u32;
+        let row = |i: u32| -> (usize, usize) {
+            let r = std::hint::black_box(i) as usize % nrows;
+            (r * 128, (r + 1) * 128)
+        };
+        // crate float/int
+        let t0 = std::time::Instant::now();
+        let mut acc = 0.0f32;
+        for i in 0..iters {
+            let (a, b) = row(i);
+            let ba: &[u8; 128] = rows_b[a..b].try_into().unwrap();
+            let qa: &[f32; 128] = rows_q[a..b].try_into().unwrap();
+            acc += turso_vector_simd::fp8_dot_128(ba, qa);
+        }
+        let crate_f = t0.elapsed().as_secs_f64() * 1e9 / iters as f64;
+        let t0 = std::time::Instant::now();
+        let mut acc3 = 0i32;
+        // One prepared query for the whole loop (production shape:
+        // validation is per-query, not per-row).
+        let qq =
+            turso_vector_simd::QuantizedQuery8::try_from_i8(rows_qi[..128].try_into().unwrap())
+                .unwrap();
+        for i in 0..iters {
+            let (a, b) = row(i);
+            let ba: &[u8; 128] = rows_b[a..b].try_into().unwrap();
+            acc3 += turso_vector_simd::u8_i8_dot_128(ba, &qq);
+        }
+        let crate_i = t0.elapsed().as_secs_f64() * 1e9 / iters as f64;
+        #[cfg(target_arch = "x86_64")]
+        {
+            let t0 = std::time::Instant::now();
+            let mut acc2 = 0.0f32;
+            for i in 0..iters {
+                let (a, b) = row(i);
+                acc2 += unsafe { fp8_dot_avx2(&rows_b[a..b], &rows_q[a..b]) };
+            }
+            let hand_f = t0.elapsed().as_secs_f64() * 1e9 / iters as f64;
+            let t0 = std::time::Instant::now();
+            let mut acc4 = 0i32;
+            for i in 0..iters {
+                let (a, b) = row(i);
+                acc4 += unsafe { fp8_dot_int_avx2(&rows_b[a..b], &rows_qi[a..b]) };
+            }
+            let hand_i = t0.elapsed().as_secs_f64() * 1e9 / iters as f64;
+            eprintln!(
+                "MICRO2 crate float={crate_f:.1}ns hand={hand_f:.1}ns | crate int={crate_i:.1}ns hand={hand_i:.1}ns (acc {acc} {acc2} {acc3} {acc4})"
+            );
+        }
+        #[cfg(not(target_arch = "x86_64"))]
+        eprintln!("MICRO2 crate float={crate_f:.1}ns hand=n/a | crate int={crate_i:.1}ns hand=n/a");
     }
 
     #[test]
@@ -4380,10 +4476,13 @@ mod tests {
                 t_prep += t_after_prep.duration_since(t0).as_secs_f64();
                 let qseg0 = &q[0..128];
                 let qsum0: f32 = qseg0.iter().sum();
-                let (qint, sq) = if stage0_mode == 2 {
-                    quantize_query_i8(qseg0)
+                let (qq, sq) = if stage0_mode == 2 {
+                    prepare_int_query(qseg0)
                 } else {
-                    ([0i8; 128], 1.0)
+                    (
+                        turso_vector_simd::QuantizedQuery8::try_from_i8([0i8; 128]).unwrap(),
+                        1.0,
+                    )
                 };
                 // Stage 0: FP8 scan, prefix-cosine ranking score.
                 // mode 0: float dot + whole-corpus select (materializes
@@ -4392,7 +4491,8 @@ mod tests {
                 let score_of = |i: usize, fc: &FastCorpus| -> (f32, f32) {
                     let bytes = &fc.fp8_q[i * 128..(i + 1) * 128];
                     let raw = if stage0_mode == 2 {
-                        fc.fp8_alpha[i] * (fp8_dot_int(bytes, &qint, dmode) as f32 * sq)
+                        let barr: &[u8; 128] = bytes.try_into().expect("128 head coords");
+                        fc.fp8_alpha[i] * (fp8_dot_int_prepared(barr, &qq) as f64 * sq) as f32
                             + fc.fp8_shift[i] * qsum0
                     } else {
                         fc.fp8_alpha[i] * fp8_dot(bytes, qseg0, dmode) + fc.fp8_shift[i] * qsum0
