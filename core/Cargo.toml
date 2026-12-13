@@ -65,6 +65,13 @@ stacker = ["dep:stacker"]
 percentile = []
 simd = ["dep:simsimd"]
 avx512 = []
+# Experimental: safe SIMD backend via archmage+magetypes capability tokens
+# (alternative to the hand-written AVX2 kernels in vector::turboquant).
+# Requires rustc >= 1.89 (workspace pins 1.88; build with an override
+# toolchain while this is experimental). Exact pins: archmage/magetypes
+# tokens must come from matching releases.
+simd-lib = ["dep:archmage", "dep:magetypes"]
+simd_lib_avx512 = ["simd-lib", "archmage/avx512", "magetypes/avx512"]
 
 [target.'cfg(target_os = "windows")'.dependencies]
 windows-sys = { workspace = true, features = [
@@ -150,6 +157,8 @@ fastbloom = { version = "0.14.1", default-features = false }
 crc32c = "0.6.8"
 num-traits = "0.2"
 stacker = { version = "0.1", optional = true }
+archmage = { version = "=0.9.33", optional = true }
+magetypes = { version = "=0.9.33", optional = true }
 
 [target.'cfg(not(any(target_family = "wasm", all(target_os = "windows", target_arch = "aarch64"))))'.dependencies]
 simsimd = { version = "6.5.3", optional = true }
