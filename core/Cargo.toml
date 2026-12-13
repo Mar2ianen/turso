@@ -67,6 +67,10 @@ simd = ["dep:simsimd"]
 # Experimental RAM-only compressed page-cache tier (HOT raw /
 # WARM+COLD compressed). No on-disk format change; off by default.
 compressed-page-cache = []
+# Library LZ4 block codec for the compressed tier (lz4_flex, pure Rust).
+# Without this feature the tier uses the in-tree LZ77 baseline codec,
+# which is retained only as an A/B reference, not as a production codec.
+compressed-page-cache-lz4 = ["compressed-page-cache", "dep:lz4_flex"]
 avx512 = []
 # Experimental: safe SIMD backend via archmage+magetypes capability tokens
 # (alternative to the hand-written AVX2 kernels in vector::turboquant).
@@ -161,6 +165,12 @@ crc32c = "0.6.8"
 num-traits = "0.2"
 stacker = { version = "0.1", optional = true }
 archmage = { version = "=0.9.33", optional = true }
+lz4_flex = { version = "=0.14.2", optional = true, default-features = false, features = [
+    "alloc",
+    "safe-encode",
+    "safe-decode",
+    "checked-decode",
+] }
 magetypes = { version = "=0.9.33", optional = true }
 
 [target.'cfg(not(any(target_family = "wasm", all(target_os = "windows", target_arch = "aarch64"))))'.dependencies]

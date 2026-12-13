@@ -190,3 +190,9 @@ safe_unaligned_simd, windows-aarch64 only):
 * License: licenses/core/winarm-cpufeatures-mit-license.md (MIT License)
 * License: licenses/core/winarm-cpufeatures-apache-license.md (Apache License v2.0)
 * Homepage: https://crates.io/crates/winarm-cpufeatures
+
+This project depends on lz4_flex, distributed by Pascal Seitz
+(optional `compressed-page-cache-lz4` feature of turso_core):
+
+* License: licenses/lz4-flex-mit-license.md (MIT License)
+* Homepage: https://github.com/PSeitz/lz4_flex
