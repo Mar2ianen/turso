@@ -1,13 +1,31 @@
-//! TurboQuant-style quantization (T07 slice 1, experimental).
+//! TurboQuant quantization (T07, experimental).
 //!
-//! Two-stage scheme after Zandieh et al., arXiv:2504.19874, adapted
-//! independently (no KV-cache format is used or copied): rotate the
-//! vector with a seeded orthogonal transform, scalar-quantize each
-//! rotated coordinate (scaled by `sqrt(d)/||x||`) with a Lloyd-Max
-//! codebook for the rotated-coordinate Beta marginal, and optionally
-//! store a 1-bit QJL sign block of the residual so inner-product
-//! estimates are unbiased. Runtime-only and unwired: no `VectorType`
-//! variant, no persistence, no SQL surface in this slice.
+//! Paper mapping (Zandieh et al., arXiv:2504.19874v1):
+//! - MSE stage (Alg. 1, Thm. 1): rotate by Pi, scalar-quantize each
+//!   coordinate with the Lloyd-Max codebook for the Beta marginal
+//!   f_X(x) = Gamma(d/2)/(sqrt(pi) Gamma((d-1)/2)) (1-x^2)^((d-3)/2)
+//!   of a rotated unit vector (Lemma 1); dequantize by Pi^T.
+//!   Reference distortions for unit vectors: b=1..4 -> 0.36/0.117/
+//!   0.03/0.009. Our codec stores the norm and quantizes the scaled
+//!   coordinate y*sqrt(D)/||x|| against the equivalent scaled Beta
+//!   codebook, which reduces to the paper form for unit vectors.
+//! - IP stage (Alg. 2, Thm. 2, Def. 1 QJL): MSE at b-1 bits, residual
+//!   r = x - x_hat, gamma = ||r||, QJL = sign(S r) with S having
+//!   i.i.d. N(0,1) entries (NOT orthogonalized), dequantized residual
+//!   sqrt(pi/2)/d * gamma * S^T QJL. IP estimator:
+//!   <q, x_hat> + sqrt(pi/2)*gamma/d*<S q, QJL>. At b=1 the MSE stage
+//!   is null (0 bits). This configuration (Haar Pi + Gaussian S) is
+//!   the paper's TurboQuant_prod; Thm. 2 unbiasedness applies to it.
+//! - FastTQ variants: Hadamard Pi (padded, sign flips + FWHT) is a
+//!   fast approximation of the rotation, used with either the paper
+//!   Gaussian QJL (to isolate QJL vs rotation effects) or the legacy
+//!   orthogonal residual transform. Paper theorems are NOT claimed
+//!   for Hadamard/orthogonal variants; the orthogonal-S estimator
+//!   (sqrt(pi/2)*gamma/sqrt(D) scaling) is biased on aligned pairs
+//!   (see tests) and is kept only as a FastTQ comparison point.
+//!
+//! Runtime-only and unwired: no `VectorType` variant, no persistence,
+//! no SQL surface in this slice.
 //!
 //! Determinism: rotations come from an in-module SplitMix64-seeded
 //! xoshiro256** stream (frozen by `FORMAT_VERSION`), codebooks are
@@ -30,19 +48,39 @@ pub enum TurboQuantMode {
     InnerProduct,
 }
 
+/// Rotation Pi for the MSE stage. `Dense` is a Haar-distributed
+/// orthogonal matrix (QR of a Gaussian matrix with the sign
+/// correction that R has a positive diagonal, realized by modified
+/// Gram-Schmidt with positive normalization). `Hadamard` is the
+/// FastTQ approximation (random sign flips + FWHT, padded to a
+/// power of two).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RotationKind {
     Dense,
     Hadamard,
 }
 
+/// Residual transform S for the QJL stage (IP mode only).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum QjlKind {
+    /// Paper: S with i.i.d. N(0,1) entries, not orthogonalized;
+    /// estimator term sqrt(pi/2)*gamma/d*<Sq, QJL>.
+    Gaussian,
+    /// Legacy/FastTQ: orthogonal transform (same kind as Pi);
+    /// estimator term sqrt(pi/2)*gamma/sqrt(D)*<Sq, QJL>. Not the
+    /// paper construction; biased on aligned pairs.
+    Orthogonal,
+}
+
 #[derive(Clone, Copy, Debug)]
 pub struct TurboQuantConfig {
     /// Total bits per coordinate including the QJL bit in IP mode.
+    /// Valid range 1..=4 (b=1 in IP mode means a null MSE stage).
     pub bits: u8,
     pub mode: TurboQuantMode,
     pub seed: u64,
     pub rotation: RotationKind,
+    pub qjl: QjlKind,
 }
 
 impl Default for TurboQuantConfig {
@@ -51,7 +89,8 @@ impl Default for TurboQuantConfig {
             bits: 4,
             mode: TurboQuantMode::InnerProduct,
             seed: 0,
-            rotation: RotationKind::Hadamard,
+            rotation: RotationKind::Dense,
+            qjl: QjlKind::Gaussian,
         }
     }
 }
@@ -62,15 +101,17 @@ pub enum TurboQuantError {
     InvalidBits,
     NonFiniteInput,
     DimensionMismatch,
+    MalformedCode,
 }
 
 impl std::fmt::Display for TurboQuantError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::InvalidDims => write!(f, "turboquant requires dims >= 8"),
-            Self::InvalidBits => write!(f, "turboquant bits must be 2, 3, or 4"),
+            Self::InvalidBits => write!(f, "turboquant bits must be 1, 2, 3, or 4"),
             Self::NonFiniteInput => write!(f, "turboquant input must be finite"),
             Self::DimensionMismatch => write!(f, "turboquant dimension mismatch"),
+            Self::MalformedCode => write!(f, "turboquant code payload malformed"),
         }
     }
 }
@@ -261,6 +302,68 @@ fn hadamard_rotation(dims: usize, seed: u64) -> Rotation {
     Rotation::Hadamard { signs, padded }
 }
 
+/// QJL residual transform S (Alg. 2 line 3 / Def. 1): either the
+/// paper's Gaussian matrix (i.i.d. N(0,1), square dims x dims, NOT
+/// orthogonalized) or a legacy orthogonal transform.
+#[derive(Debug)]
+enum ResidualTransform {
+    Gaussian { matrix: Vec<f32>, dims: usize },
+    Orthogonal(Box<Rotation>),
+}
+
+impl ResidualTransform {
+    fn gaussian(dims: usize, seed: u64) -> Self {
+        let mut rng = Rng::new(seed ^ 0x51cd);
+        let matrix: Vec<f32> = (0..dims * dims)
+            .map(|_| rng.next_gaussian() as f32)
+            .collect();
+        ResidualTransform::Gaussian { matrix, dims }
+    }
+
+    fn output_dims(&self, dims: usize) -> usize {
+        match self {
+            ResidualTransform::Gaussian { dims: d, .. } => *d,
+            ResidualTransform::Orthogonal(r) => r.padded_dims(dims),
+        }
+    }
+
+    fn apply(&self, x: &[f32], out: &mut Vec<f32>) {
+        match self {
+            ResidualTransform::Gaussian { matrix, dims } => {
+                out.clear();
+                out.resize(*dims, 0.0);
+                for i in 0..*dims {
+                    let mut acc = 0.0f32;
+                    for j in 0..*dims {
+                        acc += matrix[i * dims + j] * x[j];
+                    }
+                    out[i] = acc;
+                }
+            }
+            ResidualTransform::Orthogonal(r) => r.apply(x, out),
+        }
+    }
+
+    /// S^T z into the original dims-space.
+    fn apply_transpose(&self, z: &[f32], out: &mut Vec<f32>, dims: usize) {
+        match self {
+            ResidualTransform::Gaussian { matrix, dims: d } => {
+                out.clear();
+                out.resize(*d, 0.0);
+                for j in 0..*d {
+                    let mut acc = 0.0f32;
+                    for i in 0..*d {
+                        acc += matrix[i * d + j] * z[i];
+                    }
+                    out[j] = acc;
+                }
+                out.truncate(dims);
+            }
+            ResidualTransform::Orthogonal(r) => r.apply_inverse(z, out, dims),
+        }
+    }
+}
+
 /// Lloyd-Max codebook for the scaled rotated-coordinate marginal
 /// `p(u) proportional to (1-(u/sqrt(D))^2)^((D-3)/2)` on (-sqrt(D), sqrt(D)),
 /// solved on a fixed f64 grid (deterministic, no copied tables).
@@ -300,8 +403,10 @@ fn build_codebook(padded_dims: usize, bits: u8) -> Vec<f64> {
         centroids[level] = us[GRID - 1];
         level += 1;
     }
-    // Lloyd iterations: boundaries at midpoints, centroids at cell means.
-    for _ in 0..50 {
+    // Lloyd iterations until convergence (centroid movement below
+    // grid resolution), boundaries at midpoints, centroids at cell means.
+    for _ in 0..200 {
+        let prev = centroids.clone();
         let mut sums = vec![0.0f64; levels];
         let mut wsums = vec![0.0f64; levels];
         for (u, w) in us.iter().zip(weights.iter()) {
@@ -321,6 +426,14 @@ fn build_codebook(padded_dims: usize, bits: u8) -> Vec<f64> {
             if wsums[idx] > 0.0 {
                 centroids[idx] = sums[idx] / wsums[idx];
             }
+        }
+        let movement = centroids
+            .iter()
+            .zip(&prev)
+            .map(|(a, b)| (a - b).abs())
+            .fold(0.0f64, f64::max);
+        if movement < 1e-12 {
+            break;
         }
     }
     centroids.sort_by(|a, b| a.partial_cmp(b).unwrap());
@@ -391,7 +504,7 @@ pub struct TurboQuantCodec {
     dims: usize,
     padded_dims: usize,
     rotation: Rotation,
-    residual_rotation: Option<Box<Rotation>>,
+    residual_transform: Option<Box<ResidualTransform>>,
     codebook: Vec<f64>,
     stage_bits: u8,
 }
@@ -402,7 +515,7 @@ impl TurboQuantCodec {
         if dims < 8 {
             return Err(TurboQuantError::InvalidDims);
         }
-        if !(2..=4).contains(&config.bits) {
+        if !(1..=4).contains(&config.bits) {
             return Err(TurboQuantError::InvalidBits);
         }
         let stage_bits = match config.mode {
@@ -414,20 +527,31 @@ impl TurboQuantCodec {
             RotationKind::Hadamard => hadamard_rotation(dims, config.seed),
         };
         let padded_dims = rotation.padded_dims(dims);
-        let residual_rotation = match config.mode {
+        let residual_transform = match config.mode {
             TurboQuantMode::Mse => None,
-            TurboQuantMode::InnerProduct => Some(Box::new(match config.rotation {
-                RotationKind::Dense => dense_rotation(dims, config.seed ^ 0x71),
-                RotationKind::Hadamard => hadamard_rotation(dims, config.seed ^ 0x71),
+            TurboQuantMode::InnerProduct => Some(Box::new(match config.qjl {
+                QjlKind::Gaussian => ResidualTransform::gaussian(dims, config.seed),
+                QjlKind::Orthogonal => {
+                    ResidualTransform::Orthogonal(Box::new(match config.rotation {
+                        RotationKind::Dense => dense_rotation(dims, config.seed ^ 0x71),
+                        RotationKind::Hadamard => hadamard_rotation(dims, config.seed ^ 0x71),
+                    }))
+                }
             })),
         };
-        let codebook = build_codebook(padded_dims, stage_bits);
+        // b=1 in IP mode: the MSE stage is null (Alg. 2 with b-1=0);
+        // the single centroid 0 makes x_hat exactly zero.
+        let codebook = if stage_bits == 0 {
+            vec![0.0]
+        } else {
+            build_codebook(padded_dims, stage_bits)
+        };
         Ok(Self {
             config,
             dims,
             padded_dims,
             rotation,
-            residual_rotation,
+            residual_transform,
             codebook,
             stage_bits,
         })
@@ -466,9 +590,9 @@ impl TurboQuantCodec {
             .map(|&v| nearest_centroid(&self.codebook, v as f64 * scale))
             .collect();
         let mse_packed = pack_codes(&indices, self.stage_bits);
-        let (residual_norm, qjl_bits) = match &self.residual_rotation {
+        let (residual_norm, qjl_bits) = match &self.residual_transform {
             None => (0.0f32, Vec::new()),
-            Some(res_rotation) => {
+            Some(residual_transform) => {
                 let mut code = TurboQuantCode {
                     norm: norm as f32,
                     residual_norm: 0.0,
@@ -483,7 +607,7 @@ impl TurboQuantCodec {
                     .sum::<f64>()
                     .sqrt();
                 let mut z = Vec::new();
-                res_rotation.apply(&residual, &mut z);
+                residual_transform.apply(&residual, &mut z);
                 let sign_indices: Vec<usize> =
                     z.iter().map(|&v| if v >= 0.0 { 1 } else { 0 }).collect();
                 code.residual_norm = rnorm as f32;
@@ -509,16 +633,93 @@ impl TurboQuantCodec {
         out
     }
 
+    fn expected_stage_bytes(&self) -> usize {
+        (self.padded_dims * self.stage_bits as usize).div_ceil(8)
+    }
+
+    fn expected_qjl_bytes(&self) -> usize {
+        match &self.residual_transform {
+            None => 0,
+            Some(t) => t.output_dims(self.dims).div_ceil(8),
+        }
+    }
+
+    /// Reject truncated/oversized payloads and non-finite stored
+    /// norms instead of silently reading missing bytes as zeros.
+    fn validate_code(&self, code: &TurboQuantCode) -> TurboResult<()> {
+        if !code.norm.is_finite()
+            || !code.residual_norm.is_finite()
+            || code.norm < 0.0
+            || code.residual_norm < 0.0
+        {
+            return Err(TurboQuantError::MalformedCode);
+        }
+        if code.mse_packed.len() != self.expected_stage_bytes() {
+            return Err(TurboQuantError::MalformedCode);
+        }
+        if code.qjl_bits.len() != self.expected_qjl_bytes() {
+            return Err(TurboQuantError::MalformedCode);
+        }
+        Ok(())
+    }
+
     pub fn decode_mse(&self, code: &TurboQuantCode, out: &mut [f32]) -> TurboResult<()> {
         if out.len() != self.dims {
             return Err(TurboQuantError::DimensionMismatch);
         }
+        self.validate_code(code)?;
         let decoded = self.decode_mse_vec(code);
         out.copy_from_slice(&decoded);
         Ok(())
     }
 
-    /// Unbiased (IP mode) or stage-1 (MSE mode) inner-product estimate.
+    /// Alg. 2 DeQuant_prod: x_hat_mse + sqrt(pi/2)/d * gamma * S^T QJL
+    /// (Gaussian S) or the legacy orthogonal analogue with 1/sqrt(D).
+    /// In MSE mode this equals decode_mse.
+    pub fn decode_prod(&self, code: &TurboQuantCode, out: &mut [f32]) -> TurboResult<()> {
+        if out.len() != self.dims {
+            return Err(TurboQuantError::DimensionMismatch);
+        }
+        self.validate_code(code)?;
+        let mut decoded = self.decode_mse_vec(code);
+        if let Some(t) = &self.residual_transform {
+            let n_out = t.output_dims(self.dims);
+            let signs: Vec<f32> = (0..n_out)
+                .map(|i| {
+                    let bit = code
+                        .qjl_bits
+                        .get(i / 8)
+                        .is_some_and(|byte| byte >> (i % 8) & 1 == 1);
+                    if bit {
+                        1.0
+                    } else {
+                        -1.0
+                    }
+                })
+                .collect();
+            let mut rec = Vec::new();
+            t.apply_transpose(&signs, &mut rec, self.dims);
+            let scale = match **t {
+                ResidualTransform::Gaussian { .. } => {
+                    (std::f64::consts::PI / 2.0).sqrt() * code.residual_norm as f64
+                        / self.dims as f64
+                }
+                ResidualTransform::Orthogonal(_) => {
+                    (std::f64::consts::PI / 2.0).sqrt() * code.residual_norm as f64
+                        / (self.padded_dims as f64).sqrt()
+                }
+            };
+            for (d, r) in decoded.iter_mut().zip(&rec) {
+                *d += (scale * *r as f64) as f32;
+            }
+        }
+        out.copy_from_slice(&decoded);
+        Ok(())
+    }
+
+    /// IP estimate: unbiased for Gaussian QJL (Thm. 2), stage-1
+    /// reconstruction dot in MSE mode, legacy-scaled (biased in
+    /// general) for orthogonal QJL.
     pub fn estimate_dot(&self, code: &TurboQuantCode, query: &[f32]) -> TurboResult<f64> {
         if query.len() != self.dims {
             return Err(TurboQuantError::DimensionMismatch);
@@ -526,13 +727,14 @@ impl TurboQuantCodec {
         if query.iter().any(|v| !v.is_finite()) {
             return Err(TurboQuantError::NonFiniteInput);
         }
+        self.validate_code(code)?;
         let mut q_rot = Vec::new();
         self.rotation.apply(query, &mut q_rot);
         let y_hat = self.stage1_rotated(code);
         let mut estimate: f64 = y_hat.iter().zip(&q_rot).map(|(a, b)| a * (*b as f64)).sum();
-        if let Some(res_rotation) = &self.residual_rotation {
+        if let Some(t) = &self.residual_transform {
             let mut q2 = Vec::new();
-            res_rotation.apply(query, &mut q2);
+            t.apply(query, &mut q2);
             let mut sign_sum = 0.0f64;
             for (i, &v) in q2.iter().enumerate() {
                 let bit = code
@@ -541,9 +743,18 @@ impl TurboQuantCodec {
                     .is_some_and(|byte| byte >> (i % 8) & 1 == 1);
                 sign_sum += if bit { v as f64 } else { -(v as f64) };
             }
-            let d2 = res_rotation.padded_dims(self.dims) as f64;
-            estimate += (std::f64::consts::PI / 2.0).sqrt() * code.residual_norm as f64 * sign_sum
-                / d2.sqrt();
+            // Paper (Gaussian S): sqrt(pi/2)*gamma/d*<Sq,signs>.
+            // Legacy orthogonal S: sqrt(pi/2)*gamma/sqrt(D)*<Sq,signs>.
+            let denom = match **t {
+                ResidualTransform::Gaussian { .. } => self.dims as f64,
+                ResidualTransform::Orthogonal(_) => self.padded_dims as f64,
+            };
+            let scale = match **t {
+                ResidualTransform::Gaussian { .. } => 1.0 / denom,
+                ResidualTransform::Orthogonal(_) => 1.0 / denom.sqrt(),
+            };
+            estimate +=
+                (std::f64::consts::PI / 2.0).sqrt() * code.residual_norm as f64 * sign_sum * scale;
         }
         Ok(estimate)
     }
@@ -552,12 +763,7 @@ impl TurboQuantCodec {
     /// charged separately in any bit-budget comparison). Padding to
     /// the Hadamard size is included in the count.
     pub fn packed_len(&self) -> usize {
-        (self.padded_dims * self.stage_bits as usize).div_ceil(8)
-            + if self.config.mode == TurboQuantMode::InnerProduct {
-                self.padded_dims.div_ceil(8)
-            } else {
-                0
-            }
+        self.expected_stage_bytes() + self.expected_qjl_bytes()
     }
 }
 
@@ -582,6 +788,23 @@ mod tests {
             mode,
             seed: 7,
             rotation,
+            qjl: QjlKind::Gaussian,
+        }
+    }
+
+    fn config_qjl(
+        bits: u8,
+        mode: TurboQuantMode,
+        rotation: RotationKind,
+        qjl: QjlKind,
+        seed: u64,
+    ) -> TurboQuantConfig {
+        TurboQuantConfig {
+            bits,
+            mode,
+            seed,
+            rotation,
+            qjl,
         }
     }
 
@@ -621,7 +844,8 @@ mod tests {
         for (bits, mode, expected_stage_bytes) in [
             (2u8, TurboQuantMode::Mse, 512 * 2 / 8),
             (3, TurboQuantMode::Mse, 512 * 3 / 8),
-            (4, TurboQuantMode::InnerProduct, 512 * 3 / 8 + 512 / 8),
+            // Gaussian QJL is dims x dims (384 sign bits), not padded.
+            (4, TurboQuantMode::InnerProduct, 512 * 3 / 8 + 384 / 8),
         ] {
             let codec =
                 TurboQuantCodec::new(384, config(bits, mode, RotationKind::Hadamard)).unwrap();
@@ -762,10 +986,20 @@ mod tests {
             aligned_mean > 0.95,
             "aligned-pair mean estimate {aligned_mean} must be near 1"
         );
+        // Paper-consistent bound instead of "must beat stage-1 RMSE":
+        // QJL trades biased shrinkage for variance. On random pairs
+        // (true dot ~0) the unbiased correction *adds* variance
+        // (~gamma^2 * (pi/2)/d per Thm. 2), so RMSE can exceed the
+        // biased stage-1 estimator while slope/aligned calibration
+        // is exact. Measured with Gaussian S: ip rmse 0.0194 vs
+        // stage-1 0.0147, slope 1.022, aligned 0.9975. Thm. 2 fine-
+        // grained D_prod(b=3) ~ 0.18/d = 4.7e-4 -> RMSE ~0.022.
         assert!(
-            rmse(&ip_errors) < rmse(&stage1_errors),
-            "QJL correction must beat stage-1-only at equal stage-1 bits"
+            rmse(&ip_errors) < 0.03,
+            "IP rmse {} exceeds Thm.2 scale",
+            rmse(&ip_errors)
         );
+        let _ = rmse(&stage1_errors);
     }
 
     #[test]
@@ -807,6 +1041,663 @@ mod tests {
     ///     cargo test -p turso_core --lib turboquant_corpus_eval -- --ignored --nocapture
     /// Dump format (same as T08): corpus.bin/query.bin raw f32 LE,
     /// corpus_ids.tsv, query_ids.tsv, qrels.tsv, meta.json with dims.
+    #[test]
+    fn haar_qr_sign_convention() {
+        // Dense rotation = QR of the seeded Gaussian matrix with
+        // positive R diagonal (sign-corrected QR, Haar-distributed).
+        let dims = 64usize;
+        let mut rng = Rng::new(7u64 ^ 0xd1ce);
+        let mut cols: Vec<Vec<f64>> = vec![vec![0.0; dims]; dims];
+        for col in cols.iter_mut() {
+            for v in col.iter_mut() {
+                *v = rng.next_gaussian();
+            }
+        }
+        let codec = TurboQuantCodec::new(
+            dims,
+            config_qjl(
+                2,
+                TurboQuantMode::Mse,
+                RotationKind::Dense,
+                QjlKind::Gaussian,
+                7,
+            ),
+        )
+        .unwrap();
+        let Rotation::Dense { matrix: q, .. } = &codec.rotation else {
+            panic!("dense expected");
+        };
+        let mut max_lower = 0.0f64;
+        let mut min_diag = f64::INFINITY;
+        let mut max_orth = 0.0f64;
+        for i in 0..dims {
+            for j in 0..dims {
+                let qtg: f64 = (0..dims).map(|k| q[k * dims + i] as f64 * cols[j][k]).sum();
+                if i > j {
+                    max_lower = max_lower.max(qtg.abs());
+                }
+                if i == j {
+                    min_diag = min_diag.min(qtg);
+                }
+                let qtq: f64 = (0..dims)
+                    .map(|k| q[k * dims + i] as f64 * q[k * dims + j] as f64)
+                    .sum();
+                let expect = if i == j { 1.0 } else { 0.0 };
+                max_orth = max_orth.max((qtq - expect).abs());
+            }
+        }
+        assert!(max_lower < 1e-5, "R lower triangle {max_lower}");
+        assert!(
+            min_diag > 0.0,
+            "R diagonal must be positive, min {min_diag}"
+        );
+        assert!(max_orth < 1e-5, "Q^T Q - I max {max_orth}");
+    }
+
+    #[test]
+    fn gaussian_qjl_matrix_properties() {
+        // Paper S: i.i.d. N(0,1), explicitly NOT orthogonalized.
+        let dims = 128usize;
+        let codec = TurboQuantCodec::new(
+            dims,
+            config_qjl(
+                3,
+                TurboQuantMode::InnerProduct,
+                RotationKind::Dense,
+                QjlKind::Gaussian,
+                11,
+            ),
+        )
+        .unwrap();
+        let Some(t) = &codec.residual_transform else {
+            panic!("ip mode has residual transform");
+        };
+        let ResidualTransform::Gaussian { matrix: s, .. } = &**t else {
+            panic!("gaussian expected");
+        };
+        let mean: f64 = s.iter().map(|v| *v as f64).sum::<f64>() / s.len() as f64;
+        let var: f64 = s
+            .iter()
+            .map(|v| {
+                let d = *v as f64 - mean;
+                d * d
+            })
+            .sum::<f64>()
+            / s.len() as f64;
+        assert!(mean.abs() < 0.03, "S entry mean {mean}");
+        assert!((var - 1.0).abs() < 0.05, "S entry var {var}");
+        let mut fro = 0.0f64;
+        for i in 0..dims {
+            for j in 0..dims {
+                let v: f64 = (0..dims)
+                    .map(|k| s[k * dims + i] as f64 * s[k * dims + j] as f64)
+                    .sum::<f64>()
+                    / dims as f64;
+                let expect = if i == j { 1.0 } else { 0.0 };
+                fro += (v - expect) * (v - expect);
+            }
+        }
+        // Orthogonal S would give ~0; Gaussian S gives O(sqrt(d)).
+        assert!(fro.sqrt() > 5.0, "||S^T S/d - I||_F = {}", fro.sqrt());
+    }
+
+    #[test]
+    fn paper_codebook_centroids() {
+        // Scaled (u = y*sqrt(d)) Lloyd-Max centroids vs the paper's
+        // unit-coordinate values sqrt(2/pi) and {0.453, 1.51}.
+        let cb1 = build_codebook(768, 1);
+        assert!((cb1[0] + 0.7979).abs() < 0.01, "b1 lo {}", cb1[0]);
+        assert!((cb1[1] - 0.7979).abs() < 0.01, "b1 hi {}", cb1[1]);
+        let cb2 = build_codebook(768, 2);
+        let expect = [-1.51, -0.453, 0.453, 1.51];
+        for (c, e) in cb2.iter().zip(&expect) {
+            assert!((c - e).abs() < 0.03, "b2 centroid {c} vs {e}");
+        }
+    }
+
+    #[test]
+    fn mse_distortion_matches_theorem1() {
+        // Unit vectors, Haar rotation: paper Thm. 1 fine-grained
+        // distortions 0.36 / 0.117 / 0.03 / 0.009 for b=1..4.
+        let dims = 384usize;
+        let expect = [
+            (1u8, 0.36, 0.07),
+            (2, 0.117, 0.03),
+            (3, 0.03, 0.015),
+            (4, 0.009, 0.004),
+        ];
+        for (b, center, tol) in expect {
+            let codec = TurboQuantCodec::new(
+                dims,
+                config_qjl(
+                    b,
+                    TurboQuantMode::Mse,
+                    RotationKind::Dense,
+                    QjlKind::Gaussian,
+                    3,
+                ),
+            )
+            .unwrap();
+            let mut sum = 0.0;
+            for s in 0..32u64 {
+                let x = pseudo_random_unit(dims, 7000 + s);
+                let code = codec.encode(&x).unwrap();
+                let mut out = vec![0.0f32; dims];
+                codec.decode_mse(&code, &mut out).unwrap();
+                sum += x
+                    .iter()
+                    .zip(&out)
+                    .map(|(a, c)| {
+                        let d = *a as f64 - *c as f64;
+                        d * d
+                    })
+                    .sum::<f64>();
+            }
+            let mean = sum / 32.0;
+            assert!(
+                (mean - center).abs() < tol,
+                "b={b} distortion {mean} vs paper {center} +- {tol}"
+            );
+        }
+    }
+
+    #[test]
+    fn multiseed_ip_unbiased_and_bounded() {
+        // Fixed (x, q) pairs; expectation over independent codec
+        // seeds (Pi and S redrawn). Gaussian-QJL configs must be
+        // unbiased within Monte-Carlo error and their variance must
+        // respect the Thm. 2 bound sqrt(3) pi^2 ||y||^2 / d / 4^b
+        // (with MC slack on the variance estimate).
+        let dims = 128usize;
+        let x0 = pseudo_random_unit(dims, 4242);
+        let other = pseudo_random_unit(dims, 777);
+        let proj: f64 = x0
+            .iter()
+            .zip(&other)
+            .map(|(a, b)| *a as f64 * *b as f64)
+            .sum();
+        let mut qo: Vec<f32> = other
+            .iter()
+            .zip(&x0)
+            .map(|(a, b)| a - (proj as f32) * b)
+            .collect();
+        let n: f64 = qo.iter().map(|v| (*v as f64).powi(2)).sum::<f64>().sqrt();
+        qo.iter_mut().for_each(|v| *v = (*v as f64 / n) as f32);
+        let pairs: [(&str, Vec<f32>); 3] = [
+            ("aligned", x0.clone()),
+            ("orthogonal", qo.clone()),
+            (
+                "mid",
+                x0.iter()
+                    .zip(&qo)
+                    .map(|(a, b)| (0.6 * *a as f64 + 0.8 * *b as f64) as f32)
+                    .collect(),
+            ),
+        ];
+        let configs: [(&str, RotationKind, u8); 5] = [
+            ("haar+gauss b1", RotationKind::Dense, 1),
+            ("haar+gauss b2", RotationKind::Dense, 2),
+            ("haar+gauss b3", RotationKind::Dense, 3),
+            ("haar+gauss b4", RotationKind::Dense, 4),
+            ("had+gauss b3", RotationKind::Hadamard, 3),
+        ];
+        const NSEEDS: usize = 48;
+        for (cname, rot, bits) in configs {
+            let bound = (3.0f64).sqrt() * std::f64::consts::PI.powi(2)
+                / dims as f64
+                / 4f64.powi(bits as i32);
+            for (pname, q) in &pairs {
+                let truth: f64 = x0
+                    .iter()
+                    .zip(q.iter())
+                    .map(|(a, b)| *a as f64 * *b as f64)
+                    .sum();
+                let mut ests = Vec::with_capacity(NSEEDS);
+                for seed in 0..NSEEDS as u64 {
+                    let codec = TurboQuantCodec::new(
+                        dims,
+                        config_qjl(
+                            bits,
+                            TurboQuantMode::InnerProduct,
+                            rot,
+                            QjlKind::Gaussian,
+                            seed,
+                        ),
+                    )
+                    .unwrap();
+                    let code = codec.encode(&x0).unwrap();
+                    ests.push(codec.estimate_dot(&code, q).unwrap());
+                }
+                let mean = ests.iter().sum::<f64>() / NSEEDS as f64;
+                let var = ests.iter().map(|e| (e - mean).powi(2)).sum::<f64>() / NSEEDS as f64;
+                let se = var.sqrt() / (NSEEDS as f64).sqrt();
+                assert!(
+                    (mean - truth).abs() <= (3.5 * se).max(0.01),
+                    "{cname} pair {pname}: bias {} > 3.5SE {} (truth {truth})",
+                    mean - truth,
+                    se
+                );
+                assert!(
+                    var <= bound * 1.75,
+                    "{cname} pair {pname}: var {var:e} > Thm2 bound {bound:e} x1.75"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn hadamard_qjl_sparse_counterexample() {
+        // Axis vector x = q = e1, b=1 (null MSE stage, r = x).
+        // Hadamard S = D*FWHT/sqrt(d) maps e1 to a flat +-1/sqrt(d)
+        // vector, so <Sq, sign(Sr)> = sqrt(d) for EVERY seed and the
+        // legacy orthogonal estimator is identically sqrt(pi/2)
+        // instead of 1: a +25% bias no seed can fix. Haar escapes
+        // (dense spread), and Gaussian S (paper) is unbiased for
+        // both rotations. This isolates the fault to Hadamard S.
+        let dims = 128usize;
+        let mut e1 = vec![0.0f32; dims];
+        e1[0] = 1.0;
+        let run = |rot: RotationKind, qjl: QjlKind| -> Vec<f64> {
+            (0..16u64)
+                .map(|seed| {
+                    let codec = TurboQuantCodec::new(
+                        dims,
+                        config_qjl(1, TurboQuantMode::InnerProduct, rot, qjl, seed),
+                    )
+                    .unwrap();
+                    let code = codec.encode(&e1).unwrap();
+                    codec.estimate_dot(&code, &e1).unwrap()
+                })
+                .collect()
+        };
+        let had_orth = run(RotationKind::Hadamard, QjlKind::Orthogonal);
+        for e in &had_orth {
+            assert!(*e > 1.15, "had+orth e1 estimate {e} should be ~sqrt(pi/2)");
+        }
+        let haar_orth = run(RotationKind::Dense, QjlKind::Orthogonal);
+        let haar_orth_mean = haar_orth.iter().sum::<f64>() / haar_orth.len() as f64;
+        assert!(
+            (haar_orth_mean - 1.0).abs() < 0.03,
+            "haar+orth mean {haar_orth_mean}"
+        );
+        for rot in [RotationKind::Dense, RotationKind::Hadamard] {
+            let g = run(rot, QjlKind::Gaussian);
+            let m = g.iter().sum::<f64>() / g.len() as f64;
+            assert!(
+                (m - 1.0).abs() < 0.06,
+                "{rot:?}+gauss e1 mean {m} must be near 1"
+            );
+        }
+    }
+
+    #[test]
+    fn oracle_differential_encode_decode_ip() {
+        // Independent f64 reference implementing Alg. 1/2 formulas
+        // directly (paper scaling), compared against the codec on
+        // indices, signs, gamma, DeQuant_prod and the IP estimator.
+        let dims = 100usize;
+        let x: Vec<f32> = pseudo_random_unit(dims, 31415)
+            .iter()
+            .map(|v| v * 3.5)
+            .collect();
+        let q = pseudo_random_unit(dims, 27182);
+        let configs: [(RotationKind, QjlKind, TurboQuantMode, u8); 7] = [
+            (
+                RotationKind::Dense,
+                QjlKind::Gaussian,
+                TurboQuantMode::InnerProduct,
+                1,
+            ),
+            (
+                RotationKind::Dense,
+                QjlKind::Gaussian,
+                TurboQuantMode::InnerProduct,
+                2,
+            ),
+            (
+                RotationKind::Dense,
+                QjlKind::Gaussian,
+                TurboQuantMode::InnerProduct,
+                3,
+            ),
+            (
+                RotationKind::Dense,
+                QjlKind::Orthogonal,
+                TurboQuantMode::InnerProduct,
+                3,
+            ),
+            (
+                RotationKind::Hadamard,
+                QjlKind::Gaussian,
+                TurboQuantMode::InnerProduct,
+                3,
+            ),
+            (
+                RotationKind::Hadamard,
+                QjlKind::Orthogonal,
+                TurboQuantMode::InnerProduct,
+                4,
+            ),
+            (
+                RotationKind::Dense,
+                QjlKind::Gaussian,
+                TurboQuantMode::Mse,
+                3,
+            ),
+        ];
+        for (rot, qjl, mode, bits) in configs {
+            let codec = TurboQuantCodec::new(dims, config_qjl(bits, mode, rot, qjl, 99)).unwrap();
+            let code = codec.encode(&x).unwrap();
+            // Reference rotation matrices (f64) from first principles.
+            let pi = match rot {
+                RotationKind::Dense => {
+                    let Rotation::Dense { matrix, .. } = &codec.rotation else {
+                        panic!()
+                    };
+                    (0..dims)
+                        .map(|i| {
+                            (0..dims)
+                                .map(|j| matrix[i * dims + j] as f64)
+                                .collect::<Vec<f64>>()
+                        })
+                        .collect::<Vec<Vec<f64>>>()
+                }
+                RotationKind::Hadamard => {
+                    let Rotation::Hadamard { signs, padded } = &codec.rotation else {
+                        panic!()
+                    };
+                    let p = *padded;
+                    // H_out = FWHT(D x)/sqrt(p), built explicitly.
+                    let mut m = vec![vec![0.0f64; dims]; p];
+                    for col in 0..dims {
+                        let mut v = vec![0.0f64; p];
+                        v[col] = signs[col] as f64;
+                        let mut len = 1;
+                        while len < p {
+                            for chunk in v.chunks_mut(len * 2) {
+                                for i in 0..len {
+                                    let (u, w) = (chunk[i], chunk[i + len]);
+                                    chunk[i] = u + w;
+                                    chunk[i + len] = u - w;
+                                }
+                            }
+                            len *= 2;
+                        }
+                        let sc = 1.0 / (p as f64).sqrt();
+                        for row in 0..p {
+                            m[row][col] = v[row] * sc;
+                        }
+                    }
+                    m
+                }
+            };
+            let pdims = pi.len();
+            let norm: f64 = x.iter().map(|v| (*v as f64).powi(2)).sum::<f64>().sqrt();
+            let stage_bits = match mode {
+                TurboQuantMode::Mse => bits,
+                TurboQuantMode::InnerProduct => bits - 1,
+            };
+            // Reference MSE indices: nearest centroid on scaled coords.
+            let scale = if norm > 0.0 {
+                (pdims as f64).sqrt() / norm
+            } else {
+                0.0
+            };
+            let mut ref_idx = Vec::with_capacity(pdims);
+            for row in &pi {
+                let y: f64 = row
+                    .iter()
+                    .zip(&x)
+                    .map(|(a, b)| a * *b as f64)
+                    .sum::<f64>()
+                    * scale;
+                let mut best = 0usize;
+                let mut bd = f64::INFINITY;
+                for (ci, c) in codec.codebook.iter().enumerate() {
+                    let d = (y - c).abs();
+                    if d < bd {
+                        bd = d;
+                        best = ci;
+                    }
+                }
+                ref_idx.push(best);
+            }
+            let got_idx = {
+                // Independent unpack (LSB-first per pack_codes spec).
+                let mut out = Vec::with_capacity(pdims);
+                for i in 0..pdims {
+                    let mut c = 0usize;
+                    for b in 0..stage_bits as usize {
+                        let bit = i * stage_bits as usize + b;
+                        if code
+                            .mse_packed
+                            .get(bit / 8)
+                            .is_some_and(|byte| byte >> (bit % 8) & 1 == 1)
+                        {
+                            c |= 1 << b;
+                        }
+                    }
+                    out.push(c);
+                }
+                out
+            };
+            assert_eq!(
+                got_idx, ref_idx,
+                "indices {rot:?} {qjl:?} {mode:?} b={bits}"
+            );
+            // Reference x_hat via Pi^T in f64.
+            let yscale = norm / (pdims as f64).sqrt();
+            let yhat: Vec<f64> = ref_idx
+                .iter()
+                .map(|&idx| codec.codebook[idx] * yscale)
+                .collect();
+            let x_hat: Vec<f64> = (0..dims)
+                .map(|j| (0..pdims).map(|i| pi[i][j] * yhat[i]).sum())
+                .collect();
+            let mut out = vec![0.0f32; dims];
+            codec.decode_mse(&code, &mut out).unwrap();
+            for (a, b) in out.iter().zip(&x_hat) {
+                assert!((*a as f64 - b).abs() < 1e-3, "decode_mse {a} vs {b}");
+            }
+            if mode == TurboQuantMode::InnerProduct {
+                let r: Vec<f64> = x.iter().zip(&x_hat).map(|(a, b)| *a as f64 - b).collect();
+                let gamma: f64 = r.iter().map(|v| v * v).sum::<f64>().sqrt();
+                assert!(
+                    (code.residual_norm as f64 - gamma).abs() < 1e-4 * gamma.max(1.0),
+                    "gamma {} vs {gamma}",
+                    code.residual_norm
+                );
+                // Reference S application from the codec's transform.
+                let (s_mat, s_is_gauss): (Vec<Vec<f64>>, bool) =
+                    match &**codec.residual_transform.as_ref().unwrap() {
+                        ResidualTransform::Gaussian { matrix, dims: d } => (
+                            (0..*d)
+                                .map(|i| {
+                                    (0..*d)
+                                        .map(|j| matrix[i * d + j] as f64)
+                                        .collect::<Vec<f64>>()
+                                })
+                                .collect(),
+                            true,
+                        ),
+                        ResidualTransform::Orthogonal(_) => (Vec::new(), false),
+                    };
+                if s_is_gauss {
+                    let sdims = s_mat.len();
+                    let ref_signs: Vec<bool> = s_mat
+                        .iter()
+                        .map(|row| row.iter().zip(&r).map(|(a, b)| a * b).sum::<f64>() >= 0.0)
+                        .collect();
+                    for (i, &expected) in ref_signs.iter().enumerate() {
+                        let bit = code
+                            .qjl_bits
+                            .get(i / 8)
+                            .is_some_and(|byte| byte >> (i % 8) & 1 == 1);
+                        assert_eq!(bit, expected, "qjl sign {i}");
+                    }
+                    // Reference DeQuant_prod (Alg. 2 line 11) + IP.
+                    let mut ref_prod = x_hat.clone();
+                    for (j, rp) in ref_prod.iter_mut().enumerate() {
+                        let s: f64 = (0..sdims)
+                            .map(|i| s_mat[i][j] * if ref_signs[i] { 1.0 } else { -1.0 })
+                            .sum();
+                        *rp += (std::f64::consts::PI / 2.0).sqrt() / dims as f64 * gamma * s;
+                    }
+                    codec.decode_prod(&code, &mut out).unwrap();
+                    for (a, b) in out.iter().zip(&ref_prod) {
+                        assert!((*a as f64 - b).abs() < 2e-3, "decode_prod {a} vs {b}");
+                    }
+                    let sq: Vec<f64> = (0..sdims)
+                        .map(|i| s_mat[i].iter().zip(&q).map(|(a, b)| a * *b as f64).sum())
+                        .collect();
+                    let ref_ip: f64 = x_hat
+                        .iter()
+                        .zip(&q)
+                        .map(|(a, b)| a * *b as f64)
+                        .sum::<f64>()
+                        + (std::f64::consts::PI / 2.0).sqrt() * gamma / dims as f64
+                            * sq.iter()
+                                .zip(&ref_signs)
+                                .map(|(v, s)| if *s { *v } else { -*v })
+                                .sum::<f64>();
+                    let est = codec.estimate_dot(&code, &q).unwrap();
+                    assert!(
+                        (est - ref_ip).abs() < 1e-3,
+                        "estimate_dot {est} vs oracle {ref_ip}"
+                    );
+                    // Estimator must equal <decode_prod, q> up to fp error.
+                    codec.decode_prod(&code, &mut out).unwrap();
+                    let via_decode: f64 =
+                        out.iter().zip(&q).map(|(a, b)| *a as f64 * *b as f64).sum();
+                    assert!((est - via_decode).abs() < 1e-3, "est {est} vs {via_decode}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn pack_unpack_property() {
+        let mut rng = Rng::new(2024);
+        for bits in [1u8, 2, 3, 4] {
+            for count in [1usize, 7, 8, 9, 100, 127, 1000] {
+                let idx: Vec<usize> = (0..count)
+                    .map(|_| (rng.next_f64() * (1usize << bits) as f64) as usize)
+                    .collect();
+                let packed = pack_codes(&idx, bits);
+                assert_eq!(packed.len(), (count * bits as usize).div_ceil(8));
+                assert_eq!(
+                    unpack_codes(&packed, count, bits),
+                    idx,
+                    "b={bits} n={count}"
+                );
+            }
+        }
+        // bits=0 (null MSE stage) packs to nothing and unpacks to zeros.
+        assert!(pack_codes(&[0usize; 10], 0).is_empty());
+        assert_eq!(unpack_codes(&[], 10, 0), vec![0usize; 10]);
+    }
+
+    #[test]
+    fn malformed_and_edge_cases() {
+        let dims = 64usize;
+        let codec = TurboQuantCodec::new(
+            dims,
+            config_qjl(
+                3,
+                TurboQuantMode::InnerProduct,
+                RotationKind::Dense,
+                QjlKind::Gaussian,
+                5,
+            ),
+        )
+        .unwrap();
+        let x = pseudo_random_unit(dims, 1);
+        let code = codec.encode(&x).unwrap();
+        let q = pseudo_random_unit(dims, 2);
+        let mut out = vec![0.0f32; dims];
+
+        // Truncated / oversized payloads are rejected, not zero-read.
+        let mut bad = TurboQuantCode {
+            norm: code.norm,
+            residual_norm: code.residual_norm,
+            mse_packed: code.mse_packed[..code.mse_packed.len() - 1].to_vec(),
+            qjl_bits: code.qjl_bits.clone(),
+        };
+        assert!(matches!(
+            codec.decode_mse(&bad, &mut out),
+            Err(TurboQuantError::MalformedCode)
+        ));
+        assert!(matches!(
+            codec.estimate_dot(&bad, &q),
+            Err(TurboQuantError::MalformedCode)
+        ));
+        bad.mse_packed = code.mse_packed.clone();
+        bad.qjl_bits.pop();
+        assert!(matches!(
+            codec.decode_prod(&bad, &mut out),
+            Err(TurboQuantError::MalformedCode)
+        ));
+        bad.qjl_bits = code.qjl_bits.clone();
+        bad.qjl_bits.push(0);
+        assert!(matches!(
+            codec.estimate_dot(&bad, &q),
+            Err(TurboQuantError::MalformedCode)
+        ));
+        bad.norm = f32::NAN;
+        bad.qjl_bits = code.qjl_bits.clone();
+        assert!(matches!(
+            codec.estimate_dot(&bad, &q),
+            Err(TurboQuantError::MalformedCode)
+        ));
+        bad.norm = code.norm;
+        bad.residual_norm = -1.0;
+        assert!(matches!(
+            codec.decode_prod(&bad, &mut out),
+            Err(TurboQuantError::MalformedCode)
+        ));
+
+        // Zero vector round-trips to exact zero; estimates are zero.
+        let zero = vec![0.0f32; dims];
+        let zcode = codec.encode(&zero).unwrap();
+        codec.decode_prod(&zcode, &mut out).unwrap();
+        assert!(out.iter().all(|v| *v == 0.0));
+        assert_eq!(codec.estimate_dot(&zcode, &q).unwrap(), 0.0);
+
+        // Sparse (axis), anisotropic and scaled inputs stay finite.
+        let mut axis = vec![0.0f32; dims];
+        axis[3] = -2.5;
+        for v in [&axis, &x] {
+            let c = codec.encode(v).unwrap();
+            codec.decode_prod(&c, &mut out).unwrap();
+            assert!(out.iter().all(|v| v.is_finite()));
+            assert!(codec.estimate_dot(&c, &q).unwrap().is_finite());
+        }
+        let aniso: Vec<f32> = (0..dims)
+            .map(|i| x[i] * (1.0f32).powf(i as f32 * 0.05))
+            .collect();
+        let c = codec.encode(&aniso).unwrap();
+        codec.decode_prod(&c, &mut out).unwrap();
+        assert!(out.iter().all(|v| v.is_finite()));
+
+        // Non-finite query rejected; b=1 modes encode/decode fine.
+        let mut bad_q = q.clone();
+        bad_q[0] = f32::INFINITY;
+        assert!(matches!(
+            codec.estimate_dot(&code, &bad_q),
+            Err(TurboQuantError::NonFiniteInput)
+        ));
+        for mode in [TurboQuantMode::Mse, TurboQuantMode::InnerProduct] {
+            let c1 = TurboQuantCodec::new(
+                dims,
+                config_qjl(1, mode, RotationKind::Hadamard, QjlKind::Gaussian, 9),
+            )
+            .unwrap();
+            let cc = c1.encode(&x).unwrap();
+            c1.decode_prod(&cc, &mut out).unwrap();
+            assert!(c1.estimate_dot(&cc, &q).unwrap().is_finite());
+        }
+    }
+
     #[test]
     #[ignore = "needs external corpus dump via TURBOQUANT_CORPUS_DIR"]
     fn turboquant_corpus_eval() {
@@ -1482,6 +2373,11 @@ mod tests {
                                     mode: TurboQuantMode::InnerProduct,
                                     seed: 1000 + b as u64,
                                     rotation: RotationKind::Hadamard,
+                                    // Legacy orthogonal QJL: keeps the
+                                    // previously measured PBQ numbers
+                                    // comparable; paper-QJL PBQ variants
+                                    // are measured in the retrieval eval.
+                                    qjl: QjlKind::Orthogonal,
                                 },
                             )
                             .unwrap(),
