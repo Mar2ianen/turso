@@ -514,6 +514,13 @@ pub struct PreparedQuery {
     residual_projected: Vec<f32>,
 }
 
+impl PreparedQuery {
+    /// Pi*q in the (possibly padded) rotation space.
+    pub(crate) fn rotated(&self) -> &[f32] {
+        &self.rotated
+    }
+}
+
 pub struct TurboQuantCodec {
     config: TurboQuantConfig,
     dims: usize,
@@ -847,6 +854,16 @@ impl TurboQuantCodec {
     /// the Hadamard size is included in the count.
     pub fn packed_len(&self) -> usize {
         self.expected_stage_bytes() + self.expected_qjl_bytes()
+    }
+
+    /// Lloyd-Max centroids (stage-codebook values on the scaled
+    /// coordinate axis). Crate-internal: for ADC table builders.
+    pub(crate) fn codebook(&self) -> &[f64] {
+        &self.codebook
+    }
+
+    pub(crate) fn padded_dims(&self) -> usize {
+        self.padded_dims
     }
 }
 
