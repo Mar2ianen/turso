@@ -50,20 +50,32 @@ permission (fork contract: no upstream PR without explicit permission).
 Comparison (2026-12-13): stock SQLite FTS5 on a 200k-row fixture
 leaves 195 freelist pages on 2,845 pages of index growth (6.9%);
 Turso's FTS index-method build leaves 41.6% — a Turso-side build
-inefficiency, not inherited behavior. Structural hypothesis (to
-confirm in the fix slice): population writes tantivy segments via
-`core/index_method/fts/` (build_segment → directory rows in the
-backing btree); segment retirement/merge deletes superseded
-segment rows *after* merged segments are written, so their pages
-reach the freelist only once allocation is done and are never
-reused within the build. Fix direction: within the CREATE INDEX
-transaction, delete retired segment rows before writing merged
-ones (atomicity is preserved — same txn), and/or trim trailing
-freelist at build end. Touchpoints: `core/index_method/fts/mod.rs`
-(build_segment ~2427, writer flush paths), `directory.rs` row
-lifecycle. Acceptance: fresh-build freelist ≈ SQLite-class (<10%
-of growth), crash/reopen + fresh-build tests, query results
-unchanged. Next slice; upstream PR only with owner permission.
+inefficiency, not inherited behavior.
+
+Mechanism (confirmed by experiments): population flushes a
+tantivy segment every `BATCH_COMMIT_SIZE` (1000) documents into
+the backing btree; the statement-commit auto-merge then rewrites
+them as one segment. The file grows to the *unmerged* peak during
+population; the merge frees the superseded pages only after that
+peak is reached, and the file never shrinks below it. Residue =
+peak − merged-live ≈ segment-overhead duplication. Verified:
+`PRAGMA fts_merge_threshold=0` build ⇒ freelist 0 at the same
+page_count (peak = live unmerged); VACUUM does not help (rebuilds
+the index the same way, residue reproduces).
+
+Fix (cc7d9eeeb8, merged integration): `BATCH_COMMIT_SIZE`
+1000 → 16384 in `core/index_method/fts/mod.rs`. Fewer, larger
+population segments ⇒ peak ≈ live. Measured on the 200k-row
+fixture: page_count 6247 → 5368, freelist 486 → 0, MATCH query
+counts identical before/after, FTS unit tests 34/34 green
+(full lib suite: 2069 passed, 1 pre-existing WAL failure also
+present on base integration). Crash test: SIGKILL mid-CREATE
+INDEX (1M-row fixture, 164 MB WAL) reopens clean — integrity
+ok, index build rolled back atomically, freelist 0. Remaining
+gap vs SQLite-class builds would need merge-as-you-go during
+population (peak still includes final-merge working set);
+16384 was the best of {1000, 16384, 65536} measured (5368 vs
+6247/5427 pages). Upstream PR only with owner permission.
 
 ## Text compression experiments (152.1 MB payload, exact record bytes)
 
