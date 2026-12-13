@@ -1,0 +1,48 @@
+@database :memory:
+
+# dbstat virtual table: per-page and aggregate storage statistics.
+# sqlite_schema rows are excluded from expectations: the stored
+# CREATE text for internal schema rows differs by engine.
+@skip-if mvcc "dbstat is not supported for MVCC databases"
+test dbstat-per-page-and-overflow {
+    CREATE TABLE t(id INTEGER PRIMARY KEY, v TEXT);
+    CREATE INDEX ti ON t(v);
+    INSERT INTO t VALUES (1, printf('%.*c',5000,'x')), (2,'small'), (3, printf('%.*c',9000,'y'));
+    SELECT name,pagetype,count(*),sum(ncell),sum(payload),max(mx_payload) FROM dbstat WHERE name<>'sqlite_schema' GROUP BY name,pagetype ORDER BY name,pagetype;
+}
+expect {
+    t|leaf|1|3|1741|9005
+    t|overflow|3|0|12276|0
+    ti|leaf|1|3|1743|9006
+    ti|overflow|3|0|12276|0
+}
+
+@skip-if mvcc "dbstat is not supported for MVCC databases"
+test dbstat-aggregate-mode {
+    CREATE TABLE t(id INTEGER PRIMARY KEY, v TEXT);
+    INSERT INTO t VALUES (1, printf('%.*c',5000,'x')), (2,'small'), (3, printf('%.*c',9000,'y'));
+    SELECT pageno,pgsize FROM dbstat WHERE aggregate=TRUE AND name='t';
+    SELECT name,pageno FROM dbstat('main',1) WHERE name='t';
+    SELECT count(*) FROM dbstat WHERE pagetype='overflow';
+}
+expect {
+    4|16384
+    t|4
+    3
+}
+
+@skip-if mvcc "dbstat is not supported for MVCC databases"
+test dbstat-hidden-columns-and-unknown-schema {
+    CREATE TABLE t(a);
+    INSERT INTO t VALUES (1);
+    SELECT schema, aggregate FROM dbstat LIMIT 1;
+    SELECT count(*) FROM dbstat('nosuchschema');
+    SELECT name FROM dbstat WHERE name='t';
+    SELECT count(*) FROM dbstat WHERE name='T';
+}
+expect {
+    main|0
+    0
+    t
+    0
+}

@@ -18,6 +18,8 @@ pub mod busy;
 pub mod cdc;
 #[cfg(feature = "cli_only")]
 pub mod dbpage;
+#[cfg(feature = "cli_only")]
+pub(crate) mod dbstat;
 #[cfg(any(feature = "fuzz", feature = "bench"))]
 pub mod functions;
 pub mod index_method;

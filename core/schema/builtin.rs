@@ -55,6 +55,7 @@ fn builtin_catalog(
     {
         builder = builder
             .internal_vtab(crate::dbpage::DbPageTable::new())?
+            .internal_vtab(crate::dbstat::DbStatTable::new())?
             .internal_vtab(crate::btree_dump::BtreeDumpTable::new())?;
     }
     if enable_custom_types {

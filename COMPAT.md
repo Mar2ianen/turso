@@ -1194,3 +1194,4 @@ Statistical aggregate functions.
 | Virtual Table | Status | Comment |
 |---------------|--------|---------|
 | sqlite_dbpage | 🚧 Partial | readonly, no attach support |
+| sqlite_dbstat | 🚧 Partial | CLI-only like sqlite_dbpage; MVCC databases return an explicit error; CREATE VIRTUAL TABLE USING dbstat unsupported (framework-wide, same as sqlite_dbpage) |
