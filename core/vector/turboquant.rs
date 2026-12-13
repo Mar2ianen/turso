@@ -850,6 +850,142 @@ impl TurboQuantCodec {
     }
 }
 
+/// FP8-head dot kernels shared by the PBQ fast scan and the
+/// persistent blockwise store. Runtime-dispatched: AVX2 widening
+/// (float) and AVX2 maddubs/madd (integer, query pre-quantized to
+/// i8 at +-63 so i16 pair sums cannot saturate:
+/// 2*255*63 = 32130 < 32767); scalar fallback everywhere else.
+// FP8 block dot: sum(qb_i * qv_i) over 128 coords.
+// Runtime-dispatched: AVX-512F / AVX2 widening conversion,
+// scalar fallback (correct on all targets).
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub(crate) enum DotMode {
+    Scalar,
+    Avx2,
+    // AVX-512 widening is mechanical once stable stdarch
+    // AVX-512 intrinsics land (currently unstable here).
+}
+pub(crate) fn dot_mode() -> DotMode {
+    #[cfg(target_arch = "x86_64")]
+    {
+        if std::is_x86_feature_detected!("avx2") && std::is_x86_feature_detected!("fma") {
+            return DotMode::Avx2;
+        }
+    }
+    DotMode::Scalar
+}
+#[inline]
+pub(crate) fn fp8_dot_scalar(bytes: &[u8], qv: &[f32]) -> f32 {
+    let mut acc = 0.0f32;
+    for (b, v) in bytes.iter().zip(qv.iter()) {
+        acc += *b as f32 * v;
+    }
+    acc
+}
+#[cfg(target_arch = "x86_64")]
+#[target_feature(enable = "avx2,fma")]
+pub(crate) unsafe fn fp8_dot_avx2(bytes: &[u8], qv: &[f32]) -> f32 {
+    use std::arch::x86_64::*;
+    unsafe {
+        let mut acc = _mm256_setzero_ps();
+        for k in 0..4 {
+            let q_chunk = _mm256_loadu_ps(qv.as_ptr().add(k * 8));
+            // interleave handling: load 8 bytes -> 8 epi32 -> 8 ps
+            let b8 = _mm_loadl_epi64(bytes.as_ptr().add(k * 8) as *const __m128i);
+            let widened = _mm256_cvtepu8_epi32(b8);
+            let bf = _mm256_cvtepi32_ps(widened);
+            acc = _mm256_fmadd_ps(bf, q_chunk, acc);
+        }
+        // remaining 96 coords in 32-byte groups
+        for base in (32..128).step_by(32) {
+            for k in 0..4 {
+                let q_chunk = _mm256_loadu_ps(qv.as_ptr().add(base + k * 8));
+                let b8 = _mm_loadl_epi64(bytes.as_ptr().add(base + k * 8) as *const __m128i);
+                let widened = _mm256_cvtepu8_epi32(b8);
+                let bf = _mm256_cvtepi32_ps(widened);
+                acc = _mm256_fmadd_ps(bf, q_chunk, acc);
+            }
+        }
+        let mut buf = [0.0f32; 8];
+        _mm256_storeu_ps(buf.as_mut_ptr(), acc);
+        buf.iter().sum()
+    }
+}
+#[inline]
+pub(crate) fn fp8_dot(bytes: &[u8], qv: &[f32], mode: DotMode) -> f32 {
+    match mode {
+        DotMode::Scalar => fp8_dot_scalar(bytes, qv),
+        #[cfg(target_arch = "x86_64")]
+        DotMode::Avx2 => unsafe { fp8_dot_avx2(bytes, qv) },
+        #[cfg(not(target_arch = "x86_64"))]
+        DotMode::Avx2 => fp8_dot_scalar(bytes, qv),
+    }
+}
+
+// Inline LSB-first code extraction (no allocation).
+#[inline]
+pub(crate) fn extract(packed: &[u8], bitpos: usize, bits: u8) -> usize {
+    let byte = bitpos >> 3;
+    let off = bitpos & 7;
+    let mut v = (packed[byte] as u32 >> off) as usize;
+    if off + bits as usize > 8 {
+        v |= (packed[byte + 1] as u32).wrapping_shl((8 - off) as u32) as usize;
+    }
+    v & ((1usize << bits) - 1)
+}
+
+// Integer FP8-head dot: query segment quantized to i8
+// (scale = max|q|/63 so maddubs i16 pair sums cannot
+// saturate: max |pair| = 2*255*63 = 32130 < 32767).
+// dot_i32 = sum(qb_i * qint_i); raw ~= alpha*s_q*dot_i32
+//   + shift*sum(q). Quality impact measured vs float mode.
+#[inline]
+pub(crate) fn fp8_dot_int_scalar(bytes: &[u8], qint: &[i8]) -> i32 {
+    let mut acc: i32 = 0;
+    for (b, v) in bytes.iter().zip(qint.iter()) {
+        acc += *b as i32 * *v as i32;
+    }
+    acc
+}
+#[cfg(target_arch = "x86_64")]
+#[target_feature(enable = "avx2")]
+pub(crate) unsafe fn fp8_dot_int_avx2(bytes: &[u8], qint: &[i8]) -> i32 {
+    use std::arch::x86_64::*;
+    unsafe {
+        let mut acc = _mm256_setzero_si256();
+        let ones = _mm256_set1_epi16(1);
+        for base in (0..128).step_by(32) {
+            let bv = _mm256_loadu_si256(bytes.as_ptr().add(base) as *const __m256i);
+            let qv = _mm256_loadu_si256(qint.as_ptr().add(base) as *const __m256i);
+            let pairs = _mm256_maddubs_epi16(bv, qv);
+            let quad = _mm256_madd_epi16(pairs, ones);
+            acc = _mm256_add_epi32(acc, quad);
+        }
+        let mut buf = [0i32; 8];
+        _mm256_storeu_si256(buf.as_mut_ptr() as *mut __m256i, acc);
+        buf.iter().sum()
+    }
+}
+#[inline]
+pub(crate) fn fp8_dot_int(bytes: &[u8], qint: &[i8], mode: DotMode) -> i32 {
+    match mode {
+        DotMode::Scalar => fp8_dot_int_scalar(bytes, qint),
+        #[cfg(target_arch = "x86_64")]
+        DotMode::Avx2 => unsafe { fp8_dot_int_avx2(bytes, qint) },
+        #[cfg(not(target_arch = "x86_64"))]
+        DotMode::Avx2 => fp8_dot_int_scalar(bytes, qint),
+    }
+}
+pub(crate) fn quantize_query_i8(qseg: &[f32]) -> ([i8; 128], f32) {
+    let mx = qseg.iter().fold(0.0f32, |a, v| a.max(v.abs()));
+    let s = if mx > 0.0 { mx / 63.0 } else { 1.0 };
+    let mut out = [0i8; 128];
+    for (i, v) in qseg.iter().enumerate() {
+        out[i] = (v / s).round().clamp(-63.0, 63.0) as i8;
+    }
+    (out, s)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1781,6 +1917,32 @@ mod tests {
                     "est {est} vs decode {via_decode}"
                 );
             }
+        }
+    }
+
+    #[test]
+    fn fp8_dot_kernels_match_scalar() {
+        // Dispatched (AVX2 where present) float and integer FP8-head
+        // dots must agree with the scalar references.
+        let mut rng = Rng::new(777);
+        let mode = dot_mode();
+        for _ in 0..64 {
+            let bytes: Vec<u8> = (0..128).map(|_| (rng.next_f64() * 256.0) as u8).collect();
+            let qv: Vec<f32> = (0..128).map(|_| rng.next_gaussian() as f32 * 0.1).collect();
+            let a = fp8_dot_scalar(&bytes, &qv);
+            let b = fp8_dot(&bytes, &qv, mode);
+            assert!((a - b).abs() < 1e-3 * a.abs().max(1.0), "float {a} vs {b}");
+            let (qint, _s) = quantize_query_i8(&qv);
+            assert!(qint.iter().all(|v| (-63..=63).contains(v)));
+            let ia = fp8_dot_int_scalar(&bytes, &qint);
+            let ib = fp8_dot_int(&bytes, &qint, mode);
+            assert_eq!(ia, ib, "int dot {ia} vs {ib}");
+        }
+        // extract() vs unpack_codes on random packed data.
+        let idx: Vec<usize> = (0..100).map(|i| (i * 7) % 16).collect();
+        let packed = pack_codes(&idx, 4);
+        for (i, &expect) in idx.iter().enumerate() {
+            assert_eq!(extract(&packed, i * 4, 4), expect);
         }
     }
 
@@ -3753,138 +3915,6 @@ mod tests {
             }
         };
 
-        // FP8 block dot: sum(qb_i * qv_i) over 128 coords.
-        // Runtime-dispatched: AVX-512F / AVX2 widening conversion,
-        // scalar fallback (correct on all targets).
-        #[derive(Clone, Copy, PartialEq, Debug)]
-        enum DotMode {
-            Scalar,
-            Avx2,
-            // AVX-512 widening is mechanical once stable stdarch
-            // AVX-512 intrinsics land (currently unstable here).
-        }
-        fn dot_mode() -> DotMode {
-            #[cfg(target_arch = "x86_64")]
-            {
-                if std::is_x86_feature_detected!("avx2") && std::is_x86_feature_detected!("fma") {
-                    return DotMode::Avx2;
-                }
-            }
-            DotMode::Scalar
-        }
-        #[inline]
-        fn fp8_dot_scalar(bytes: &[u8], qv: &[f32]) -> f32 {
-            let mut acc = 0.0f32;
-            for (b, v) in bytes.iter().zip(qv.iter()) {
-                acc += *b as f32 * v;
-            }
-            acc
-        }
-        #[cfg(target_arch = "x86_64")]
-        #[target_feature(enable = "avx2,fma")]
-        unsafe fn fp8_dot_avx2(bytes: &[u8], qv: &[f32]) -> f32 {
-            use std::arch::x86_64::*;
-            unsafe {
-                let mut acc = _mm256_setzero_ps();
-                for k in 0..4 {
-                    let q_chunk = _mm256_loadu_ps(qv.as_ptr().add(k * 8));
-                    // interleave handling: load 8 bytes -> 8 epi32 -> 8 ps
-                    let b8 = _mm_loadl_epi64(bytes.as_ptr().add(k * 8) as *const __m128i);
-                    let widened = _mm256_cvtepu8_epi32(b8);
-                    let bf = _mm256_cvtepi32_ps(widened);
-                    acc = _mm256_fmadd_ps(bf, q_chunk, acc);
-                }
-                // remaining 96 coords in 32-byte groups
-                for base in (32..128).step_by(32) {
-                    for k in 0..4 {
-                        let q_chunk = _mm256_loadu_ps(qv.as_ptr().add(base + k * 8));
-                        let b8 =
-                            _mm_loadl_epi64(bytes.as_ptr().add(base + k * 8) as *const __m128i);
-                        let widened = _mm256_cvtepu8_epi32(b8);
-                        let bf = _mm256_cvtepi32_ps(widened);
-                        acc = _mm256_fmadd_ps(bf, q_chunk, acc);
-                    }
-                }
-                let mut buf = [0.0f32; 8];
-                _mm256_storeu_ps(buf.as_mut_ptr(), acc);
-                buf.iter().sum()
-            }
-        }
-        #[inline]
-        fn fp8_dot(bytes: &[u8], qv: &[f32], mode: DotMode) -> f32 {
-            match mode {
-                DotMode::Scalar => fp8_dot_scalar(bytes, qv),
-                #[cfg(target_arch = "x86_64")]
-                DotMode::Avx2 => unsafe { fp8_dot_avx2(bytes, qv) },
-                #[cfg(not(target_arch = "x86_64"))]
-                DotMode::Avx2 => fp8_dot_scalar(bytes, qv),
-            }
-        }
-
-        // Inline LSB-first code extraction (no allocation).
-        #[inline]
-        fn extract(packed: &[u8], bitpos: usize, bits: u8) -> usize {
-            let byte = bitpos >> 3;
-            let off = bitpos & 7;
-            let mut v = (packed[byte] as u32 >> off) as usize;
-            if off + bits as usize > 8 {
-                v |= (packed[byte + 1] as u32).wrapping_shl((8 - off) as u32) as usize;
-            }
-            v & ((1usize << bits) - 1)
-        }
-
-        // Integer FP8-head dot: query segment quantized to i8
-        // (scale = max|q|/63 so maddubs i16 pair sums cannot
-        // saturate: max |pair| = 2*255*63 = 32130 < 32767).
-        // dot_i32 = sum(qb_i * qint_i); raw ~= alpha*s_q*dot_i32
-        //   + shift*sum(q). Quality impact measured vs float mode.
-        #[inline]
-        fn fp8_dot_int_scalar(bytes: &[u8], qint: &[i8]) -> i32 {
-            let mut acc: i32 = 0;
-            for (b, v) in bytes.iter().zip(qint.iter()) {
-                acc += *b as i32 * *v as i32;
-            }
-            acc
-        }
-        #[cfg(target_arch = "x86_64")]
-        #[target_feature(enable = "avx2")]
-        unsafe fn fp8_dot_int_avx2(bytes: &[u8], qint: &[i8]) -> i32 {
-            use std::arch::x86_64::*;
-            unsafe {
-                let mut acc = _mm256_setzero_si256();
-                let ones = _mm256_set1_epi16(1);
-                for base in (0..128).step_by(32) {
-                    let bv = _mm256_loadu_si256(bytes.as_ptr().add(base) as *const __m256i);
-                    let qv = _mm256_loadu_si256(qint.as_ptr().add(base) as *const __m256i);
-                    let pairs = _mm256_maddubs_epi16(bv, qv);
-                    let quad = _mm256_madd_epi16(pairs, ones);
-                    acc = _mm256_add_epi32(acc, quad);
-                }
-                let mut buf = [0i32; 8];
-                _mm256_storeu_si256(buf.as_mut_ptr() as *mut __m256i, acc);
-                buf.iter().sum()
-            }
-        }
-        #[inline]
-        fn fp8_dot_int(bytes: &[u8], qint: &[i8], mode: DotMode) -> i32 {
-            match mode {
-                DotMode::Scalar => fp8_dot_int_scalar(bytes, qint),
-                #[cfg(target_arch = "x86_64")]
-                DotMode::Avx2 => unsafe { fp8_dot_int_avx2(bytes, qint) },
-                #[cfg(not(target_arch = "x86_64"))]
-                DotMode::Avx2 => fp8_dot_int_scalar(bytes, qint),
-            }
-        }
-        fn quantize_query_i8(qseg: &[f32]) -> ([i8; 128], f32) {
-            let mx = qseg.iter().fold(0.0f32, |a, v| a.max(v.abs()));
-            let s = if mx > 0.0 { mx / 63.0 } else { 1.0 };
-            let mut out = [0i8; 128];
-            for (i, v) in qseg.iter().enumerate() {
-                out[i] = (v / s).round().clamp(-63.0, 63.0) as i8;
-            }
-            (out, s)
-        }
-
         let run_preset = |label: &str,
                           tail_bits: [u8; 3],
                           anchor_recall: f64,
@@ -4127,6 +4157,13 @@ mod tests {
         run_preset("Balanced-mse376-float-blocked", [4, 3, 2], bal_r, bal_n, 1);
         run_preset("Balanced-mse376-intdot-blocked", [4, 3, 2], bal_r, bal_n, 2);
         run_preset("TQ3tail-mse408-float-select", [4, 3, 3], tail_r, tail_n, 0);
+        run_preset(
+            "TQ3tail-mse408-intdot-blocked",
+            [4, 3, 3],
+            tail_r,
+            tail_n,
+            2,
+        );
 
         // Uniform TQ-MSE4 (Haar, seed 7) ADC scan latency on a
         // 64-query sample, single thread: the PBQ justification
