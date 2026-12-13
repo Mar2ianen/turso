@@ -139,9 +139,9 @@ fn key_info() -> KeyInfo {
 /// Memory budget for Tantivy's per-segment writer arena.
 pub const DEFAULT_MEMORY_BUDGET_BYTES: usize = 64 * 1024 * 1024;
 
-/// Memory budget of the segment writer for each buffered document. A batch of
-/// `BATCH_COMMIT_SIZE` documents gets an initial term table of 2^15 entries,
-/// which holds 16,384 terms before it grows.
+/// Memory budget of the segment writer for each buffered document. The
+/// budget sizes Tantivy's initial term table (see
+/// `segment_memory_budget`); it grows on demand.
 const SEGMENT_MEMORY_BUDGET_BYTES_PER_DOC: usize = 1024;
 
 /// The smallest memory budget of the segment writer. It gives Tantivy's
@@ -154,7 +154,13 @@ pub const DEFAULT_CHUNK_SIZE: usize = 512 * 1024;
 
 /// Documents and tombstones buffered before an intra-statement flush builds
 /// an immutable segment. Statement end always flushes whatever is buffered.
-pub const BATCH_COMMIT_SIZE: usize = 1000;
+/// Sized at 16k (was 1k): during CREATE INDEX population, smaller flushes
+/// meant hundreds of tiny segments whose later merge freed pages only
+/// after the file had already grown to the unmerged peak, leaving large
+/// freelist residue (measured 486 pages / 22% of index growth on a 200k-row
+/// fixture; 16,238 pages on the Anatase copy). Larger flushes keep the
+/// peak close to the merged live size.
+pub const BATCH_COMMIT_SIZE: usize = 16384;
 
 /// Longest accepted `fts_match` / MATCH query string, in bytes.
 const FTS_MAX_QUERY_BYTES: usize = 16 * 1024;
