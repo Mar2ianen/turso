@@ -1,0 +1,20 @@
+
+running 1 test
+test vector::turboquant::tests::pbq_fast_scan_eval ... FAST Balanced-mse376-float-select: dot mode = Avx2
+FAST build tail=[4, 3, 2] in 4.8s
+FAST Balanced-mse376-float-select: recall@10 = 0.9196 (harness 0.9196, d=0.0000) ndcg@10 = 0.8421 (harness 0.8421, d=0.0000) scan p50 = 6.2 ms p95 = 6.3 ms p99 = 6.3 ms mean = 6.2 ms RSS = 5899 MiB [prep 0.01 dot 4.20 select 0.69 stages 1.32 ms/query]
+FAST Balanced-mse376-float-blocked: dot mode = Avx2
+FAST build tail=[4, 3, 2] in 4.7s
+FAST Balanced-mse376-float-blocked: recall@10 = 0.9196 (harness 0.9196, d=0.0000) ndcg@10 = 0.8421 (harness 0.8421, d=0.0000) scan p50 = 6.6 ms p95 = 6.7 ms p99 = 6.7 ms mean = 6.6 ms RSS = 5898 MiB [prep 0.01 dot 5.31 select 0.00 stages 1.31 ms/query]
+FAST Balanced-mse376-intdot-blocked: dot mode = Avx2
+FAST build tail=[4, 3, 2] in 4.7s
+FAST Balanced-mse376-intdot-blocked: recall@10 = 0.9200 (harness 0.9196, d=0.0004) ndcg@10 = 0.8421 (harness 0.8421, d=-0.0000) scan p50 = 4.4 ms p95 = 4.5 ms p99 = 4.5 ms mean = 4.4 ms RSS = 5898 MiB [prep 0.01 dot 3.10 select 0.00 stages 1.31 ms/query]
+FAST TQ3tail-mse408-float-select: dot mode = Avx2
+FAST build tail=[4, 3, 3] in 5.1s
+FAST TQ3tail-mse408-float-select: recall@10 = 0.9343 (harness 0.9343, d=0.0000) ndcg@10 = 0.8455 (harness 0.8455, d=-0.0000) scan p50 = 6.2 ms p95 = 6.3 ms p99 = 6.3 ms mean = 6.2 ms RSS = 5907 MiB [prep 0.01 dot 4.20 select 0.69 stages 1.32 ms/query]
+UNIF mse4-haar encode (6thr) in 18.2s, 388 B/doc
+UNIF mse4-haar scan (1thr, 64q sample): p50 = 522.6 ms mean = 522.8 ms sample recall@10 = 0.9297 (full-corpus matrix: RU 0.9387 / EN 0.9259)
+ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1982 filtered out; finished in 131.02s
+

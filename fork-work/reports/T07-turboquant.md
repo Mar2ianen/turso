@@ -441,3 +441,42 @@ bits are nearly free in time until stages matter. Next: persistent
 versioned block-major storage (no FP32 duplication), then DB size
 attribution; format still not frozen.
 
+Correction (owner review): persistent sizes must charge the
+stored FP8-head block normsq (+4 B/doc) that the fast scan
+precomputes. Honest persistent sizes: Balanced-mse **376 B**,
+TQ3tail-mse **408 B**, Quality-mse 660 B (Compact 288 B has no
+FP8 head and is unchanged). Headers/shared metadata (codebook
+ids, dims, version) are per-collection, amortized to ~0.
+
+### Executor variants and uniform-ADC justification (4a8e579cbd)
+
+Stage-0 executor modes measured on both dumps (single thread):
+
+| Mode | Memory | RU p50 | EN p50 | ΔNDCG vs float-select |
+|---|---|---|---|---|
+| float + whole select_nth | O(corpus) scores | 6.2 ms | 6.1 ms | — |
+| float + blocked top-K (8k blocks) | O(block+2000) | 6.6 ms | 6.5 ms | 0.0000 (identical ranking) |
+| int-dot + blocked top-K | O(block+2000) | **4.4 ms** | **4.2 ms** | 0.0000 / −0.0005 |
+
+Integer dot: query segment quantized to i8 at ±63 (maddubs i16
+pair sums max 32130 < 32767, no saturation), AVX2
+maddubs+madd kernel, scalar fallback. Recall moves +0.0004 RU /
++0.0013 EN (noise); NDCG within the 0.002 gate. Blocked top-K
+costs +0.4 ms (+6%) and is the bounded-memory executor shape for
+the persistent implementation.
+
+Uniform TQ-MSE4 (Haar) ADC scan, 64-query sample, 1 thread:
+p50 523 ms (RU) / 516 ms (EN) at 388 B/doc — PBQ is ~85× faster
+per query and reads ~33 MB vs ~100 MB per query. Caveat: the
+uniform prototype uses scalar bit extraction and a full sort;
+even a 5× optimized uniform scan (~100 ms) loses by >15×. PBQ's
+justification is scan time / read volume, not recall (uniform
+MSE4 recall is higher: 0.9387/0.9259 full-corpus).
+
+Default candidate: **TQ3tail-mse, 408 B persistent**
+(recall .9343/.9168, NDCG .8455/.7375 = 99.4%/99.4% of exact;
++8.6% bytes over Balanced for +0.015/+0.018 recall at equal
+stage-0 cost). Executor: blocked top-K + int-dot stage 0
+(4.2–4.4 ms measured on Balanced; TQ3tail stage-0 is identical
+in structure). Raw: `reports/raw/T07/fast2-{ru,en}250k.log`.
+
