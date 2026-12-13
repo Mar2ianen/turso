@@ -7,6 +7,11 @@ use crate::Result;
 use crate::ValueRef;
 
 #[cfg(any(feature = "fuzz", feature = "bench"))]
+pub mod blockwise_store;
+#[cfg(not(any(feature = "fuzz", feature = "bench")))]
+#[allow(dead_code)] // staged slice: persistent format prototype, SQL wiring is a later slice
+pub(crate) mod blockwise_store;
+#[cfg(any(feature = "fuzz", feature = "bench"))]
 pub mod dense_prefix_cache;
 #[cfg(not(any(feature = "fuzz", feature = "bench")))]
 #[allow(dead_code)] // staged slice: exercised by tests/benches, SQL wiring is a later slice
@@ -16,11 +21,6 @@ pub mod matryoshka;
 #[cfg(not(any(feature = "fuzz", feature = "bench")))]
 #[allow(dead_code)] // staged slice: exercised by tests/benches, SQL wiring is a later slice
 pub(crate) mod matryoshka;
-#[cfg(any(feature = "fuzz", feature = "bench"))]
-pub mod blockwise_store;
-#[cfg(not(any(feature = "fuzz", feature = "bench")))]
-#[allow(dead_code)] // staged slice: persistent format prototype, SQL wiring is a later slice
-pub(crate) mod blockwise_store;
 pub mod operations;
 #[cfg(any(feature = "fuzz", feature = "bench"))]
 pub mod turboquant;
