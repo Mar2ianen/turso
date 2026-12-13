@@ -519,6 +519,69 @@ is the next slice; the layout maps 1:1 onto future pages.
 Raw: `reports/raw/T07/store-{ru,en}250k.log`;
 hardened re-run `store2-{ru,en}250k.log` (p50 4.59/4.47 ms).
 
+### Safe SIMD library backend evaluation (archmage/magetypes)
+
+Experimental opt-in backend behind cargo feature `simd-lib`
+(+`simd_lib_avx512`), hand-written AVX2 backend preserved as
+default/A-B baseline. No format or math changes; same
+128-coordinate contracts (dispatcher scalar fallback beyond).
+
+Candidates compared:
+- **archmage 0.9.33 + magetypes 0.9.33** (imazen, MIT/Apache-2.0,
+  MSRV 1.89): capability-token safe intrinsics (`#[attune]` tiers
+  v3=AVX2+FMA, v4=AVX-512 behind feature, neon, wasm128, scalar;
+  even a VNNI tier), safe loads/stores, magetypes vector types
+  with widening conversions; AVX-512 works despite stdarch AVX-512
+  intrinsics being unstable on this rustc (via safe_unaligned_simd).
+- **fearless_simd 1.3.0** (linebender, Apache-2.0/MIT, MSRV 1.89):
+  Level-dispatch multiversioning + `kernel!` safe intrinsics +
+  portable types; zero-dep core (macros separate crate). Evaluated
+  at API level only — archmage chosen first (token model matches
+  the requirement wording; direct maddubs/VNNI access; same MSRV).
+  Fearless remains a fallback candidate; its x86 multiversioning
+  binary-size cost is documented upstream.
+
+Implementation: float dot = safe-intrinsics tiers on x86
+(identical instruction sequence to hand kernel; magetypes generic
+kernel on NEON/WASM — the generic widening chain measured 18.5 ns
+vs 11.2 ns hand on x86 and was rejected for the x86 path); int dot
+= safe maddubs intrinsics AVX2/AVX-512 tiers, scalar elsewhere.
+Packed TQ ADC kept scalar in both backends: stages are 1.3 ms of
+4.6 ms, extraction is scalar by construction, and magetypes
+gather is AVX-512-only (flattened-table gather evaluated, not
+ported — extraction, not the multiply-add, dominates).
+
+Measured (Zen5 station, release):
+- Micro (128-elem, rotating rows): float lib 11.3–12.2 ns vs hand
+  11.0–12.0 ns (parity); int lib 2.6–3.0 ns vs hand 2.4–2.6 ns
+  (+~0.3 ns/call attuned dispatch overhead).
+- End-to-end MIRACL-RU fast scan (intdot-blocked): **4.6 ms vs
+  4.4 ms baseline (+4.5%, within the 5% gate)**, recall/NDCG
+  identical (0.9200/0.8421 Balanced; 0.9346/0.8447 TQ3tail).
+  AVX-512 build identical 4.6 ms (stage-0 is streaming-bound;
+  zmm maddubs body verified present in binary via objdump).
+- Sizes: stripped test binaries 28.4 MB (simd-lib) / 28.3 MB
+  (avx512) vs 29.7 MB baseline snapshot (code differs between
+  snapshots — indicative only); WASM rlib +19 KB (+0.017%).
+- Differential tests pass: arbitrary lengths, edge values,
+  exact maddubs saturation patterns (both feature sets).
+- NEON: kernel module compile-checked for aarch64-linux-android
+  (isolated probe crate; full turso_core android build blocked by
+  pre-existing simsimd build-script issue). WASM32 check passes.
+- **MSRV conflict**: workspace pins toolchain 1.88; archmage/
+  magetypes/fearless all require 1.89. Feature-off builds verified
+  on 1.88; `simd-lib` builds here used RUSTUP_TOOLCHAIN=1.95.
+  Adoption as default requires a workspace toolchain bump
+  decision. Licenses + NOTICE added for archmage, archmage-macros,
+  magetypes, safe_unaligned_simd, winarm-cpufeatures.
+
+Verdict: gate met (quality identical, performance within 5%),
+safe backend is viable; per-dispatch overhead (~0.3 ns/call) is
+the remaining gap vs hand-written (dispatch-once caching is the
+production optimization if adopted). Raw:
+`reports/raw/T07/simd-lib-eval.log`. Code: `a9552b1416`
+(branch `t07-simd-lib`), merged integration `b7866cceec`.
+
 ### Post-review hardening (owner BLOCK, 1fac7245ea + 2380e5bf3f)
 
 - **OOB read fixed**: AVX2 FP8 kernels read exactly 128 coords via

@@ -1,0 +1,14 @@
+== microbench simd-lib (AVX2 tier) ==
+MICRO float128 lib=12.2ns hand=12.0ns | int128 lib=3.0ns hand=2.6ns (acc -5692468.5 -5692468.5 32324550 32324550)
+== microbench simd_lib_avx512 ==
+MICRO float128 lib=16.1ns hand=11.4ns | int128 lib=2.8ns hand=2.5ns (acc -5692468.5 -5692468.5 32324550 32324550)
+== objdump vpmaddubsw/zmm counts (test binaries) ==
+binary e628401bc41822fd:
+4
+0
+binary 01b6a5e8a335b999:
+8
+0
+binary d03cda66460afeb7:
+10
+2
