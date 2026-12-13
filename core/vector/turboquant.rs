@@ -3512,4 +3512,419 @@ mod tests {
         );
         let _ = rows;
     }
+    /// Fast packed-ADC funnel scan (section 4 prototype): block-major
+    /// arrays, allocation-free per-doc scoring, bounded top-K via
+    /// select_nth. Measures single-thread scan latency percentiles
+    /// and ranking parity vs the harness PBQ numbers (the <=0.002
+    /// NDCG stretch gate). Presets: Balanced-mse (372 B) and
+    /// TQ3tail-mse (404 B): FP8 head + MSE TQ blocks, Hadamard.
+    /// Run:
+    ///   PBQ_FAST_DIR=<dump> cargo test --release -p turso_core --lib pbq_fast_scan_eval -- --ignored --nocapture
+    #[test]
+    #[ignore = "needs external corpus dump via PBQ_FAST_DIR"]
+    fn pbq_fast_scan_eval() {
+        let dir = std::env::var_os("PBQ_FAST_DIR").expect("PBQ_FAST_DIR must be set");
+        let read_f32 = |name: &str| -> Vec<f32> {
+            let bytes = std::fs::read(std::path::Path::new(&dir).join(name)).unwrap();
+            bytes
+                .chunks_exact(4)
+                .map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]]))
+                .collect()
+        };
+        let meta = std::fs::read_to_string(std::path::Path::new(&dir).join("meta.json")).unwrap();
+        let dims = {
+            let pos = meta.find("\"dims\":").unwrap();
+            meta[pos + 7..]
+                .chars()
+                .skip_while(|c| !c.is_ascii_digit())
+                .take_while(|c| c.is_ascii_digit())
+                .collect::<String>()
+                .parse::<usize>()
+                .unwrap()
+        };
+        assert_eq!(dims, 768);
+        let corpus = read_f32("corpus.bin");
+        let queries = read_f32("query.bin");
+        let rows = corpus.len() / dims;
+        let query_rows = queries.len() / dims;
+        let corpus_ids: Vec<String> =
+            std::fs::read_to_string(std::path::Path::new(&dir).join("corpus_ids.tsv"))
+                .unwrap()
+                .lines()
+                .map(|s| s.to_owned())
+                .collect();
+        let query_ids: Vec<String> =
+            std::fs::read_to_string(std::path::Path::new(&dir).join("query_ids.tsv"))
+                .unwrap()
+                .lines()
+                .map(|s| s.to_owned())
+                .collect();
+        assert_eq!(corpus_ids.len(), rows);
+        assert_eq!(query_ids.len(), query_rows);
+        let id_to_idx: std::collections::HashMap<&str, usize> = corpus_ids
+            .iter()
+            .enumerate()
+            .map(|(i, id)| (id.as_str(), i))
+            .collect();
+        let qid_to_idx: std::collections::HashMap<&str, usize> = query_ids
+            .iter()
+            .enumerate()
+            .map(|(i, id)| (id.as_str(), i))
+            .collect();
+        let mut qrels: std::collections::HashMap<usize, Vec<(usize, f64)>> =
+            std::collections::HashMap::new();
+        for line in std::fs::read_to_string(std::path::Path::new(&dir).join("qrels.tsv"))
+            .unwrap()
+            .lines()
+        {
+            let mut parts = line.split('\t');
+            let (Some(q), Some(d), Some(s)) = (parts.next(), parts.next(), parts.next()) else {
+                continue;
+            };
+            if let (Some(&qi), Some(&di)) = (qid_to_idx.get(q), id_to_idx.get(d)) {
+                if let Ok(gain) = s.parse::<f64>() {
+                    qrels.entry(qi).or_default().push((di, gain));
+                }
+            }
+        }
+        let eval_queries: Vec<usize> = (0..query_rows)
+            .filter(|qi| qrels.get(qi).is_some_and(|v| !v.is_empty()))
+            .collect();
+        let blocks: [(usize, usize); 4] = [(0, 128), (128, 128), (256, 256), (512, 256)];
+
+        // Exact tops (parallel over queries, not latency-bearing).
+        let exact_tops: Vec<Vec<usize>> = {
+            let exact_top10 = |q: &[f32]| -> Vec<usize> {
+                let mut scored: Vec<(f64, usize)> = (0..rows)
+                    .map(|i| {
+                        let d = &corpus[i * dims..(i + 1) * dims];
+                        (
+                            q.iter()
+                                .zip(d.iter())
+                                .map(|(a, b)| (*a as f64) * (*b as f64))
+                                .sum(),
+                            i,
+                        )
+                    })
+                    .collect();
+                scored.sort_by(|a, b| b.0.total_cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
+                scored.truncate(10);
+                scored.into_iter().map(|(_, i)| i).collect()
+            };
+            let nthreads = 6usize;
+            let chunks: Vec<&[usize]> = eval_queries
+                .chunks(eval_queries.len().div_ceil(nthreads))
+                .collect();
+            let parts: Vec<Vec<Vec<usize>>> = std::thread::scope(|scope| {
+                let handles: Vec<_> = chunks
+                    .iter()
+                    .map(|chunk| {
+                        let exact_top10 = &exact_top10;
+                        let queries_ref = &queries;
+                        scope.spawn(move || {
+                            chunk
+                                .iter()
+                                .map(|&qi| exact_top10(&queries_ref[qi * dims..(qi + 1) * dims]))
+                                .collect::<Vec<Vec<usize>>>()
+                        })
+                    })
+                    .collect();
+                handles.into_iter().map(|h| h.join().unwrap()).collect()
+            });
+            parts.into_iter().flatten().collect()
+        };
+        let ndcg_of = |ranked: &[usize], qi: usize| -> f64 {
+            let gains = &qrels[&qi];
+            let dcg: f64 = ranked
+                .iter()
+                .take(10)
+                .enumerate()
+                .map(|(r, &d)| {
+                    let g = gains
+                        .iter()
+                        .find(|(doc, _)| *doc == d)
+                        .map(|(_, g)| *g)
+                        .unwrap_or(0.0);
+                    g / ((r + 2) as f64).log2()
+                })
+                .sum();
+            let mut ideal: Vec<f64> = gains.iter().map(|(_, g)| *g).collect();
+            ideal.sort_by(|a, b| b.total_cmp(a));
+            let idcg: f64 = ideal
+                .iter()
+                .take(10)
+                .enumerate()
+                .map(|(r, g)| g / ((r + 2) as f64).log2())
+                .sum();
+            if idcg > 0.0 {
+                dcg / idcg
+            } else {
+                0.0
+            }
+        };
+
+        // Block-major build for one tail-bits preset.
+        struct FastCorpus {
+            // block 0: FP8 minmax
+            fp8_q: Vec<u8>,       // rows * 128
+            fp8_alpha: Vec<f32>,  // rows
+            fp8_shift: Vec<f32>,  // rows
+            fp8_normsq: Vec<f32>, // rows, dequantized block norm^2
+            // blocks 1..4: MSE TQ packed codes (Hadamard)
+            codecs: Vec<TurboQuantCodec>, // 3 codecs (blocks 1,2,3)
+            packed: Vec<Vec<u8>>,         // per block: rows * packed_block_len
+            packed_len: Vec<usize>,       // per block
+            norms: Vec<Vec<f32>>,         // per block: rows (segment norms)
+        }
+        let build = |tail_bits: [u8; 3]| -> FastCorpus {
+            let t0 = std::time::Instant::now();
+            let mut fp8_q = vec![0u8; rows * 128];
+            let mut fp8_alpha = vec![0.0f32; rows];
+            let mut fp8_shift = vec![0.0f32; rows];
+            let mut fp8_normsq = vec![0.0f32; rows];
+            let mut codecs = Vec::new();
+            let mut packed: Vec<Vec<u8>> = Vec::new();
+            let mut packed_len: Vec<usize> = Vec::new();
+            let mut norms: Vec<Vec<f32>> = Vec::new();
+            for (bi, &bits) in tail_bits.iter().enumerate() {
+                let blen = blocks[bi + 1].1;
+                let codec = TurboQuantCodec::new(
+                    blen,
+                    TurboQuantConfig {
+                        bits,
+                        mode: TurboQuantMode::Mse,
+                        seed: 1000 + (bi + 1) as u64,
+                        rotation: RotationKind::Hadamard,
+                        qjl: QjlKind::Gaussian,
+                    },
+                )
+                .unwrap();
+                packed_len.push(codec.packed_len());
+                packed.push(vec![0u8; rows * codec.packed_len()]);
+                codecs.push(codec);
+                norms.push(vec![0.0f32; rows]);
+            }
+            for i in 0..rows {
+                let row = &corpus[i * dims..(i + 1) * dims];
+                // FP8 head
+                let seg = &row[0..128];
+                let (mut mn, mut mx) = (f32::INFINITY, f32::NEG_INFINITY);
+                for &v in seg {
+                    mn = mn.min(v);
+                    mx = mx.max(v);
+                }
+                let alpha = if mx > mn { (mx - mn) / 255.0 } else { 0.0 };
+                let mut nsq = 0.0f32;
+                for (j, &v) in seg.iter().enumerate() {
+                    let qv = if alpha == 0.0 {
+                        0u8
+                    } else {
+                        (((v - mn) / alpha + 0.5) as i32).clamp(0, 255) as u8
+                    };
+                    fp8_q[i * 128 + j] = qv;
+                    let dv = alpha * qv as f32 + mn;
+                    nsq += dv * dv;
+                }
+                fp8_alpha[i] = alpha;
+                fp8_shift[i] = mn;
+                fp8_normsq[i] = nsq;
+                // TQ blocks
+                for (bi, codec) in codecs.iter().enumerate() {
+                    let (start, blen) = blocks[bi + 1];
+                    let code = codec.encode(&row[start..start + blen]).unwrap();
+                    let pl = packed_len[bi];
+                    packed[bi][i * pl..(i + 1) * pl].copy_from_slice(&code.mse_packed);
+                    norms[bi][i] = code.norm;
+                }
+            }
+            eprintln!(
+                "FAST build tail={tail_bits:?} in {:.1}s",
+                t0.elapsed().as_secs_f64()
+            );
+            FastCorpus {
+                fp8_q,
+                fp8_alpha,
+                fp8_shift,
+                fp8_normsq,
+                codecs,
+                packed,
+                packed_len,
+                norms,
+            }
+        };
+
+        // Inline LSB-first code extraction (no allocation).
+        #[inline]
+        fn extract(packed: &[u8], bitpos: usize, bits: u8) -> usize {
+            let byte = bitpos >> 3;
+            let off = bitpos & 7;
+            let mut v = (packed[byte] as u32 >> off) as usize;
+            if off + bits as usize > 8 {
+                v |= (packed[byte + 1] as u32).wrapping_shl((8 - off) as u32) as usize;
+            }
+            v & ((1usize << bits) - 1)
+        }
+
+        let run_preset = |label: &str, tail_bits: [u8; 3], anchor_recall: f64, anchor_ndcg: f64| {
+            let fc = build(tail_bits);
+            // Per-query ADC tables: table[bi][coord * levels + level]
+            //   = codebook[level] * rotated_q[coord]
+            let mut lat_ms: Vec<f64> = Vec::with_capacity(eval_queries.len());
+            let mut recall_sum = 0.0f64;
+            let mut ndcg_sum = 0.0f64;
+            let mut scored: Vec<(f32, f32, u32)> = Vec::with_capacity(rows); // score, raw, idx
+            let mut cand: Vec<(f32, f32, u32)> = Vec::with_capacity(2000); // raw, prefix_normsq, idx
+            for (qpos, &qi) in eval_queries.iter().enumerate() {
+                let t0 = std::time::Instant::now();
+                let q = &queries[qi * dims..(qi + 1) * dims];
+                // Prepare per-block rotated queries + ADC tables.
+                let mut tables: Vec<Vec<f32>> = Vec::with_capacity(3);
+                let mut stage_bits: Vec<u8> = Vec::with_capacity(3);
+                for (bi, codec) in fc.codecs.iter().enumerate() {
+                    let (start, blen) = blocks[bi + 1];
+                    let prepared = codec.prepare_query(&q[start..start + blen]).unwrap();
+                    let levels = 1usize << tail_bits[bi];
+                    let mut table = vec![0.0f32; blen * levels];
+                    for c in 0..blen {
+                        let rv = prepared.rotated[c];
+                        for l in 0..levels {
+                            table[c * levels + l] = (codec.codebook[l] as f32) * rv;
+                        }
+                    }
+                    tables.push(table);
+                    stage_bits.push(tail_bits[bi]);
+                }
+                let qseg0 = &q[0..128];
+                let qsum0: f32 = qseg0.iter().sum();
+                // Stage 0: FP8 scan, prefix-cosine ranking score.
+                scored.clear();
+                for i in 0..rows {
+                    let bytes = &fc.fp8_q[i * 128..(i + 1) * 128];
+                    let mut acc = 0.0f32;
+                    for (b, &qv) in bytes.iter().zip(qseg0.iter()) {
+                        acc += *b as f32 * qv;
+                    }
+                    let raw = fc.fp8_alpha[i] * acc + fc.fp8_shift[i] * qsum0;
+                    let dn = fc.fp8_normsq[i].sqrt();
+                    let score = if dn > 0.0 { raw / dn } else { 0.0 };
+                    scored.push((score, raw, i as u32));
+                }
+                // Bounded top-2000 via partial selection, then sort.
+                if scored.len() > 2000 {
+                    scored.select_nth_unstable_by(2000, |a, b| {
+                        b.0.total_cmp(&a.0).then_with(|| a.2.cmp(&b.2))
+                    });
+                    scored.truncate(2000);
+                }
+                scored.sort_by(|a, b| b.0.total_cmp(&a.0).then_with(|| a.2.cmp(&b.2)));
+                cand.clear();
+                for &(_score, raw, idx) in &scored {
+                    cand.push((raw, fc.fp8_normsq[idx as usize], idx));
+                }
+                // Stages 1..3 with packed ADC.
+                for bi in 0..3 {
+                    let codec = &fc.codecs[bi];
+                    let bits = stage_bits[bi];
+                    let levels = 1usize << bits;
+                    let table = &tables[bi];
+                    let pl = fc.packed_len[bi];
+                    let packed_b = &fc.packed[bi];
+                    let blen = blocks[bi + 1].1;
+                    let nscale_base = 1.0f32 / (codec.padded_dims as f32).sqrt();
+                    let cut = if bi == 2 { 10usize } else { 200 };
+                    struct C {
+                        raw: f32,
+                        nsq: f32,
+                        idx: u32,
+                    }
+                    let mut next: Vec<C> = Vec::with_capacity(cand.len());
+                    for &(raw_prev, nsq_prev, idx) in &cand {
+                        let i = idx as usize;
+                        let pbytes = &packed_b[i * pl..(i + 1) * pl];
+                        let mut acc = 0.0f32;
+                        let mut bitpos = 0usize;
+                        for c in 0..blen {
+                            let code_idx = extract(pbytes, bitpos, bits);
+                            bitpos += bits as usize;
+                            acc += table[c * levels + code_idx];
+                        }
+                        let contrib = acc * fc.norms[bi][i] * nscale_base;
+                        next.push(C {
+                            raw: raw_prev + contrib,
+                            nsq: nsq_prev
+                                + (fc.norms[bi][i] as f64 * fc.norms[bi][i] as f64) as f32,
+                            idx,
+                        });
+                    }
+                    next.sort_by(|a, b| {
+                        let sa = if a.nsq > 0.0 {
+                            a.raw / a.nsq.sqrt()
+                        } else {
+                            0.0
+                        };
+                        let sb = if b.nsq > 0.0 {
+                            b.raw / b.nsq.sqrt()
+                        } else {
+                            0.0
+                        };
+                        sb.total_cmp(&sa).then_with(|| a.idx.cmp(&b.idx))
+                    });
+                    next.truncate(cut);
+                    cand.clear();
+                    cand.extend(next.into_iter().map(|c| (c.raw, c.nsq, c.idx)));
+                }
+                let est: Vec<usize> = cand.iter().map(|c| c.2 as usize).collect();
+                let exact = &exact_tops[qpos];
+                recall_sum +=
+                    est.iter().filter(|i| exact.contains(i)).count() as f64 / exact.len() as f64;
+                ndcg_sum += ndcg_of(&est, qi);
+                lat_ms.push(t0.elapsed().as_secs_f64() * 1000.0);
+            }
+            lat_ms.sort_by(|a, b| a.total_cmp(b));
+            let pct = |p: f64| lat_ms[((p * lat_ms.len() as f64) as usize).min(lat_ms.len() - 1)];
+            let n = eval_queries.len() as f64;
+            let recall = recall_sum / n;
+            let ndcg = ndcg_sum / n;
+            let rss_mb = std::fs::read_to_string("/proc/self/status")
+                .ok()
+                .and_then(|s| {
+                    s.lines()
+                        .find(|l| l.starts_with("VmHWM:"))
+                        .and_then(|l| l.split_whitespace().nth(1))
+                        .and_then(|v| v.parse::<f64>().ok())
+                        .map(|kb| kb / 1024.0)
+                })
+                .unwrap_or(0.0);
+            eprintln!(
+                "FAST {label}: recall@10 = {recall:.4} (harness {anchor_recall:.4}, d={:.4}) ndcg@10 = {ndcg:.4} (harness {anchor_ndcg:.4}, d={:.4}) \
+                 scan p50 = {:.1} ms p95 = {:.1} ms p99 = {:.1} ms mean = {:.1} ms RSS = {rss_mb:.0} MiB",
+                recall - anchor_recall,
+                ndcg - anchor_ndcg,
+                pct(0.50),
+                pct(0.95),
+                pct(0.99),
+                lat_ms.iter().sum::<f64>() / lat_ms.len() as f64
+            );
+            assert!(
+                ndcg >= anchor_ndcg - 0.002,
+                "{label}: NDCG {ndcg} regressed >0.002 vs harness {anchor_ndcg}"
+            );
+            assert!(
+                recall >= anchor_recall - 0.002,
+                "{label}: recall {recall} regressed >0.002 vs harness {anchor_recall}"
+            );
+        };
+
+        // Harness anchors (extended PBQ run): RU Balanced-mse
+        // 0.9196/0.8421, TQ3tail-mse 0.9343/0.8455; EN 0.8986/0.7317,
+        // 0.9168/0.7375. Locality note: f32 ADC vs harness f64 scores.
+        let is_ru = eval_queries.len() > 1000;
+        let (bal_r, bal_n, tail_r, tail_n) = if is_ru {
+            (0.9196, 0.8421, 0.9343, 0.8455)
+        } else {
+            (0.8986, 0.7317, 0.9168, 0.7375)
+        };
+        run_preset("Balanced-mse372", [4, 3, 2], bal_r, bal_n);
+        run_preset("TQ3tail-mse404", [4, 3, 3], tail_r, tail_n);
+    }
 }
