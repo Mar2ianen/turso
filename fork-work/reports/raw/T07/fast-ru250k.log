@@ -1,0 +1,15 @@
+=== FAST RU start 2026-12-13T18:03:23+03:00 ===
+   Compiling turso_core v0.9.0-pre.8 (/home/arch/turso-work/wt/t07-turboquant/core)
+    Finished `release` profile [optimized + debuginfo] target(s) in 1m 30s
+     Running unittests lib.rs (/srv/storage/research/cargo-target/release/deps/turso_core-e628401bc41822fd)
+
+running 1 test
+test vector::turboquant::tests::pbq_fast_scan_eval ... FAST build tail=[4, 3, 2] in 4.7s
+FAST Balanced-mse372: recall@10 = 0.9196 (harness 0.9196, d=0.0000) ndcg@10 = 0.8421 (harness 0.8421, d=0.0000) scan p50 = 23.0 ms p95 = 23.1 ms p99 = 23.8 ms mean = 23.0 ms RSS = 5899 MiB
+FAST build tail=[4, 3, 3] in 5.1s
+FAST TQ3tail-mse404: recall@10 = 0.9343 (harness 0.9343, d=0.0000) ndcg@10 = 0.8455 (harness 0.8455, d=-0.0000) scan p50 = 23.0 ms p95 = 23.1 ms p99 = 23.1 ms mean = 23.0 ms RSS = 5907 MiB
+ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1982 filtered out; finished in 98.06s
+
+=== FAST RU exit:0 2026-12-13T18:06:31+03:00 ===

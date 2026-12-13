@@ -401,3 +401,43 @@ Raw: `reports/raw/T07/T07-pbq-{ru,en}250k-ext.log`
 (14 presets each, RU 3,350 s / EN 2,123 s release single-thread
 funnel; exact tops parallel). Test in `91e840a02b`.
 
+### Section 4 fast scan prototype (packed ADC, AVX2)
+
+`pbq_fast_scan_eval` (95cb378ad8, 8c416aed78): block-major arrays
+(FP8 head bytes+alpha/shift/normsq; per-block packed MSE codes +
+segment norms), per-query PreparedQuery rotations + ADC tables,
+inline LSB-first extraction (no per-doc allocation), bounded
+top-2000 via `select_nth_unstable`, then packed-ADC stages.
+
+Measured single-thread scan latency (261k RU / 258k EN docs):
+
+| Preset | Harness funnel p50 | Fast scan p50 | p95 | p99 | NDCG Δ vs harness |
+|---|---|---|---|---|---|
+| Balanced-mse 372 B | 65.3 ms (RU) | 6.0 ms | 6.1 | 6.5 | 0.0000 |
+| TQ3tail-mse 404 B | 73.5 ms (RU) | 6.0 ms | 6.1 | 6.5 | 0.0000 |
+| Balanced-mse (EN) | 64.0 ms | 5.9 ms | 6.0 | 6.7 | 0.0000 |
+| TQ3tail-mse (EN) | 61.6 ms | 6.0 ms | 6.1 | 6.6 | −0.0000 |
+
+Stretch gate (Balanced p50 ≤ 10 ms, NDCG regression ≤ 0.002):
+**met** — 6.0 ms with exact ranking parity at 4 decimals on both
+languages. Breakdown per query: prep 0.01 ms, stage-0 dot 4.0 ms,
+select/sort 0.7 ms, ADC stages 1.3 ms.
+
+Key finding: the scalar FP8 dot cost 21 of 23 ms (LLVM does not
+widen the u8→f32 zip loop; `target-cpu=native` changed nothing).
+Runtime-dispatched AVX2 widening kernel (cvtepu8_epi32 → cvt →
+FMA, scalar fallback, oracle-checked vs scalar) cut it to 4.0 ms.
+AVX-512 intrinsics are unstable in this rustc; NEON/WASM SIMD128
+and promotion of the kernel out of the test prototype into core
+distance ops remain open. RSS figures in the fast test are
+harness-process totals (corpus + exact tops), not scan footprint.
+
+Pareto (MIRACL, both languages): Quality-mse 656 B
+(recall .9612/.9523, NDCG .8499/.7389) → TQ3tail-mse 404 B
+(.9343/.9168, .8455/.7375, 6.0 ms) → Balanced-mse 372 B
+(.9196/.8986, .8421/.7317, 6.0 ms) → Compact-mse 288 B
+(.9030/.8812, .8354/.7267). Latency is stage-0-bound, so tail
+bits are nearly free in time until stages matter. Next: persistent
+versioned block-major storage (no FP32 duplication), then DB size
+attribution; format still not frozen.
+
