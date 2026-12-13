@@ -505,6 +505,15 @@ pub struct TurboQuantCode {
     pub qjl_bits: Vec<u8>,
 }
 
+/// Query rotations computed once (Pi*q and S*q) for scanning many
+/// codes against a single query without repeating the O(d^2) work.
+#[derive(Debug, Clone)]
+pub struct PreparedQuery {
+    dims: usize,
+    rotated: Vec<f32>,
+    residual_projected: Vec<f32>,
+}
+
 pub struct TurboQuantCodec {
     config: TurboQuantConfig,
     dims: usize,
@@ -757,26 +766,57 @@ impl TurboQuantCodec {
         Ok(())
     }
 
-    /// IP estimate: unbiased for Gaussian QJL (Thm. 2), stage-1
-    /// reconstruction dot in MSE mode, legacy-scaled (biased in
-    /// general) for orthogonal QJL.
-    pub fn estimate_dot(&self, code: &TurboQuantCode, query: &[f32]) -> TurboResult<f64> {
+    /// Precompute Pi*q and S*q once per query (the expensive
+    /// rotations), for scanning many codes against one query.
+    pub fn prepare_query(&self, query: &[f32]) -> TurboResult<PreparedQuery> {
         if query.len() != self.dims {
             return Err(TurboQuantError::DimensionMismatch);
         }
         if query.iter().any(|v| !v.is_finite()) {
             return Err(TurboQuantError::NonFiniteInput);
         }
+        let mut rotated = Vec::new();
+        self.rotation.apply(query, &mut rotated);
+        let residual_projected = match &self.residual_transform {
+            None => Vec::new(),
+            Some(t) => {
+                let mut v = Vec::new();
+                t.apply(query, &mut v);
+                v
+            }
+        };
+        Ok(PreparedQuery {
+            dims: self.dims,
+            rotated,
+            residual_projected,
+        })
+    }
+
+    /// IP estimate against a prepared query: unbiased for Gaussian
+    /// QJL (Thm. 2), stage-1 dot in MSE mode, legacy-scaled for
+    /// orthogonal QJL. Identical arithmetic to estimate_dot.
+    pub fn estimate_dot_prepared(
+        &self,
+        code: &TurboQuantCode,
+        prepared: &PreparedQuery,
+    ) -> TurboResult<f64> {
+        if prepared.dims != self.dims || prepared.rotated.len() != self.padded_dims {
+            return Err(TurboQuantError::DimensionMismatch);
+        }
         self.validate_code(code)?;
-        let mut q_rot = Vec::new();
-        self.rotation.apply(query, &mut q_rot);
-        let y_hat = self.stage1_rotated(code);
-        let mut estimate: f64 = y_hat.iter().zip(&q_rot).map(|(a, b)| a * (*b as f64)).sum();
+        let idx_scale = code.norm as f64 / (self.padded_dims as f64).sqrt();
+        let indices = unpack_codes(&code.mse_packed, self.padded_dims, self.stage_bits);
+        let mut estimate: f64 = indices
+            .iter()
+            .zip(&prepared.rotated)
+            .map(|(&idx, &qv)| self.codebook[idx] * idx_scale * qv as f64)
+            .sum();
         if let Some(t) = &self.residual_transform {
-            let mut q2 = Vec::new();
-            t.apply(query, &mut q2);
+            if prepared.residual_projected.len() != t.output_dims(self.dims) {
+                return Err(TurboQuantError::DimensionMismatch);
+            }
             let mut sign_sum = 0.0f64;
-            for (i, &v) in q2.iter().enumerate() {
+            for (i, &v) in prepared.residual_projected.iter().enumerate() {
                 let bit = code
                     .qjl_bits
                     .get(i / 8)
@@ -785,18 +825,23 @@ impl TurboQuantCodec {
             }
             // Paper (Gaussian S): sqrt(pi/2)*gamma/d*<Sq,signs>.
             // Legacy orthogonal S: sqrt(pi/2)*gamma/sqrt(D)*<Sq,signs>.
-            let denom = match **t {
-                ResidualTransform::Gaussian { .. } => self.dims as f64,
-                ResidualTransform::Orthogonal(_) => t.output_dims(self.dims) as f64,
-            };
             let scale = match **t {
-                ResidualTransform::Gaussian { .. } => 1.0 / denom,
-                ResidualTransform::Orthogonal(_) => 1.0 / denom.sqrt(),
+                ResidualTransform::Gaussian { .. } => 1.0 / self.dims as f64,
+                ResidualTransform::Orthogonal(_) => {
+                    1.0 / (t.output_dims(self.dims) as f64).sqrt()
+                }
             };
             estimate +=
                 (std::f64::consts::PI / 2.0).sqrt() * code.residual_norm as f64 * sign_sum * scale;
         }
         Ok(estimate)
+    }
+
+    /// IP estimate: prepares the query rotations on every call;
+    /// prefer prepare_query + estimate_dot_prepared for scans.
+    pub fn estimate_dot(&self, code: &TurboQuantCode, query: &[f32]) -> TurboResult<f64> {
+        let prepared = self.prepare_query(query)?;
+        self.estimate_dot_prepared(code, &prepared)
     }
 
     /// Packed code bytes excluding the two f32 norms (8 B/vector,
@@ -1378,6 +1423,56 @@ mod tests {
                 "{rot:?}+gauss e1 mean {m} must be near 1"
             );
         }
+    }
+
+    #[test]
+    fn prepared_query_matches_estimate_dot() {
+        let dims = 100usize;
+        let x = pseudo_random_unit(dims, 606);
+        let q = pseudo_random_unit(dims, 707);
+        let configs: [(RotationKind, QjlKind, TurboQuantMode, u8); 5] = [
+            (RotationKind::Dense, QjlKind::Gaussian, TurboQuantMode::InnerProduct, 3),
+            (RotationKind::Dense, QjlKind::Orthogonal, TurboQuantMode::InnerProduct, 2),
+            (RotationKind::Hadamard, QjlKind::Gaussian, TurboQuantMode::InnerProduct, 4),
+            (RotationKind::Hadamard, QjlKind::Orthogonal, TurboQuantMode::InnerProduct, 1),
+            (RotationKind::Hadamard, QjlKind::Gaussian, TurboQuantMode::Mse, 3),
+        ];
+        for (rot, qjl, mode, bits) in configs {
+            let codec =
+                TurboQuantCodec::new(dims, config_qjl(bits, mode, rot, qjl, 17)).unwrap();
+            let code = codec.encode(&x).unwrap();
+            let direct = codec.estimate_dot(&code, &q).unwrap();
+            let prepared = codec.prepare_query(&q).unwrap();
+            let via = codec.estimate_dot_prepared(&code, &prepared).unwrap();
+            assert_eq!(direct, via, "prepared arithmetic must match exactly");
+        }
+        // Mismatched prepared query (other dims) and bad inputs.
+        let codec = TurboQuantCodec::new(
+            dims,
+            config_qjl(3, TurboQuantMode::InnerProduct, RotationKind::Dense, QjlKind::Gaussian, 17),
+        )
+        .unwrap();
+        let code = codec.encode(&x).unwrap();
+        let other_codec = TurboQuantCodec::new(
+            64,
+            config_qjl(3, TurboQuantMode::InnerProduct, RotationKind::Dense, QjlKind::Gaussian, 17),
+        )
+        .unwrap();
+        let foreign = other_codec.prepare_query(&pseudo_random_unit(64, 1)).unwrap();
+        assert!(matches!(
+            codec.estimate_dot_prepared(&code, &foreign),
+            Err(TurboQuantError::DimensionMismatch)
+        ));
+        assert!(matches!(
+            codec.prepare_query(&[0.0; 99]),
+            Err(TurboQuantError::DimensionMismatch)
+        ));
+        let mut bad_q = q;
+        bad_q[0] = f32::NAN;
+        assert!(matches!(
+            codec.prepare_query(&bad_q),
+            Err(TurboQuantError::NonFiniteInput)
+        ));
     }
 
     #[test]
