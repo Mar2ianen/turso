@@ -7434,6 +7434,7 @@ dependencies = [
  "turso_ast",
  "turso_ext",
  "turso_macros",
+ "turso_vector_simd",
  "twox-hash",
  "uncased",
  "uuid",
@@ -7857,6 +7858,10 @@ dependencies = [
  "turso_sqlite",
  "turso_sync_engine",
 ]
+
+[[package]]
+name = "turso_vector_simd"
+version = "0.9.0-pre.8"
 
 [[package]]
 name = "turso_whopper"
