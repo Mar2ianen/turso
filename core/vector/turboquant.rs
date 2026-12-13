@@ -2987,7 +2987,12 @@ mod tests {
         enum Repr {
             Fp16,
             Fp8,
+            /// TurboQuant Prod, legacy orthogonal QJL (FastTQ).
             Tq(u8),
+            /// TurboQuant Prod, paper Gaussian QJL.
+            TqG(u8),
+            /// TurboQuant MSE only (no QJL stage).
+            TqM(u8),
         }
         let reprs_for = |preset: &[Repr]| -> Vec<Repr> {
             // preset indexed by block position; last repeats.
@@ -3006,32 +3011,43 @@ mod tests {
             repr: Repr,
             tq: Option<TurboQuantCodec>,
         }
-        let build_codecs = |reprs: &[Repr]| -> Vec<BlockCodec> {
+        let build_codecs = |reprs: &[Repr], seedbase: u64| -> Vec<BlockCodec> {
             blocks
                 .iter()
                 .enumerate()
-                .map(|(b, (_, len))| match reprs[b] {
-                    Repr::Tq(bits) => BlockCodec {
-                        repr: reprs[b],
-                        tq: Some(
+                .map(|(b, (_, len))| {
+                    let mk = |mode: TurboQuantMode, bits: u8, qjl: QjlKind| {
+                        Some(
                             TurboQuantCodec::new(
                                 *len,
                                 TurboQuantConfig {
                                     bits,
-                                    mode: TurboQuantMode::InnerProduct,
-                                    seed: 1000 + b as u64,
+                                    mode,
+                                    seed: seedbase + b as u64,
                                     rotation: RotationKind::Hadamard,
-                                    // Legacy orthogonal QJL: keeps the
-                                    // previously measured PBQ numbers
-                                    // comparable; paper-QJL PBQ variants
-                                    // are measured in the retrieval eval.
-                                    qjl: QjlKind::Orthogonal,
+                                    qjl,
                                 },
                             )
                             .unwrap(),
-                        ),
-                    },
-                    r => BlockCodec { repr: r, tq: None },
+                        )
+                    };
+                    match reprs[b] {
+                        // Legacy orthogonal QJL: keeps previously
+                        // measured PBQ numbers comparable.
+                        Repr::Tq(bits) => BlockCodec {
+                            repr: reprs[b],
+                            tq: mk(TurboQuantMode::InnerProduct, bits, QjlKind::Orthogonal),
+                        },
+                        Repr::TqG(bits) => BlockCodec {
+                            repr: reprs[b],
+                            tq: mk(TurboQuantMode::InnerProduct, bits, QjlKind::Gaussian),
+                        },
+                        Repr::TqM(bits) => BlockCodec {
+                            repr: reprs[b],
+                            tq: mk(TurboQuantMode::Mse, bits, QjlKind::Gaussian),
+                        },
+                        r => BlockCodec { repr: r, tq: None },
+                    }
                 })
                 .collect()
         };
@@ -3068,7 +3084,7 @@ mod tests {
                                 shift: mn,
                             }
                         }
-                        Repr::Tq(_) => {
+                        Repr::Tq(_) | Repr::TqG(_) | Repr::TqM(_) => {
                             Encoded::Tq(codecs[b].tq.as_ref().unwrap().encode(seg).unwrap())
                         }
                     }
@@ -3092,7 +3108,7 @@ mod tests {
                     .zip(qseg.iter())
                     .map(|(&qb, &qv)| ((*alpha * qb as f32 + *shift) as f64) * (qv as f64))
                     .sum(),
-                (Encoded::Tq(code), Repr::Tq(_)) => codecs[b]
+                (Encoded::Tq(code), Repr::Tq(_) | Repr::TqG(_) | Repr::TqM(_)) => codecs[b]
                     .tq
                     .as_ref()
                     .unwrap()
@@ -3156,10 +3172,30 @@ mod tests {
                 0.0
             }
         };
-        let exact_tops: Vec<Vec<usize>> = eval_queries
-            .iter()
-            .map(|&qi| exact_top10(&queries[qi * dims..(qi + 1) * dims]))
-            .collect();
+        // Exact tops parallel over queries (not latency-bearing).
+        let exact_tops: Vec<Vec<usize>> = {
+            let nthreads = 6usize;
+            let chunks: Vec<&[usize]> = eval_queries
+                .chunks(eval_queries.len().div_ceil(nthreads))
+                .collect();
+            let parts: Vec<Vec<Vec<usize>>> = std::thread::scope(|scope| {
+                let handles: Vec<_> = chunks
+                    .iter()
+                    .map(|chunk| {
+                        let exact_top10 = &exact_top10;
+                        let queries_ref = &queries;
+                        scope.spawn(move || {
+                            chunk
+                                .iter()
+                                .map(|&qi| exact_top10(&queries_ref[qi * dims..(qi + 1) * dims]))
+                                .collect::<Vec<Vec<usize>>>()
+                        })
+                    })
+                    .collect();
+                handles.into_iter().map(|h| h.join().unwrap()).collect()
+            });
+            parts.into_iter().flatten().collect()
+        };
         let exact_ndcg: f64 = eval_queries
             .iter()
             .enumerate()
@@ -3175,10 +3211,11 @@ mod tests {
         let eval_preset = |label: &str,
                            preset: &[Repr],
                            shortlists: &[usize],
+                           seedbase: u64,
                            exact_tops: &[Vec<usize>]|
          -> (f64, usize) {
             let reprs = reprs_for(preset);
-            let codecs = build_codecs(&reprs);
+            let codecs = build_codecs(&reprs, seedbase);
             let encoded: Vec<Vec<Encoded>> = (0..rows)
                 .map(|i| encode_row(&codecs, block_of(i)))
                 .collect();
@@ -3188,7 +3225,9 @@ mod tests {
                 .map(|(b, (_, len))| match reprs[b] {
                     Repr::Fp16 => len * 2,
                     Repr::Fp8 => len + 8,
-                    Repr::Tq(_) => codecs[b].tq.as_ref().unwrap().packed_len() + 8,
+                    // Prod charges norm+gamma (8 B); MSE charges norm only (4 B).
+                    Repr::Tq(_) | Repr::TqG(_) => codecs[b].tq.as_ref().unwrap().packed_len() + 8,
+                    Repr::TqM(_) => codecs[b].tq.as_ref().unwrap().packed_len() + 4,
                 })
                 .sum();
             // Per-row per-block squared norms of the *encoded*
@@ -3218,6 +3257,9 @@ mod tests {
                 .collect();
             let mut total_recall = 0.0f64;
             let mut total_ndcg = 0.0f64;
+            let mut total_hit1 = 0.0f64;
+            let mut total_mrr = 0.0f64;
+            let mut total_relrec = 0.0f64;
             let mut survival = vec![0.0f64; blocks.len()];
             let mut lat_ms: Vec<f64> = Vec::with_capacity(eval_queries.len());
             for (qpos, &qi) in eval_queries.iter().enumerate() {
@@ -3304,6 +3346,26 @@ mod tests {
                 let est: Vec<usize> = candidates.iter().map(|(_, _, i)| *i).collect();
                 total_recall += recall(&est, &exact_tops[qpos]);
                 total_ndcg += ndcg_of(&est, qi);
+                if exact_tops[qpos].first().is_some_and(|f| est.contains(f)) {
+                    total_hit1 += 1.0;
+                }
+                {
+                    let gains = &qrels[&qi];
+                    let gain_of = |d: usize| {
+                        gains
+                            .iter()
+                            .find(|(doc, _)| *doc == d)
+                            .map(|(_, g)| *g)
+                            .unwrap_or(0.0)
+                    };
+                    if let Some(rank) = est.iter().position(|d| gain_of(*d) > 0.0) {
+                        total_mrr += 1.0 / (rank + 1) as f64;
+                    }
+                    let rel_docs: std::collections::HashSet<usize> =
+                        gains.iter().map(|(d, _)| *d).collect();
+                    let hits = est.iter().filter(|d| rel_docs.contains(d)).count();
+                    total_relrec += hits as f64 / rel_docs.len().max(1) as f64;
+                }
                 lat_ms.push(funnel_t0.elapsed().as_secs_f64() * 1000.0);
             }
             let mean = total_recall / eval_queries.len() as f64;
@@ -3312,8 +3374,15 @@ mod tests {
                 *s /= eval_queries.len() as f64;
             }
             lat_ms.sort_by(|a, b| a.total_cmp(b));
-            let p50_ms = lat_ms[lat_ms.len() / 2];
+            let pct = |p: f64| lat_ms[((p * lat_ms.len() as f64) as usize).min(lat_ms.len() - 1)];
+            let p50_ms = pct(0.50);
+            let p95_ms = pct(0.95);
+            let p99_ms = pct(0.99);
             let mean_ms = lat_ms.iter().sum::<f64>() / lat_ms.len() as f64;
+            let nq = eval_queries.len() as f64;
+            let mean_hit1 = total_hit1 / nq;
+            let mean_mrr = total_mrr / nq;
+            let mean_relrec = total_relrec / nq;
             let rss_mb = std::fs::read_to_string("/proc/self/status")
                 .ok()
                 .and_then(|s| {
@@ -3327,7 +3396,8 @@ mod tests {
             let survival_str: Vec<String> = survival.iter().map(|s| format!("{s:.3}")).collect();
             eprintln!(
                 "PBQ {label}: mean recall@10 = {mean:.4} ndcg@10 = {mean_ndcg:.4} (exact {exact_ndcg:.4}) \
-                 survival/stage = [{}] funnel p50 = {p50_ms:.1} ms mean = {mean_ms:.1} ms \
+                 1@10 = {mean_hit1:.4} mrr@10 = {mean_mrr:.4} relrecall@10 = {mean_relrec:.4} \
+                 survival/stage = [{}] funnel p50 = {p50_ms:.1} ms p95 = {p95_ms:.1} ms p99 = {p99_ms:.1} ms mean = {mean_ms:.1} ms \
                  over {} queries, {bytes_per_doc} B/doc, RSS = {rss_mb:.0} MiB",
                 survival_str.join(", "),
                 eval_queries.len()
@@ -3335,35 +3405,109 @@ mod tests {
             (mean, bytes_per_doc)
         };
 
-        // Presets mirroring the owner matrix (dims-adapted).
+        // Preset matrix (dims-adapted): continuity presets from the
+        // first MIRACL run, MSE twins at matched budgets, the 416 B
+        // TQ3-tail variant, paper-Gaussian Prod, a second seed base,
+        // a tighter-cuts variant, and the uniform control.
+        // Tq = Prod(orthogonal, legacy), TqG = Prod(Gaussian, paper),
+        // TqM = MSE. Shortlists are stage cuts [after b0, after b1].
+        let cuts = &[2000usize, 200];
         eval_preset(
-            "fp16/fp8/tq4/tq2 (owner example)",
+            "fp16/fp8/tq4/tq2-prodorth (owner example)",
             &[Repr::Fp16, Repr::Fp8, Repr::Tq(4), Repr::Tq(2)],
-            &[2000, 200],
+            cuts,
+            1000,
             &exact_tops,
         );
         eval_preset(
-            "fp16/fp8/tq4/tq4",
+            "Quality664 fp16/fp8/tq4/tq4-prodorth",
             &[Repr::Fp16, Repr::Fp8, Repr::Tq(4), Repr::Tq(4)],
-            &[2000, 200],
+            cuts,
+            1000,
             &exact_tops,
         );
         eval_preset(
-            "fp8/tq4/tq3/tq2",
+            "Quality fp16/fp8/tq4mse/tq4mse",
+            &[Repr::Fp16, Repr::Fp8, Repr::TqM(4), Repr::TqM(4)],
+            cuts,
+            1000,
+            &exact_tops,
+        );
+        eval_preset(
+            "Balanced384 fp8/tq4/tq3/tq2-prodorth",
             &[Repr::Fp8, Repr::Tq(4), Repr::Tq(3), Repr::Tq(2)],
-            &[2000, 200],
+            cuts,
+            1000,
             &exact_tops,
         );
         eval_preset(
-            "tq4/tq3/tq3/tq2",
+            "Balanced fp8/tq4mse/tq3mse/tq2mse",
+            &[Repr::Fp8, Repr::TqM(4), Repr::TqM(3), Repr::TqM(2)],
+            cuts,
+            1000,
+            &exact_tops,
+        );
+        eval_preset(
+            "Balanced384 fp8/tq4G/tq3G/tq2G-prodgauss",
+            &[Repr::Fp8, Repr::TqG(4), Repr::TqG(3), Repr::TqG(2)],
+            cuts,
+            1000,
+            &exact_tops,
+        );
+        eval_preset(
+            "Compact304 tq4/tq3/tq3/tq2-prodorth",
             &[Repr::Tq(4), Repr::Tq(3), Repr::Tq(3), Repr::Tq(2)],
-            &[2000, 200],
+            cuts,
+            1000,
             &exact_tops,
         );
         eval_preset(
-            "uniform tq3",
+            "Compact tq4mse/tq3mse/tq3mse/tq2mse",
+            &[Repr::TqM(4), Repr::TqM(3), Repr::TqM(3), Repr::TqM(2)],
+            cuts,
+            1000,
+            &exact_tops,
+        );
+        eval_preset(
+            "TQ3tail416 fp8/tq4/tq3/tq3-prodorth",
+            &[Repr::Fp8, Repr::Tq(4), Repr::Tq(3), Repr::Tq(3)],
+            cuts,
+            1000,
+            &exact_tops,
+        );
+        eval_preset(
+            "TQ3tail fp8/tq4mse/tq3mse/tq3mse",
+            &[Repr::Fp8, Repr::TqM(4), Repr::TqM(3), Repr::TqM(3)],
+            cuts,
+            1000,
+            &exact_tops,
+        );
+        eval_preset(
+            "Balanced384 prodorth seed2000",
+            &[Repr::Fp8, Repr::Tq(4), Repr::Tq(3), Repr::Tq(2)],
+            cuts,
+            2000,
+            &exact_tops,
+        );
+        eval_preset(
+            "Balanced mse seed2000",
+            &[Repr::Fp8, Repr::TqM(4), Repr::TqM(3), Repr::TqM(2)],
+            cuts,
+            2000,
+            &exact_tops,
+        );
+        eval_preset(
+            "Balanced384 prodorth cuts500/50",
+            &[Repr::Fp8, Repr::Tq(4), Repr::Tq(3), Repr::Tq(2)],
+            &[500, 50],
+            1000,
+            &exact_tops,
+        );
+        eval_preset(
+            "uniform tq3-prodorth",
             &[Repr::Tq(3), Repr::Tq(3), Repr::Tq(3), Repr::Tq(3)],
-            &[2000, 200],
+            cuts,
+            1000,
             &exact_tops,
         );
         let _ = rows;
