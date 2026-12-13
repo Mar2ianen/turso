@@ -3833,7 +3833,63 @@ mod tests {
             v & ((1usize << bits) - 1)
         }
 
-        let run_preset = |label: &str, tail_bits: [u8; 3], anchor_recall: f64, anchor_ndcg: f64| {
+        // Integer FP8-head dot: query segment quantized to i8
+        // (scale = max|q|/63 so maddubs i16 pair sums cannot
+        // saturate: max |pair| = 2*255*63 = 32130 < 32767).
+        // dot_i32 = sum(qb_i * qint_i); raw ~= alpha*s_q*dot_i32
+        //   + shift*sum(q). Quality impact measured vs float mode.
+        #[inline]
+        fn fp8_dot_int_scalar(bytes: &[u8], qint: &[i8]) -> i32 {
+            let mut acc: i32 = 0;
+            for (b, v) in bytes.iter().zip(qint.iter()) {
+                acc += *b as i32 * *v as i32;
+            }
+            acc
+        }
+        #[cfg(target_arch = "x86_64")]
+        #[target_feature(enable = "avx2")]
+        unsafe fn fp8_dot_int_avx2(bytes: &[u8], qint: &[i8]) -> i32 {
+            use std::arch::x86_64::*;
+            unsafe {
+                let mut acc = _mm256_setzero_si256();
+                let ones = _mm256_set1_epi16(1);
+                for base in (0..128).step_by(32) {
+                    let bv = _mm256_loadu_si256(bytes.as_ptr().add(base) as *const __m256i);
+                    let qv = _mm256_loadu_si256(qint.as_ptr().add(base) as *const __m256i);
+                    let pairs = _mm256_maddubs_epi16(bv, qv);
+                    let quad = _mm256_madd_epi16(pairs, ones);
+                    acc = _mm256_add_epi32(acc, quad);
+                }
+                let mut buf = [0i32; 8];
+                _mm256_storeu_si256(buf.as_mut_ptr() as *mut __m256i, acc);
+                buf.iter().sum()
+            }
+        }
+        #[inline]
+        fn fp8_dot_int(bytes: &[u8], qint: &[i8], mode: DotMode) -> i32 {
+            match mode {
+                DotMode::Scalar => fp8_dot_int_scalar(bytes, qint),
+                #[cfg(target_arch = "x86_64")]
+                DotMode::Avx2 => unsafe { fp8_dot_int_avx2(bytes, qint) },
+                #[cfg(not(target_arch = "x86_64"))]
+                DotMode::Avx2 => fp8_dot_int_scalar(bytes, qint),
+            }
+        }
+        fn quantize_query_i8(qseg: &[f32]) -> ([i8; 128], f32) {
+            let mx = qseg.iter().fold(0.0f32, |a, v| a.max(v.abs()));
+            let s = if mx > 0.0 { mx / 63.0 } else { 1.0 };
+            let mut out = [0i8; 128];
+            for (i, v) in qseg.iter().enumerate() {
+                out[i] = (v / s).round().clamp(-63.0, 63.0) as i8;
+            }
+            (out, s)
+        }
+
+        let run_preset = |label: &str,
+                          tail_bits: [u8; 3],
+                          anchor_recall: f64,
+                          anchor_ndcg: f64,
+                          stage0_mode: u8| {
             let dmode = dot_mode();
             eprintln!("FAST {label}: dot mode = {dmode:?}");
             let fc = build(tail_bits);
@@ -3857,6 +3913,8 @@ mod tests {
             let mut ndcg_sum = 0.0f64;
             let mut scored: Vec<(f32, f32, u32)> = Vec::with_capacity(rows); // score, raw, idx
             let mut cand: Vec<(f32, f32, u32)> = Vec::with_capacity(2000); // raw, prefix_normsq, idx
+            let mut best: Vec<(f32, f32, u32)> = Vec::with_capacity(2048);
+            let mut blk: Vec<(f32, f32, u32)> = Vec::with_capacity(8192);
             let (mut t_prep, mut t_dot, mut t_sel, mut t_stages) = (0.0f64, 0.0f64, 0.0f64, 0.0f64);
             for (qpos, &qi) in eval_queries.iter().enumerate() {
                 let t0 = std::time::Instant::now();
@@ -3882,32 +3940,78 @@ mod tests {
                 t_prep += t_after_prep.duration_since(t0).as_secs_f64();
                 let qseg0 = &q[0..128];
                 let qsum0: f32 = qseg0.iter().sum();
+                let (qint, sq) = if stage0_mode == 2 {
+                    quantize_query_i8(qseg0)
+                } else {
+                    ([0i8; 128], 1.0)
+                };
                 // Stage 0: FP8 scan, prefix-cosine ranking score.
-                scored.clear();
-                for i in 0..rows {
+                // mode 0: float dot + whole-corpus select (materializes
+                //   score array); mode 1: float dot + blocked top-K
+                //   (memory O(block + 2000)); mode 2: int dot + blocked.
+                let score_of = |i: usize, fc: &FastCorpus| -> (f32, f32) {
                     let bytes = &fc.fp8_q[i * 128..(i + 1) * 128];
-                    let acc = fp8_dot(bytes, qseg0, dmode);
-                    let raw = fc.fp8_alpha[i] * acc + fc.fp8_shift[i] * qsum0;
+                    let raw = if stage0_mode == 2 {
+                        fc.fp8_alpha[i] * (fp8_dot_int(bytes, &qint, dmode) as f32 * sq)
+                            + fc.fp8_shift[i] * qsum0
+                    } else {
+                        fc.fp8_alpha[i] * fp8_dot(bytes, qseg0, dmode) + fc.fp8_shift[i] * qsum0
+                    };
                     let dn = fc.fp8_normsq[i].sqrt();
-                    let score = if dn > 0.0 { raw / dn } else { 0.0 };
-                    scored.push((score, raw, i as u32));
-                }
-                let t_after_dot = std::time::Instant::now();
-                t_dot += t_after_dot.duration_since(t_after_prep).as_secs_f64();
-                // Bounded top-2000 via partial selection, then sort.
-                if scored.len() > 2000 {
-                    scored.select_nth_unstable_by(2000, |a, b| {
-                        b.0.total_cmp(&a.0).then_with(|| a.2.cmp(&b.2))
-                    });
-                    scored.truncate(2000);
-                }
-                scored.sort_by(|a, b| b.0.total_cmp(&a.0).then_with(|| a.2.cmp(&b.2)));
-                cand.clear();
-                for &(_score, raw, idx) in &scored {
-                    cand.push((raw, fc.fp8_normsq[idx as usize], idx));
+                    (if dn > 0.0 { raw / dn } else { 0.0 }, raw)
+                };
+                let cmp_desc = |a: &(f32, f32, u32), b: &(f32, f32, u32)| {
+                    b.0.total_cmp(&a.0).then_with(|| a.2.cmp(&b.2))
+                };
+                if stage0_mode == 0 {
+                    scored.clear();
+                    for i in 0..rows {
+                        let (s, r) = score_of(i, &fc);
+                        scored.push((s, r, i as u32));
+                    }
+                    let t_after_dot = std::time::Instant::now();
+                    t_dot += t_after_dot.duration_since(t_after_prep).as_secs_f64();
+                    if scored.len() > 2000 {
+                        scored.select_nth_unstable_by(2000, cmp_desc);
+                        scored.truncate(2000);
+                    }
+                    scored.sort_by(cmp_desc);
+                    cand.clear();
+                    for &(_score, raw, idx) in &scored {
+                        cand.push((raw, fc.fp8_normsq[idx as usize], idx));
+                    }
+                    let t_after_sel = std::time::Instant::now();
+                    t_sel += t_after_sel.duration_since(t_after_dot).as_secs_f64();
+                } else {
+                    best.clear();
+                    for start in (0..rows).step_by(8192) {
+                        blk.clear();
+                        let end = (start + 8192).min(rows);
+                        for i in start..end {
+                            let (s, r) = score_of(i, &fc);
+                            blk.push((s, r, i as u32));
+                        }
+                        if blk.len() > 2000 {
+                            blk.select_nth_unstable_by(2000, cmp_desc);
+                            blk.truncate(2000);
+                        }
+                        best.append(&mut blk);
+                        if best.len() > 2000 {
+                            best.select_nth_unstable_by(2000, cmp_desc);
+                            best.truncate(2000);
+                        }
+                    }
+                    best.sort_by(cmp_desc);
+                    cand.clear();
+                    for &(_score, raw, idx) in &best {
+                        cand.push((raw, fc.fp8_normsq[idx as usize], idx));
+                    }
+                    // Blocked mode interleaves scoring/selection; report
+                    // the whole stage-0 as dot time (sel folded in).
+                    let t_after_dot = std::time::Instant::now();
+                    t_dot += t_after_dot.duration_since(t_after_prep).as_secs_f64();
                 }
                 let t_after_sel = std::time::Instant::now();
-                t_sel += t_after_sel.duration_since(t_after_dot).as_secs_f64();
                 // Stages 1..3 with packed ADC.
                 for bi in 0..3 {
                     let codec = &fc.codecs[bi];
@@ -4017,7 +4121,105 @@ mod tests {
         } else {
             (0.8986, 0.7317, 0.9168, 0.7375)
         };
-        run_preset("Balanced-mse372", [4, 3, 2], bal_r, bal_n);
-        run_preset("TQ3tail-mse404", [4, 3, 3], tail_r, tail_n);
+        // Labels charge the stored fp8 block normsq (+4 B/doc):
+        // persistent sizes are 376 B / 408 B, not 372/404.
+        run_preset("Balanced-mse376-float-select", [4, 3, 2], bal_r, bal_n, 0);
+        run_preset("Balanced-mse376-float-blocked", [4, 3, 2], bal_r, bal_n, 1);
+        run_preset("Balanced-mse376-intdot-blocked", [4, 3, 2], bal_r, bal_n, 2);
+        run_preset("TQ3tail-mse408-float-select", [4, 3, 3], tail_r, tail_n, 0);
+
+        // Uniform TQ-MSE4 (Haar, seed 7) ADC scan latency on a
+        // 64-query sample, single thread: the PBQ justification
+        // check (uniform recall is higher: 0.9387 RU / 0.9259 EN
+        // at 388 B from the retrieval matrix; PBQ must win on
+        // scan time / bytes read).
+        {
+            let t0 = std::time::Instant::now();
+            let codec = TurboQuantCodec::new(
+                dims,
+                config_qjl(
+                    4,
+                    TurboQuantMode::Mse,
+                    RotationKind::Dense,
+                    QjlKind::Gaussian,
+                    7,
+                ),
+            )
+            .unwrap();
+            let nthreads = 6usize;
+            let step = rows.div_ceil(nthreads);
+            let codes_parts: Vec<Vec<TurboQuantCode>> = std::thread::scope(|scope| {
+                let handles: Vec<_> = (0..rows)
+                    .step_by(step)
+                    .map(|start| {
+                        let end = (start + step).min(rows);
+                        let codec = &codec;
+                        let corpus_ref = &corpus;
+                        scope.spawn(move || {
+                            (start..end)
+                                .map(|i| {
+                                    codec.encode(&corpus_ref[i * dims..(i + 1) * dims]).unwrap()
+                                })
+                                .collect::<Vec<TurboQuantCode>>()
+                        })
+                    })
+                    .collect();
+                handles.into_iter().map(|h| h.join().unwrap()).collect()
+            });
+            let codes: Vec<TurboQuantCode> = codes_parts.into_iter().flatten().collect();
+            assert_eq!(codes.len(), rows);
+            eprintln!(
+                "UNIF mse4-haar encode (6thr) in {:.1}s, {} B/doc",
+                t0.elapsed().as_secs_f64(),
+                codec.packed_len() + 4
+            );
+            let nsq_scale = 1.0f32 / (dims as f32).sqrt();
+            let mut lat: Vec<f64> = Vec::new();
+            let mut rec_sum = 0.0f64;
+            let sample_n = 64usize.min(eval_queries.len());
+            let mut buf: Vec<(f32, u32)> = Vec::with_capacity(rows);
+            for pos in 0..sample_n {
+                let qi = eval_queries[pos];
+                let q = &queries[qi * dims..(qi + 1) * dims];
+                let tq0 = std::time::Instant::now();
+                let prepared = codec.prepare_query(q).unwrap();
+                // ADC table: 768 coords x 16 levels.
+                let mut table = vec![0.0f32; dims * 16];
+                for c in 0..dims {
+                    let rv = prepared.rotated[c];
+                    for (l, cb) in codec.codebook.iter().enumerate() {
+                        table[c * 16 + l] = (*cb as f32) * rv;
+                    }
+                }
+                buf.clear();
+                for (i, code) in codes.iter().enumerate() {
+                    // codebook index range guaranteed by validate in
+                    // estimate path; here packed bits are self-produced.
+                    let mut acc = 0.0f32;
+                    let mut bitpos = 0usize;
+                    let packed = &code.mse_packed;
+                    for c in 0..dims {
+                        let idx = extract(packed, bitpos, 4);
+                        bitpos += 4;
+                        acc += table[c * 16 + idx];
+                    }
+                    let score = acc * code.norm * nsq_scale;
+                    buf.push((score, i as u32));
+                }
+                buf.sort_by(|a, b| b.0.total_cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
+                let est: Vec<usize> = buf.iter().take(10).map(|x| x.1 as usize).collect();
+                let exact = &exact_tops[pos];
+                rec_sum +=
+                    est.iter().filter(|i| exact.contains(i)).count() as f64 / exact.len() as f64;
+                lat.push(tq0.elapsed().as_secs_f64() * 1000.0);
+            }
+            lat.sort_by(|a, b| a.total_cmp(b));
+            let p50 = lat[lat.len() / 2];
+            eprintln!(
+                "UNIF mse4-haar scan (1thr, {sample_n}q sample): p50 = {p50:.1} ms mean = {:.1} ms sample recall@10 = {:.4} (full-corpus matrix: RU 0.9387 / EN 0.9259)",
+                lat.iter().sum::<f64>() / lat.len() as f64,
+                rec_sum / sample_n as f64
+            );
+        }
     }
 }
