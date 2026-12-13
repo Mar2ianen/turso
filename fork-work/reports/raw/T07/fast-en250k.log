@@ -1,15 +1,12 @@
-=== FAST EN start 2026-12-13T18:06:31+03:00 ===
-    Finished `release` profile [optimized + debuginfo] target(s) in 0.18s
-     Running unittests lib.rs (/srv/storage/research/cargo-target/release/deps/turso_core-e628401bc41822fd)
 
 running 1 test
-test vector::turboquant::tests::pbq_fast_scan_eval ... FAST build tail=[4, 3, 2] in 4.6s
-FAST Balanced-mse372: recall@10 = 0.8986 (harness 0.8986, d=0.0000) ndcg@10 = 0.7317 (harness 0.7317, d=0.0000) scan p50 = 22.7 ms p95 = 22.8 ms p99 = 23.0 ms mean = 22.7 ms RSS = 4054 MiB
-FAST build tail=[4, 3, 3] in 5.0s
-FAST TQ3tail-mse404: recall@10 = 0.9168 (harness 0.9168, d=-0.0000) ndcg@10 = 0.7375 (harness 0.7375, d=-0.0000) scan p50 = 22.7 ms p95 = 22.8 ms p99 = 23.4 ms mean = 22.7 ms RSS = 4062 MiB
+test vector::turboquant::tests::pbq_fast_scan_eval ... FAST Balanced-mse372: dot mode = Avx2
+FAST build tail=[4, 3, 2] in 4.7s
+FAST Balanced-mse372: recall@10 = 0.8986 (harness 0.8986, d=0.0000) ndcg@10 = 0.7317 (harness 0.7317, d=0.0000) scan p50 = 6.0 ms p95 = 6.1 ms p99 = 6.7 ms mean = 6.0 ms RSS = 4054 MiB [prep 0.01 dot 3.97 select 0.70 stages 1.30 ms/query]
+FAST TQ3tail-mse404: dot mode = Avx2
+FAST build tail=[4, 3, 3] in 5.1s
+FAST TQ3tail-mse404: recall@10 = 0.9168 (harness 0.9168, d=-0.0000) ndcg@10 = 0.7375 (harness 0.7375, d=-0.0000) scan p50 = 6.0 ms p95 = 6.0 ms p99 = 6.6 ms mean = 6.0 ms RSS = 4062 MiB [prep 0.01 dot 3.96 select 0.69 stages 1.30 ms/query]
 ok
 
-test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1982 filtered out; finished in 65.50s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1982 filtered out; finished in 38.81s
 
-=== FAST EN exit:0 2026-12-13T18:07:37+03:00 ===
-FAST-CHAIN-DONE
