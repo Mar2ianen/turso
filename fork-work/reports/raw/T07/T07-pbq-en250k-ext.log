@@ -1,0 +1,25 @@
+=== PBQ EN start 2026-12-13T16:42:56+03:00 ===
+
+running 1 test
+test vector::turboquant::tests::progressive_blockwise_eval ... PBQ ladder blocks (start,len): [(0, 128), (128, 128), (256, 256), (512, 256)] dims=768
+PBQ exact reference: ndcg@10 = 0.7423 over 799 queries
+PBQ fp16/fp8/tq4/tq2-prodorth (owner example): mean recall@10 = 0.9013 ndcg@10 = 0.7308 (exact 0.7423) 1@10 = 1.0000 mrr@10 = 0.7575 relrecall@10 = 0.5958 survival/stage = [0.996, 0.996, 0.996, 0.901] funnel p50 = 61.6 ms p95 = 62.2 ms p99 = 62.9 ms mean = 61.6 ms over 799 queries, 600 B/doc, RSS = 4285 MiB
+PBQ Quality664 fp16/fp8/tq4/tq4-prodorth: mean recall@10 = 0.9469 ndcg@10 = 0.7348 (exact 0.7423) 1@10 = 1.0000 mrr@10 = 0.7625 relrecall@10 = 0.6004 survival/stage = [0.996, 0.996, 0.996, 0.947] funnel p50 = 60.2 ms p95 = 60.6 ms p99 = 61.0 ms mean = 60.1 ms over 799 queries, 664 B/doc, RSS = 4305 MiB
+PBQ Quality fp16/fp8/tq4mse/tq4mse: mean recall@10 = 0.9523 ndcg@10 = 0.7389 (exact 0.7423) 1@10 = 1.0000 mrr@10 = 0.7731 relrecall@10 = 0.6009 survival/stage = [0.996, 0.996, 0.996, 0.952] funnel p50 = 62.1 ms p95 = 62.9 ms p99 = 63.3 ms mean = 62.1 ms over 799 queries, 656 B/doc, RSS = 4305 MiB
+PBQ Balanced384 fp8/tq4/tq3/tq2-prodorth: mean recall@10 = 0.8837 ndcg@10 = 0.7262 (exact 0.7423) 1@10 = 1.0000 mrr@10 = 0.7520 relrecall@10 = 0.5933 survival/stage = [0.996, 0.995, 0.995, 0.884] funnel p50 = 69.3 ms p95 = 70.2 ms p99 = 70.7 ms mean = 69.3 ms over 799 queries, 384 B/doc, RSS = 4305 MiB
+PBQ Balanced fp8/tq4mse/tq3mse/tq2mse: mean recall@10 = 0.8986 ndcg@10 = 0.7317 (exact 0.7423) 1@10 = 1.0000 mrr@10 = 0.7654 relrecall@10 = 0.5907 survival/stage = [0.996, 0.996, 0.996, 0.899] funnel p50 = 64.0 ms p95 = 64.5 ms p99 = 64.8 ms mean = 64.0 ms over 799 queries, 372 B/doc, RSS = 4305 MiB
+PBQ Balanced384 fp8/tq4G/tq3G/tq2G-prodgauss: mean recall@10 = 0.8335 ndcg@10 = 0.7179 (exact 0.7423) 1@10 = 0.9987 mrr@10 = 0.7525 relrecall@10 = 0.5743 survival/stage = [0.996, 0.995, 0.995, 0.834] funnel p50 = 103.0 ms p95 = 103.8 ms p99 = 104.2 ms mean = 103.0 ms over 799 queries, 384 B/doc, RSS = 4305 MiB
+PBQ Compact304 tq4/tq3/tq3/tq2-prodorth: mean recall@10 = 0.8658 ndcg@10 = 0.7244 (exact 0.7423) 1@10 = 1.0000 mrr@10 = 0.7544 relrecall@10 = 0.5863 survival/stage = [0.988, 0.987, 0.987, 0.866] funnel p50 = 643.3 ms p95 = 644.6 ms p99 = 646.3 ms mean = 643.4 ms over 799 queries, 304 B/doc, RSS = 4305 MiB
+PBQ Compact tq4mse/tq3mse/tq3mse/tq2mse: mean recall@10 = 0.8812 ndcg@10 = 0.7267 (exact 0.7423) 1@10 = 1.0000 mrr@10 = 0.7626 relrecall@10 = 0.5839 survival/stage = [0.991, 0.990, 0.990, 0.881] funnel p50 = 555.8 ms p95 = 556.4 ms p99 = 556.7 ms mean = 555.8 ms over 799 queries, 288 B/doc, RSS = 4305 MiB
+PBQ TQ3tail416 fp8/tq4/tq3/tq3-prodorth: mean recall@10 = 0.9094 ndcg@10 = 0.7352 (exact 0.7423) 1@10 = 1.0000 mrr@10 = 0.7662 relrecall@10 = 0.5962 survival/stage = [0.996, 0.995, 0.995, 0.909] funnel p50 = 77.2 ms p95 = 78.0 ms p99 = 78.5 ms mean = 77.2 ms over 799 queries, 416 B/doc, RSS = 4305 MiB
+PBQ TQ3tail fp8/tq4mse/tq3mse/tq3mse: mean recall@10 = 0.9168 ndcg@10 = 0.7375 (exact 0.7423) 1@10 = 1.0000 mrr@10 = 0.7716 relrecall@10 = 0.5945 survival/stage = [0.996, 0.996, 0.996, 0.917] funnel p50 = 61.6 ms p95 = 61.9 ms p99 = 62.2 ms mean = 61.5 ms over 799 queries, 404 B/doc, RSS = 4305 MiB
+PBQ Balanced384 prodorth seed2000: mean recall@10 = 0.8847 ndcg@10 = 0.7311 (exact 0.7423) 1@10 = 1.0000 mrr@10 = 0.7708 relrecall@10 = 0.5927 survival/stage = [0.996, 0.995, 0.995, 0.885] funnel p50 = 69.1 ms p95 = 70.0 ms p99 = 70.4 ms mean = 69.1 ms over 799 queries, 384 B/doc, RSS = 4305 MiB
+PBQ Balanced mse seed2000: mean recall@10 = 0.9026 ndcg@10 = 0.7354 (exact 0.7423) 1@10 = 1.0000 mrr@10 = 0.7700 relrecall@10 = 0.5929 survival/stage = [0.996, 0.995, 0.995, 0.903] funnel p50 = 60.4 ms p95 = 60.8 ms p99 = 61.0 ms mean = 60.3 ms over 799 queries, 372 B/doc, RSS = 4305 MiB
+PBQ Balanced384 prodorth cuts500/50: mean recall@10 = 0.8777 ndcg@10 = 0.7245 (exact 0.7423) 1@10 = 0.9987 mrr@10 = 0.7518 relrecall@10 = 0.5858 survival/stage = [0.972, 0.970, 0.970, 0.878] funnel p50 = 58.3 ms p95 = 58.8 ms p99 = 59.0 ms mean = 58.3 ms over 799 queries, 384 B/doc, RSS = 4305 MiB
+PBQ uniform tq3-prodorth: mean recall@10 = 0.8443 ndcg@10 = 0.7169 (exact 0.7423) 1@10 = 0.9925 mrr@10 = 0.7579 relrecall@10 = 0.5748 survival/stage = [0.950, 0.948, 0.948, 0.844] funnel p50 = 552.6 ms p95 = 553.6 ms p99 = 554.9 ms mean = 552.6 ms over 799 queries, 320 B/doc, RSS = 4305 MiB
+ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1981 filtered out; finished in 2123.17s
+
+=== PBQ EN exit:0 2026-12-13T17:18:19+03:00 ===
+PBQ-CHAIN-DONE

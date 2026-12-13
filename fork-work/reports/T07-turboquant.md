@@ -339,3 +339,65 @@ MSE blocks + exact/FP8 rerank stage is the candidate to measure
 next, together with the 416 B TQ3-tail variant and latency
 p50/p95/p99. Format still not frozen. Raw:
 `reports/raw/T07/retro-{ru,en}250k.log`.
+
+### Extended PBQ matrix on MIRACL dumps (release)
+
+Blocks 128/128/256/256, prefix-cosine funnel, cuts 2000/200 unless
+noted. `prodorth` = legacy orthogonal-QJL Prod (FastTQ),
+`prodgauss` = paper Gaussian-QJL Prod, `mse` = MSE-only blocks.
+Bytes charge payload + per-block norms (Prod +8 B/block, MSE +4).
+Prod-headed presets' latency is inflated by per-doc query rotation
+in the harness `estimate_dot` (see §4); FP8/FP16-headed presets
+(~60 ms) are the comparable baseline. Exact references: RU
+NDCG 0.8488 / MRR 0.8618 / rel-recall 0.6795; EN 0.7423 / 0.7755 /
+0.6044. 1@10 = 1.0000 for nearly all presets (non-discriminating).
+
+| Preset | B/doc | RU recall | RU NDCG | RU p50 ms | EN recall | EN NDCG | EN p50 ms |
+|---|---|---|---|---|---|---|---|
+| fp16/fp8/tq4/tq2 prodorth | 600 | 0.9220 | 0.8420 | 62.8 | 0.9013 | 0.7308 | 61.6 |
+| Quality prodorth | 664 | 0.9560 | 0.8493 | 62.6 | 0.9469 | 0.7348 | 60.2 |
+| Quality mse | 656 | 0.9612 | 0.8499 | 64.8 | 0.9523 | 0.7389 | 62.1 |
+| Balanced prodorth | 384 | 0.9083 | 0.8391 | 63.0 | 0.8837 | 0.7262 | 69.3 |
+| Balanced mse | 372 | 0.9196 | 0.8421 | 65.3 | 0.8986 | 0.7317 | 64.0 |
+| Balanced prodgauss | 384 | 0.8645 | 0.8277 | 106.5 | 0.8335 | 0.7179 | 103.0 |
+| Compact prodorth | 304 | 0.8914 | 0.8360 | 655 | 0.8658* | 0.7244* | 667* |
+| Compact mse | 288 | 0.9030 | 0.8354 | 564 | 0.8812 | 0.7267 | 556 |
+| TQ3tail prodorth | 416 | 0.9255 | 0.8456 | 78.4 | 0.9094 | 0.7352 | 77.2 |
+| TQ3tail mse | 404 | 0.9343 | 0.8455 | 73.5 | 0.9168 | 0.7375 | 61.6 |
+| Balanced prodorth seed2000 | 384 | 0.9056 | 0.8378 | 60.6 | 0.8847 | 0.7311 | 69.1 |
+| Balanced mse seed2000 | 372 | 0.9233 | 0.8446 | 65.6 | 0.9026 | 0.7354 | 60.4 |
+| Balanced prodorth cuts500/50 | 384 | 0.9081 | 0.8391 | 59.2 | 0.8777 | 0.7245 | 58.3 |
+| Uniform tq3 prodorth | 320 | 0.8779 | 0.8342 | 565 | 0.8443 | 0.7169 | 553 |
+
+*EN Compact prodorth from the earlier run (same preset/seed).
+
+Findings:
+
+- **MSE blocks dominate Prod at every budget on both languages**:
+  Quality +0.005/+0.005 recall, Balanced +0.011/+0.015, Compact
+  +0.012/+0.015, TQ3tail +0.009/+0.007 — at *fewer* bytes (no gamma
+  field). Paper-Gaussian Prod is worst everywhere (Balanced
+  0.8645/0.8335) and slowest. Same mechanism as the uniform
+  matrix: QJL variance breaks ranking; MSE shrinkage does not.
+  PBQ default codec = MSE blocks (Prod retained for IP-estimation
+  uses where unbiasedness matters, per Thm. 2).
+- TQ3 tail is worth its 32 B: mse twins Balanced→TQ3tail gain
+  +0.0147 RU / +0.0182 EN recall, NDCG +0.0034/+0.0058.
+- Seed stability: second seed base moves Balanced recall by
+  −0.003..+0.004 (RU) and +0.001..+0.004 (EN).
+- Cuts 500/50 vs 2000/200: RU −0.0002 recall (free), EN −0.006
+  (stage-0 FP8 survival 0.996→0.972 binds). Keep 2000/200 default;
+  500/50 acceptable when stage-0 is FP16 (survival 0.999).
+- Survival loss remains concentrated in the last stage in every
+  preset (≥0.979 through stage 2 except uniform/gauss heads).
+- Pareto picks: Balanced-mse 372 B (0.9196/0.8986 recall,
+  NDCG 0.8421/0.7317) and TQ3tail-mse 404 B (0.9343/0.9168,
+  0.8455/0.7375); Quality-mse 656 B for max quality. Latency
+  work (§4: per-block PreparedQuery + packed ADC) targets the
+  ~60 ms FP8-head funnel; TQ-headed 550–670 ms is a harness
+  artifact of per-doc query rotation, not a codec property.
+
+Raw: `reports/raw/T07/T07-pbq-{ru,en}250k-ext.log`
+(14 presets each, RU 3,350 s / EN 2,123 s release single-thread
+funnel; exact tops parallel). Test in `91e840a02b`.
+
