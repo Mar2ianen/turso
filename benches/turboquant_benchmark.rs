@@ -7,7 +7,7 @@ use criterion::{black_box, criterion_group, criterion_main, Criterion, Throughpu
 
 use turso_core::vector::operations::distance_dot::vector_distance_dot;
 use turso_core::vector::turboquant::{
-    RotationKind, TurboQuantCodec, TurboQuantConfig, TurboQuantMode,
+    QjlKind, RotationKind, TurboQuantCodec, TurboQuantConfig, TurboQuantMode,
 };
 use turso_core::vector::vector_types::Vector;
 
@@ -44,6 +44,8 @@ fn bench_turboquant(criterion: &mut Criterion) {
                     mode: TurboQuantMode::InnerProduct,
                     seed: 7,
                     rotation: RotationKind::Hadamard,
+                    // Legacy FastTQ estimator, as originally benched.
+                    qjl: QjlKind::Orthogonal,
                 },
             )
             .unwrap();

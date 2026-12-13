@@ -289,10 +289,14 @@ mod tests {
         let v1_f8 = vector_convert(v1, VectorType::Float8).unwrap();
         let v2_f32 = Vector::from_f32(v2_slice);
         let d_mixed = vector_distance_dot(&v1_f8, &v2_f32).unwrap();
+        // Reversed operand order (Float32 x Float8) must take the
+        // symmetric dispatch arm and match the same dequantized dot.
+        let d_mixed_rev = vector_distance_dot(&v2_f32, &v1_f8).unwrap();
         let v1_deq = vector_convert(v1_f8, VectorType::Float32Dense).unwrap();
         let v2 = v2_f32;
         let d_deq = vector_distance_dot(&v1_deq, &v2).unwrap();
-        (d_mixed.is_nan() && d_deq.is_nan()) || (d_mixed - d_deq).abs() < 1e-3
+        ((d_mixed.is_nan() && d_deq.is_nan()) || (d_mixed - d_deq).abs() < 1e-3)
+            && ((d_mixed_rev.is_nan() && d_deq.is_nan()) || (d_mixed_rev - d_deq).abs() < 1e-3)
     }
 
     /// Float1Bit dot distance matches dequantized ±1 Float32 dot distance.
