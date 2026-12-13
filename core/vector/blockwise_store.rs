@@ -591,8 +591,8 @@ impl BlockwiseStore {
         }
         let dims = get_u32(data, 20) as usize;
         let rows = get_u64(data, 24) as usize;
-        if dims == 0 {
-            return Err(StoreError::InvalidLayout("dims is zero"));
+        if dims == 0 || dims > (1 << 20) {
+            return Err(StoreError::InvalidLayout("dims out of range"));
         }
         // Footer before layout checks that index into sections.
         let flen = data.len();
@@ -711,6 +711,14 @@ impl BlockwiseStore {
         }
         if blocks.first().is_none_or(|b| b.kind != BlockKind::Fp8Head) {
             return Err(StoreError::InvalidLayout("first block must be FP8 head"));
+        }
+        // Exactly one FP8 head (first) and at most one Ids block:
+        // duplicates would desync segment offsets / rowid mapping.
+        if blocks[1..].iter().any(|b| b.kind == BlockKind::Fp8Head) {
+            return Err(StoreError::InvalidLayout("duplicate FP8 head block"));
+        }
+        if blocks.iter().filter(|b| b.kind == BlockKind::Ids).count() > 1 {
+            return Err(StoreError::InvalidLayout("duplicate ids block"));
         }
         // Sections must not overlap each other, the descriptor
         // table, or the footer.

@@ -1042,7 +1042,7 @@ mod simd_lib_backend {
         // beyond |q| <= 63: preserve the scalar dispatcher's
         // any-length/any-value semantics outside the proved range.
         if bytes.len() != 128 || qint.len() != 128 || !qint.iter().all(|x| (-63..=63).contains(x)) {
-            return super::fp8_dot_int_scalar(bytes, qint);
+            return turso_vector_simd::u8_i8_dot(bytes, qint);
         }
         attuned!(
             fp8_dot_int(bytes, qint),
