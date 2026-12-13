@@ -1,0 +1,33 @@
+=== RETRO EN start 2026-12-13T14:42:45+03:00 ===
+
+running 1 test
+test vector::turboquant::tests::turboquant_retrieval_eval ... RETRO dims=768 rows=257891 queries=799 eval=799
+RETRO exact computed in 19.0s
+RETRO fp32-exact: recall@10=1.0000 1@10=1.0000 ndcg@10=0.7423 mrr@10=0.7755 relrecall@10=0.6044 bytes/doc=3072 time=0.0s
+RETRO fp16: recall@10=0.9997 1@10=1.0000 ndcg@10=0.7422 mrr@10=0.7755 relrecall@10=0.6043 bytes/doc=1536 time=20.1s
+RETRO fp8-minmax: recall@10=0.9861 1@10=1.0000 ndcg@10=0.7425 mrr@10=0.7746 relrecall@10=0.6061 bytes/doc=776 time=19.8s
+RETRO scalar-q4: recall@10=0.8436 1@10=0.9987 ndcg@10=0.7256 mrr@10=0.7555 relrecall@10=0.5837 bytes/doc=392 time=19.8s
+RETRO tq-mse2-haar encode_s=17.5
+RETRO tq-mse2-haar: recall@10=0.8163 1@10=0.9962 ndcg@10=0.7146 mrr@10=0.7445 relrecall@10=0.5730 bytes/doc=196 time=209.2s
+RETRO tq-mse3-haar encode_s=17.7
+RETRO tq-mse3-haar: recall@10=0.8807 1@10=1.0000 ndcg@10=0.7323 mrr@10=0.7653 relrecall@10=0.5903 bytes/doc=292 time=288.8s
+RETRO tq-mse4-haar encode_s=18.0
+RETRO tq-mse4-haar: recall@10=0.9259 1@10=1.0000 ndcg@10=0.7399 mrr@10=0.7743 relrecall@10=0.5979 bytes/doc=388 time=371.8s
+RETRO tq-prod2-orig encode_s=61.9
+RETRO tq-prod2-orig: recall@10=0.6865 1@10=0.9737 ndcg@10=0.6632 mrr@10=0.7095 relrecall@10=0.5100 bytes/doc=200 time=272.6s
+RETRO tq-prod3-orig encode_s=62.2
+RETRO tq-prod3-orig: recall@10=0.7936 1@10=0.9975 ndcg@10=0.7084 mrr@10=0.7434 relrecall@10=0.5692 bytes/doc=296 time=341.6s
+RETRO tq-prod4-orig encode_s=62.4
+RETRO tq-prod4-orig: recall@10=0.8804 1@10=1.0000 ndcg@10=0.7314 mrr@10=0.7661 relrecall@10=0.5942 bytes/doc=392 time=421.2s
+RETRO tq-prod3-orig-seed8 encode_s=61.8
+RETRO tq-prod3-orig-seed8: recall@10=0.7935 1@10=0.9937 ndcg@10=0.7076 mrr@10=0.7416 relrecall@10=0.5641 bytes/doc=296 time=337.7s
+RETRO fasttq3-had-orth encode_s=1.7
+RETRO fasttq3-had-orth: recall@10=0.8962 1@10=1.0000 ndcg@10=0.7317 mrr@10=0.7628 relrecall@10=0.5962 bytes/doc=392 time=371.3s
+RETRO fasttq3-had-gauss encode_s=17.8
+RETRO fasttq3-had-gauss: recall@10=0.8190 1@10=0.9987 ndcg@10=0.7149 mrr@10=0.7502 relrecall@10=0.5733 bytes/doc=360 time=357.0s
+ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1981 filtered out; finished in 3059.92s
+
+=== RETRO EN exit:0 2026-12-13T15:33:45+03:00 ===
+RETRO-CHAIN-DONE

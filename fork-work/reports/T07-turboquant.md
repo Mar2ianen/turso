@@ -283,3 +283,59 @@ still not frozen. Next slices: retrieval matrix on the MIRACL dumps
 budgets, multiple seeds), PBQ variants incl. the 416 B TQ3-tail
 preset, full metric set (1@k, MRR, relevance recall, latency
 p50/p95/p99), then PreparedQuery optimization and storage design.
+
+Independent review (2026-12-13, subagent on `2b0cab6356`): core
+formulas confirmed correct; findings fixed in `c1fe3c6199` — bench
+compile break from the new `qjl` field, oracle independence
+(regenerate matrices from constructors, cover orthogonal path),
+Thm. 2 bound scoped to Haar configs, tighter `validate_code`
+(norm-pair consistency, padding bits), legacy scale now uses the
+residual transform's own output dims. `PreparedQuery` rotations
+added in `7ea3b692e3` (bitwise-identical estimates asserted).
+
+### Retrieval matrix on MIRACL dumps (uniform full-vector, release)
+
+Test `turboquant_retrieval_eval`, all 1,252 RU / 799 EN queries,
+6-thread scoring. Bytes charge payload + stored norms.
+Exact references: RU NDCG@10 0.8488, MRR 0.8618, rel-recall 0.6795;
+EN 0.7423 / 0.7755 / 0.6044. 1@10 saturates (≈1.0 everywhere) and
+does not discriminate; recall/NDCG do.
+
+| Config | B/doc | RU recall | RU NDCG | EN recall | EN NDCG |
+|---|---|---|---|---|---|
+| FP16 | 1536 | 0.9992 | 0.8488 | 0.9997 | 0.7422 |
+| FP8-minmax | 776 | 0.9914 | 0.8491 | 0.9861 | 0.7425 |
+| Scalar Q4 | 392 | 0.8841 | 0.8343 | 0.8436 | 0.7256 |
+| TQ-MSE b2 Haar | 196 | 0.8511 | 0.8206 | 0.8163 | 0.7146 |
+| TQ-MSE b3 Haar | 292 | 0.9026 | 0.8381 | 0.8807 | 0.7323 |
+| TQ-MSE b4 Haar | 388 | 0.9387 | 0.8481 | 0.9259 | 0.7399 |
+| TQ-Prod b2 orig | 200 | 0.7538 | 0.7718 | 0.6865 | 0.6632 |
+| TQ-Prod b3 orig | 296 | 0.8369 | 0.8164 | 0.7936 | 0.7084 |
+| TQ-Prod b3 seed8 | 296 | 0.8374 | 0.8155 | 0.7935 | 0.7076 |
+| TQ-Prod b4 orig | 392 | 0.9073 | 0.8365 | 0.8804 | 0.7314 |
+| FastTQ b3 Had+Orth | 392 | 0.9170 | 0.8431 | 0.8962 | 0.7317 |
+| FastTQ b3 Had+Gauss | 360 | 0.8592 | 0.8260 | 0.8190 | 0.7149 |
+
+Findings (honest negatives included):
+
+- Original Prod is consistently **worse than MSE at the same total
+  bits** for ranking (b3: 0.837/0.794 vs 0.903/0.881 recall at
+  ~equal bytes), on both languages; seed variation is negligible
+  (Δ≤0.001). Thm. 2 unbiasedness optimizes IP *estimation error*,
+  but QJL variance breaks top-10 selection while MSE shrinkage is
+  largely rank-preserving. The paper's §4.1 framing (IP error vs
+  bounds) does not transfer to retrieval recall directly.
+- Gaussian QJL also loses to legacy orthogonal QJL under Hadamard
+  MSE on these dense real embeddings (0.859 vs 0.917 RU) — same
+  variance mechanism; the sparse counterexample is the orthogonal
+  path's failure mode, dense-real is Gaussian's.
+- MSE b4 (388 B) reaches exact-level NDCG on RU (0.8481 vs 0.8488)
+  and near-exact on EN; FP8-minmax (776 B) is recall ≥0.986.
+- Encode cost (261k docs, 6 threads): Haar MSE ~18 s, Haar Prod
+  ~63 s (extra S matvec), Hadamard ~2 s. Scoring dominates.
+
+Implication for PBQ: per-block Prod may be the wrong default;
+MSE blocks + exact/FP8 rerank stage is the candidate to measure
+next, together with the 416 B TQ3-tail variant and latency
+p50/p95/p99. Format still not frozen. Raw:
+`reports/raw/T07/retro-{ru,en}250k.log`.
