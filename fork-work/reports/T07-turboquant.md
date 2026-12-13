@@ -217,3 +217,69 @@ Raw logs: `reports/raw/T07/T07-pbq-ru250k.log`,
 `T07-embed-en250k.log`, bench scripts alongside. Dumps stay on the
 station (`/srv/storage/research/work/miracl-{ru,en}250k-gguf768/`,
 ~800 MB each); prefixes/quants derive from them without re-inference.
+
+Dump provenance (SHA256, 2026-12-13; files unchanged since):
+RU corpus.bin `004ea30a…`, query.bin `7dbf9c88…`, qrels.tsv
+`cd4cb362…`; EN corpus.bin `29d6dbd2…`, query.bin `7a6f8b5a…`,
+qrels.tsv `633381b0…` (full hashes in
+`reports/raw/T07/T07-dump-sha256.txt`).
+
+## Paper fidelity audit (arXiv:2504.19874v1) and original implementation
+
+Formula map (paper → code in `core/vector/turboquant.rs`):
+
+- Alg. 1 / Thm. 1 (MSE): Pi rotation (`Rotation::apply`), per-coordinate
+  Lloyd-Max on the Beta marginal of Lemma 1,
+  f_X(x) ∝ (1−x²)^((d−3)/2) on (−1,1) for unit vectors. The codec
+  stores ||x|| and quantizes y·√D/||x|| against the scaled codebook
+  on (−√D, √D) — identical for unit vectors, exact generalization
+  otherwise. Dequantize via Piᵀ. Distortions measured (Haar, 384-d,
+  32 unit vectors): b=1..4 → 0.365/0.120/0.035/0.0096 vs paper
+  0.36/0.117/0.03/0.009. Codebook centroids at 768-d: b=1 ±0.798
+  (paper ±√(2/π)); b=2 ±0.451/±1.507 (paper ±0.453/±1.51).
+- Alg. 2 / Thm. 2 (Prod): MSE at b−1 bits, residual r, γ=||r||,
+  QJL=sign(Sr), S i.i.d. N(0,1) **not** orthogonalized (Def. 1),
+  DeQuant_prod = x̂_mse + √(π/2)/d·γ·SᵀQJL, IP estimator
+  ⟨q,x̂⟩ + √(π/2)·γ/d·⟨Sq,QJL⟩. At b=1 the MSE stage is null.
+  Haar Pi + Gaussian S is the paper construction; Thm. 2 applies.
+- FastTQ: Hadamard Pi ± either QJL kind. Orthogonal S with
+  1/√D scaling (legacy) is kept only as a comparison point.
+
+Deviations found in the pre-existing code and fixed in `2b0cab6356`:
+(1) QJL used an *orthogonal* residual transform with 1/√D scaling —
+not the paper construction; (2) b=1 unsupported; (3) truncated or
+oversized code payloads were silently zero-read (now
+`MalformedCode`, incl. negative/NaN stored norms); (4) Lloyd-Max ran
+a fixed 50 iterations (now to convergence, <1e-12 movement).
+
+Measured verification (release tests, 14/14 pass, clippy clean):
+
+- Haar = sign-corrected QR: max |lower triangle of QᵀG| = 9.2e-8,
+  min R diagonal > 0, max |QᵀQ−I| = 3.4e-8 (64-d).
+- Gaussian S: entry mean −0.004, var 0.995, ||SᵀS/d−I||_F = 11.3
+  (orthogonal would be ~0).
+- Multi-seed fixed-pair unbiasedness (48 seeds redraw Pi and S,
+  aligned/orthogonal/mid pairs, dims=128): Gaussian-QJL bias
+  ≤0.011 in all 15 pair×config cells (within 3.5 Monte-Carlo SE);
+  empirical variance ≤ Thm. 2 bound √3π²/d/4^b everywhere
+  (worst cell ratio 0.94 before slack).
+- Hadamard-QJL counterexample reproduced: for x=q=e₁ at b=1,
+  Hadamard+orthogonal estimates ≡ √(π/2) ≈ 1.253 for every seed
+  (flat ±1/√d image ⇒ ⟨Sq,sign(Sr)⟩=√d deterministically), while
+  Haar+Gaussian and Hadamard+Gaussian means ≈1.000±0.01 and
+  Haar+orthogonal ≈0.998. The fault is in Hadamard S, isolated from
+  the MSE stage. Dense vectors hide this (Hadamard spreads them);
+  sparse/axis residuals break it.
+- One existing assertion was corrected, not fitted: the paper does
+  not claim QJL beats stage-1-only RMSE on random pairs — it trades
+  biased shrinkage for variance (measured Gaussian IP RMSE 0.0194
+  vs stage-1 0.0147 at 384-d, with slope 1.022 and aligned mean
+  0.9975 vs shrinkage ≈0.88/0.92 before). The test now asserts the
+  Thm. 2 scale plus slope/aligned calibration.
+
+Status: original TurboQuant implemented and unit-verified; format
+still not frozen. Next slices: retrieval matrix on the MIRACL dumps
+(original Prod/MSE vs FastTQ vs FP16/FP8/scalar-Q4 at matched
+budgets, multiple seeds), PBQ variants incl. the 416 B TQ3-tail
+preset, full metric set (1@k, MRR, relevance recall, latency
+p50/p95/p99), then PreparedQuery optimization and storage design.

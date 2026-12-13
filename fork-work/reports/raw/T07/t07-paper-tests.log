@@ -1,0 +1,24 @@
+   Compiling turso_core v0.9.0-pre.8 (/home/arch/turso-work/wt/t07-turboquant/core)
+    Finished `release` profile [optimized + debuginfo] target(s) in 1m 32s
+     Running unittests lib.rs (/srv/storage/research/cargo-target/release/deps/turso_core-e628401bc41822fd)
+
+running 16 tests
+test vector::turboquant::tests::gaussian_qjl_matrix_properties ... ok
+test vector::turboquant::tests::haar_qr_sign_convention ... ok
+test vector::turboquant::tests::hadamard_qjl_sparse_counterexample ... ok
+test vector::turboquant::tests::inner_product_estimator_bias ... ok
+test vector::turboquant::tests::malformed_and_edge_cases ... ok
+test vector::turboquant::tests::mse_distortion_matches_theorem1 ... ok
+test vector::turboquant::tests::mse_ordering_by_bits ... ok
+test vector::turboquant::tests::multiseed_ip_unbiased_and_bounded ... ok
+test vector::turboquant::tests::oracle_differential_encode_decode_ip ... ok
+test vector::turboquant::tests::pack_unpack_property ... ok
+test vector::turboquant::tests::packed_lengths_and_determinism ... ok
+test vector::turboquant::tests::paper_codebook_centroids ... ok
+test vector::turboquant::tests::progressive_blockwise_eval ... ignored, needs external corpus dump via PBQ_CORPUS_DIR
+test vector::turboquant::tests::rejects_invalid_inputs ... ok
+test vector::turboquant::tests::rotation_roundtrip_and_norm_preservation ... ok
+test vector::turboquant::tests::turboquant_corpus_eval ... ignored, needs external corpus dump via TURBOQUANT_CORPUS_DIR
+
+test result: ok. 14 passed; 0 failed; 2 ignored; 0 measured; 1964 filtered out; finished in 3.45s
+

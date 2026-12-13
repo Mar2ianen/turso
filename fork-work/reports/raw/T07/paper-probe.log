@@ -1,0 +1,40 @@
+   Compiling turso_core v0.9.0-pre.8 (/home/arch/turso-work/wt/t07-turboquant/core)
+    Finished `release` profile [optimized + debuginfo] target(s) in 1m 43s
+     Running unittests lib.rs (/srv/storage/research/cargo-target/release/deps/turso_core-e628401bc41822fd)
+
+running 1 test
+test vector::turboquant::tests::paper_probe ... codebook768 b=1: [-0.7981447111443203, 0.7981447111443188]
+codebook768 b=2: [-1.5067766691074085, -0.4513794893165617, 0.45137948931656136, 1.50677666910741]
+codebook768 b=3: [-2.1396931923576528, -1.3326555497669383, -0.7475858217773582, -0.24199318015425586, 0.24199318015425586, 0.7475858217773583, 1.3326555497669375, 2.139693192357637]
+codebook768 b=4: [-2.6853940420548503, -2.0198421692949613, -1.568415721752529, -1.2082376829316852, -0.8984424500940758, -0.6204560107191995, -0.3634581280151187, -0.11951948078830357, 0.11951948078830364, 0.36345812801511873, 0.6204560107191992, 0.8984424500940763, 1.208237682931685, 1.568415721752528, 2.019842169294963, 2.6853940420548503]
+haar64: max|Q^T G lower|=9.24e-8 min R diag=0.3334 max|Q^TQ-I|=3.38e-8
+gaussS128: entry mean=-0.0042 var=0.9953 ||S^TS/d-I||_F=11.28
+mse-distortion haar384 b=1: 0.3648
+mse-distortion haar384 b=2: 0.1195
+mse-distortion haar384 b=3: 0.0352
+mse-distortion haar384 b=4: 0.0096
+pair aligned haar+gauss b1: truth=1.0000 mean=0.9977 bias=-0.0023 std=0.0703 var=4.94e-3 thm2bound=3.34e-2
+pair orthogonal haar+gauss b1: truth=-0.0000 mean=-0.0112 bias=-0.0112 std=0.1192 var=1.42e-2 thm2bound=3.34e-2
+pair mid haar+gauss b1: truth=0.6000 mean=0.5897 bias=-0.0103 std=0.1056 var=1.11e-2 thm2bound=3.34e-2
+pair aligned haar+gauss b2: truth=1.0000 mean=0.9921 bias=-0.0079 std=0.0573 var=3.28e-3 thm2bound=8.35e-3
+pair orthogonal haar+gauss b2: truth=-0.0000 mean=0.0038 bias=0.0038 std=0.0737 var=5.43e-3 thm2bound=8.35e-3
+pair mid haar+gauss b2: truth=0.6000 mean=0.5983 bias=-0.0017 std=0.0570 var=3.25e-3 thm2bound=8.35e-3
+pair aligned haar+gauss b3: truth=1.0000 mean=0.9976 bias=-0.0024 std=0.0409 var=1.68e-3 thm2bound=2.09e-3
+pair orthogonal haar+gauss b3: truth=-0.0000 mean=0.0084 bias=0.0084 std=0.0383 var=1.46e-3 thm2bound=2.09e-3
+pair mid haar+gauss b3: truth=0.6000 mean=0.6052 bias=0.0052 std=0.0357 var=1.27e-3 thm2bound=2.09e-3
+pair aligned haar+gauss b4: truth=1.0000 mean=0.9967 bias=-0.0033 std=0.0222 var=4.93e-4 thm2bound=5.22e-4
+pair orthogonal haar+gauss b4: truth=-0.0000 mean=0.0033 bias=0.0033 std=0.0200 var=3.99e-4 thm2bound=5.22e-4
+pair mid haar+gauss b4: truth=0.6000 mean=0.6007 bias=0.0007 std=0.0203 var=4.13e-4 thm2bound=5.22e-4
+pair aligned haar+orth b3: truth=1.0000 mean=0.9977 bias=-0.0023 std=0.0225 var=5.06e-4 thm2bound=2.09e-3
+pair orthogonal haar+orth b3: truth=-0.0000 mean=0.0034 bias=0.0034 std=0.0255 var=6.49e-4 thm2bound=2.09e-3
+pair mid haar+orth b3: truth=0.6000 mean=0.6013 bias=0.0013 std=0.0225 var=5.06e-4 thm2bound=2.09e-3
+pair aligned had+gauss b3: truth=1.0000 mean=1.0027 bias=0.0027 std=0.0351 var=1.23e-3 thm2bound=2.09e-3
+pair orthogonal had+gauss b3: truth=-0.0000 mean=0.0038 bias=0.0038 std=0.0385 var=1.48e-3 thm2bound=2.09e-3
+pair mid had+gauss b3: truth=0.6000 mean=0.6047 bias=0.0047 std=0.0376 var=1.41e-3 thm2bound=2.09e-3
+pair aligned had+orth b3: truth=1.0000 mean=0.9970 bias=-0.0030 std=0.0198 var=3.92e-4 thm2bound=2.09e-3
+pair orthogonal had+orth b3: truth=-0.0000 mean=-0.0031 bias=-0.0031 std=0.0248 var=6.14e-4 thm2bound=2.09e-3
+pair mid had+orth b3: truth=0.6000 mean=0.5957 bias=-0.0043 std=0.0198 var=3.94e-4 thm2bound=2.09e-3
+ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1971 filtered out; finished in 3.92s
+
