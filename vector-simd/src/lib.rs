@@ -101,6 +101,10 @@ impl QuantizedQuery8 {
     /// with scale `max|q| / 63` (scale 1.0 for an all-zero or
     /// empty input). Returns `None` when `q.len() > 128`.
     /// Every emitted element satisfies `|v| <= 63` by clamping.
+    /// Non-finite lanes saturate (NaN → 0, ±Inf → ±63) and are
+    /// excluded from the scale maximum; callers that must reject
+    /// non-finite queries check before calling (the blockwise
+    /// store does, via `StoreError::NonFiniteInput`).
     pub fn quantize_i8_63(q: &[f32]) -> Option<(Self, f64)> {
         if q.len() > 128 {
             return None;
@@ -124,6 +128,7 @@ impl QuantizedQuery8 {
     }
 
     /// Wrap an existing array, checking the `|v| <= 63` invariant.
+    /// (`-128` is rejected: range check, no `abs()` overflow.)
     pub fn try_from_i8(v: [i8; 128]) -> Option<Self> {
         if v.iter().any(|x| !(-63..=63).contains(x)) {
             return None;
@@ -198,8 +203,10 @@ pub fn u8_i8_dot_128(bytes: &[u8; 128], q: &QuantizedQuery8) -> i32 {
 }
 
 /// u8×i8 dot over arbitrary-length slices, zip-to-shorter
-/// semantics. Exact i32 accumulation for all i8 inputs (no
-/// saturation assumptions on this path).
+/// semantics. Accumulation is i64-wide internally (exact for
+/// every physically realizable length; saturates only beyond
+/// ~66k max-magnitude elements — see `u8_i8_dot_scalar_wide`).
+/// No saturation assumptions on this path.
 pub fn u8_i8_dot(bytes: &[u8], q: &[i8]) -> i32 {
     let n = bytes.len().min(q.len());
     u8_i8_dot_scalar_wide(&bytes[..n], &q[..n])
