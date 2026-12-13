@@ -1,0 +1,5 @@
+dict 112640 B, records 2260410
+PERRECORD dict110K zstd-3: comp=99759814 (0.656x) adaptive=91634314 (0.602x) raw-kept=1134761/2260410 in 2.8s
+PERRECORD dict110K zstd-5: comp=111198532 (0.731x) adaptive=100423877 (0.660x) raw-kept=1322149/2260410 in 3.4s
+CHUNKED64KiB lenprefixed zstd-3: 57437536 B + 19672 table (0.378x of raw texts) in 1.1s
+DONE

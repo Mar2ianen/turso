@@ -480,3 +480,41 @@ stage-0 cost). Executor: blocked top-K + int-dot stage 0
 (4.2–4.4 ms measured on Balanced; TQ3tail stage-0 is identical
 in structure). Raw: `reports/raw/T07/fast2-{ru,en}250k.log`.
 
+TQ3tail int-dot subsequently measured directly: RU p50 4.4 ms
+(ΔNDCG −0.0008), EN 4.2 ms (Δ +0.0002) — the stage-0 caveat is
+closed. Stage-0 read volume per query over 261k rows is
+261280×140 B = 36.6 MB (codes+alpha+shift+normsq), plus ~0.5 MB
+of tail blocks for the 2000-doc shortlist (~37 MB total), not
+33 MB (codes only).
+
+### Persistent block-major store v1 (04e7044fee)
+
+`core/vector/blockwise_store.rs`: versioned file format
+(`PBQSTOR` v1, 64 B header, 44 B/block descriptors, SoA sections
+per block, CRC32 footer), atomic publish (tmp + fsync + rename +
+dir fsync), reader validating magic/version/layout/section
+arithmetic/CRC (corruption = error, never panic). Scan reuses the
+promoted core kernels (`fp8_dot`/`fp8_dot_int`/`extract` moved
+from the test prototype to the turboquant module, 7ff7eb54a2)
+with blocked int-dot stage 0 over file sections.
+
+Measured end-to-end (env test `blockwise_miracl_eval`, all
+qrel'd queries, store built then reopened from disk):
+
+| Dump | File size | B/row | Build | Recall@10 | NDCG@10 | Scan p50 |
+|---|---|---|---|---|---|---|
+| RU 261,280 | 106,602,496 B | 408.0 | 7.3 s | 0.9346 | 0.8447 | 4.89 ms |
+| EN 257,891 | 105,219,784 B | 408.0 | 7.2 s | 0.9160 | 0.7377 | 4.83 ms |
+
+Quality identical to the in-memory int-dot prototype; scan
+~0.5 ms slower (byte-wise f32 meta parsing, whole-file read —
+lazy section reads/mmap are future work). One real bug found by
+measurement: rebuilding codecs per query (Lloyd-Max solve in the
+constructor) cost ~19 ms/query; codecs are now built once at
+open. Unit tests cover round-trip scan vs brute force,
+determinism, CRC/magic/version/truncation corruption, atomic
+publish with leftover `.tmp`. Scope boundary: standalone store
+file — B-tree/blob integration with snapshot/WAL/MVCC semantics
+is the next slice; the layout maps 1:1 onto future pages.
+Raw: `reports/raw/T07/store-{ru,en}250k.log`.
+

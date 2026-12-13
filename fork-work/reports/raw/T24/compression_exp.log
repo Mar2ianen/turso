@@ -1,0 +1,15 @@
+loaded 2260410 records, raw=152105885 bytes (145.1 MiB) in 5.1s
+joined stream: 154366294 bytes
+STREAM zstd-3: 44799386 B (0.295x) in 0.6s
+STREAM zstd-5: 43551962 B (0.286x) in 1.0s
+STREAM zstd-19: 30615849 B (0.201x) in 48.7s
+CHUNKED 4KiB zstd-3: 69941727 B + 301504 B table = 70243231 B (0.462x, 37688 chunks) in 0.9s
+CHUNKED 16KiB zstd-3: 59983839 B + 75376 B table = 60059215 B (0.395x, 9422 chunks) in 0.7s
+CHUNKED 64KiB zstd-3: 52893719 B + 18848 B table = 52912567 B (0.348x, 2356 chunks) in 0.6s
+CHUNKED 256KiB zstd-3: 49409169 B + 4712 B table = 49413881 B (0.325x, 589 chunks) in 0.6s
+train_dictionary failed: 'list' object cannot be interpreted as an integer
+PERRECORD dict zstd-3: comp=138554364 B (0.911x) adaptive=125264387 B (0.824x) raw-kept records=1816439/2260410 in 3.2s
+PERRECORD dict zstd-5: comp=138035115 B (0.907x) adaptive=124690108 B (0.820x) raw-kept records=1821812/2260410 in 4.2s
+PERRECORD nodict zstd-3 (200k sample x11.3): comp~126740070 B (0.953x) adaptive~112928196 B (0.849x) raw-kept=165435/200000 in 0.3s
+len p50=35 p90=130 p99=598 max=8192 empty=140317
+DONE
