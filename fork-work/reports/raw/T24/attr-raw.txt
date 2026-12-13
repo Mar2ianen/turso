@@ -1,0 +1,22 @@
+== original copy (messages.db) ==
+93968
+22085
+4096
+CREATE TABLE messages (id INTEGER PRIMARY KEY, chat_id INTEGER, text TEXT)
+CREATE TABLE __turso_internal_fts_dir_messages_ru_stem_fts (path TEXT NOT NULL, chunk_no INTEGER NOT NULL, bytes BLOB NOT NULL)
+CREATE INDEX IF NOT EXISTS __turso_internal_fts_dir_messages_ru_stem_fts_key ON __turso_internal_fts_dir_messages_ru_stem_fts USING backing_btree (path, chunk_no, bytes)
+CREATE INDEX messages_ru_stem_fts ON messages USING fts (text) WITH (tokenizer = 'ru_stem')
+2260410|89052317|39.3965329298667|4096
+152105885
+== fresh3 (table only, bulk insert) ==
+49147
+0
+== fresh2 (table+FTS) ==
+88054
+16238
+== nofts (DROP INDEX delta) ==
+93968
+44821
+== vac (post-VACUUM) ==
+88054
+16242
