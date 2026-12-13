@@ -827,9 +827,7 @@ impl TurboQuantCodec {
             // Legacy orthogonal S: sqrt(pi/2)*gamma/sqrt(D)*<Sq,signs>.
             let scale = match **t {
                 ResidualTransform::Gaussian { .. } => 1.0 / self.dims as f64,
-                ResidualTransform::Orthogonal(_) => {
-                    1.0 / (t.output_dims(self.dims) as f64).sqrt()
-                }
+                ResidualTransform::Orthogonal(_) => 1.0 / (t.output_dims(self.dims) as f64).sqrt(),
             };
             estimate +=
                 (std::f64::consts::PI / 2.0).sqrt() * code.residual_norm as f64 * sign_sum * scale;
@@ -1431,15 +1429,39 @@ mod tests {
         let x = pseudo_random_unit(dims, 606);
         let q = pseudo_random_unit(dims, 707);
         let configs: [(RotationKind, QjlKind, TurboQuantMode, u8); 5] = [
-            (RotationKind::Dense, QjlKind::Gaussian, TurboQuantMode::InnerProduct, 3),
-            (RotationKind::Dense, QjlKind::Orthogonal, TurboQuantMode::InnerProduct, 2),
-            (RotationKind::Hadamard, QjlKind::Gaussian, TurboQuantMode::InnerProduct, 4),
-            (RotationKind::Hadamard, QjlKind::Orthogonal, TurboQuantMode::InnerProduct, 1),
-            (RotationKind::Hadamard, QjlKind::Gaussian, TurboQuantMode::Mse, 3),
+            (
+                RotationKind::Dense,
+                QjlKind::Gaussian,
+                TurboQuantMode::InnerProduct,
+                3,
+            ),
+            (
+                RotationKind::Dense,
+                QjlKind::Orthogonal,
+                TurboQuantMode::InnerProduct,
+                2,
+            ),
+            (
+                RotationKind::Hadamard,
+                QjlKind::Gaussian,
+                TurboQuantMode::InnerProduct,
+                4,
+            ),
+            (
+                RotationKind::Hadamard,
+                QjlKind::Orthogonal,
+                TurboQuantMode::InnerProduct,
+                1,
+            ),
+            (
+                RotationKind::Hadamard,
+                QjlKind::Gaussian,
+                TurboQuantMode::Mse,
+                3,
+            ),
         ];
         for (rot, qjl, mode, bits) in configs {
-            let codec =
-                TurboQuantCodec::new(dims, config_qjl(bits, mode, rot, qjl, 17)).unwrap();
+            let codec = TurboQuantCodec::new(dims, config_qjl(bits, mode, rot, qjl, 17)).unwrap();
             let code = codec.encode(&x).unwrap();
             let direct = codec.estimate_dot(&code, &q).unwrap();
             let prepared = codec.prepare_query(&q).unwrap();
@@ -1449,16 +1471,30 @@ mod tests {
         // Mismatched prepared query (other dims) and bad inputs.
         let codec = TurboQuantCodec::new(
             dims,
-            config_qjl(3, TurboQuantMode::InnerProduct, RotationKind::Dense, QjlKind::Gaussian, 17),
+            config_qjl(
+                3,
+                TurboQuantMode::InnerProduct,
+                RotationKind::Dense,
+                QjlKind::Gaussian,
+                17,
+            ),
         )
         .unwrap();
         let code = codec.encode(&x).unwrap();
         let other_codec = TurboQuantCodec::new(
             64,
-            config_qjl(3, TurboQuantMode::InnerProduct, RotationKind::Dense, QjlKind::Gaussian, 17),
+            config_qjl(
+                3,
+                TurboQuantMode::InnerProduct,
+                RotationKind::Dense,
+                QjlKind::Gaussian,
+                17,
+            ),
         )
         .unwrap();
-        let foreign = other_codec.prepare_query(&pseudo_random_unit(64, 1)).unwrap();
+        let foreign = other_codec
+            .prepare_query(&pseudo_random_unit(64, 1))
+            .unwrap();
         assert!(matches!(
             codec.estimate_dot_prepared(&code, &foreign),
             Err(TurboQuantError::DimensionMismatch)
@@ -2464,6 +2500,400 @@ mod tests {
     /// Dump here is 512-d, so the ladder is 128/128/256 (768 block
     /// absent — reported, not faked). Run:
     ///   PBQ_CORPUS_DIR=/path/to/gemma512-dump \
+    /// Uniform full-vector retrieval matrix on a MIRACL dump
+    /// (768-d): FP32 exact reference, FP16, FP8-minmax, scalar Q4,
+    /// TurboQuant MSE/Prod (original Haar+Gaussian and FastTQ
+    /// Hadamard variants) at matched budgets. Metrics per config:
+    /// recall@10 vs exact, 1@10 (exact NN inside approx top-10),
+    /// NDCG@10 / MRR@10 / relevance-recall@10 vs qrels. Bytes charge
+    /// payload + stored norms (MSE +4, Prod +8). Run:
+    ///   TURBOQUANT_RETRIEVAL_DIR=<dump> cargo test --release -p turso_core --lib turboquant_retrieval_eval -- --ignored --nocapture
+    #[test]
+    #[ignore = "needs external corpus dump via TURBOQUANT_RETRIEVAL_DIR"]
+    fn turboquant_retrieval_eval() {
+        let dir =
+            std::env::var_os("TURBOQUANT_RETRIEVAL_DIR").expect("TURBOQUANT_RETRIEVAL_DIR set");
+        let read_f32 = |name: &str| -> Vec<f32> {
+            let bytes = std::fs::read(std::path::Path::new(&dir).join(name)).unwrap();
+            bytes
+                .chunks_exact(4)
+                .map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]]))
+                .collect()
+        };
+        let meta = std::fs::read_to_string(std::path::Path::new(&dir).join("meta.json")).unwrap();
+        let dims = {
+            let pos = meta.find("\"dims\":").unwrap();
+            meta[pos + 7..]
+                .chars()
+                .skip_while(|c| !c.is_ascii_digit())
+                .take_while(|c| c.is_ascii_digit())
+                .collect::<String>()
+                .parse::<usize>()
+                .unwrap()
+        };
+        let corpus = read_f32("corpus.bin");
+        let queries = read_f32("query.bin");
+        let rows = corpus.len() / dims;
+        let query_rows = queries.len() / dims;
+        let corpus_ids: Vec<String> =
+            std::fs::read_to_string(std::path::Path::new(&dir).join("corpus_ids.tsv"))
+                .unwrap()
+                .lines()
+                .map(|s| s.to_owned())
+                .collect();
+        let query_ids: Vec<String> =
+            std::fs::read_to_string(std::path::Path::new(&dir).join("query_ids.tsv"))
+                .unwrap()
+                .lines()
+                .map(|s| s.to_owned())
+                .collect();
+        assert_eq!(corpus_ids.len(), rows);
+        assert_eq!(query_ids.len(), query_rows);
+        let id_to_idx: std::collections::HashMap<&str, usize> = corpus_ids
+            .iter()
+            .enumerate()
+            .map(|(i, id)| (id.as_str(), i))
+            .collect();
+        let qid_to_idx: std::collections::HashMap<&str, usize> = query_ids
+            .iter()
+            .enumerate()
+            .map(|(i, id)| (id.as_str(), i))
+            .collect();
+        let mut qrels: std::collections::HashMap<usize, Vec<(usize, f64)>> =
+            std::collections::HashMap::new();
+        for line in std::fs::read_to_string(std::path::Path::new(&dir).join("qrels.tsv"))
+            .unwrap()
+            .lines()
+        {
+            let mut parts = line.split('\t');
+            let (Some(q), Some(d), Some(s)) = (parts.next(), parts.next(), parts.next()) else {
+                continue;
+            };
+            if let (Some(&qi), Some(&di)) = (qid_to_idx.get(q), id_to_idx.get(d)) {
+                if let Ok(gain) = s.parse::<f64>() {
+                    qrels.entry(qi).or_default().push((di, gain));
+                }
+            }
+        }
+        let eval_queries: Vec<usize> = (0..query_rows)
+            .filter(|qi| qrels.get(qi).is_some_and(|v| !v.is_empty()))
+            .collect();
+        assert!(!eval_queries.is_empty());
+        eprintln!(
+            "RETRO dims={dims} rows={rows} queries={} eval={}",
+            query_rows,
+            eval_queries.len()
+        );
+
+        const NTHREADS: usize = 6;
+        // Parallel-over-queries scorer: closure maps a query slice to
+        // its top-10 doc indices.
+        fn score_queries<F: Fn(&[f32]) -> Vec<usize> + Sync>(
+            corpus_rows: usize,
+            dims: usize,
+            queries: &[f32],
+            eval_queries: &[usize],
+            score_one: F,
+        ) -> Vec<Vec<usize>> {
+            let chunks: Vec<&[usize]> = eval_queries
+                .chunks(eval_queries.len().div_ceil(NTHREADS))
+                .collect();
+            let results: Vec<Vec<Vec<usize>>> = std::thread::scope(|scope| {
+                let handles: Vec<_> = chunks
+                    .iter()
+                    .map(|chunk| {
+                        let score_one = &score_one;
+                        scope.spawn(move || {
+                            chunk
+                                .iter()
+                                .map(|&qi| score_one(&queries[qi * dims..(qi + 1) * dims]))
+                                .collect::<Vec<Vec<usize>>>()
+                        })
+                    })
+                    .collect();
+                handles.into_iter().map(|h| h.join().unwrap()).collect()
+            });
+            let _ = corpus_rows;
+            results.into_iter().flatten().collect()
+        }
+        fn top10_of(mut scored: Vec<(f64, usize)>) -> Vec<usize> {
+            scored.sort_by(|a, b| b.0.total_cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
+            scored.truncate(10);
+            scored.into_iter().map(|(_, i)| i).collect()
+        }
+        // Exact FP32 reference tops (f64 oracle dot).
+        let exact_score = |q: &[f32]| -> Vec<usize> {
+            let scored: Vec<(f64, usize)> = (0..rows)
+                .map(|i| {
+                    let d = &corpus[i * dims..(i + 1) * dims];
+                    (
+                        q.iter()
+                            .zip(d.iter())
+                            .map(|(a, b)| (*a as f64) * (*b as f64))
+                            .sum(),
+                        i,
+                    )
+                })
+                .collect();
+            top10_of(scored)
+        };
+        let t_exact = std::time::Instant::now();
+        let exact_tops = score_queries(rows, dims, &queries, &eval_queries, exact_score);
+        eprintln!(
+            "RETRO exact computed in {:.1}s",
+            t_exact.elapsed().as_secs_f64()
+        );
+
+        let report = |label: &str, tops: &[Vec<usize>], bytes_per_doc: usize, secs: f64| {
+            let mut recall = 0.0f64;
+            let mut hit1 = 0.0f64;
+            let mut ndcg_sum = 0.0f64;
+            let mut mrr_sum = 0.0f64;
+            let mut relrec_sum = 0.0f64;
+            for (pos, &qi) in eval_queries.iter().enumerate() {
+                let est = &tops[pos];
+                let exact = &exact_tops[pos];
+                recall +=
+                    est.iter().filter(|i| exact.contains(i)).count() as f64 / exact.len() as f64;
+                if exact.first().is_some_and(|f| est.contains(f)) {
+                    hit1 += 1.0;
+                }
+                let gains = &qrels[&qi];
+                let gain_of = |d: usize| {
+                    gains
+                        .iter()
+                        .find(|(doc, _)| *doc == d)
+                        .map(|(_, g)| *g)
+                        .unwrap_or(0.0)
+                };
+                let dcg: f64 = est
+                    .iter()
+                    .enumerate()
+                    .map(|(r, &d)| gain_of(d) / ((r + 2) as f64).log2())
+                    .sum();
+                let mut ideal: Vec<f64> = gains.iter().map(|(_, g)| *g).collect();
+                ideal.sort_by(|a, b| b.total_cmp(a));
+                let idcg: f64 = ideal
+                    .iter()
+                    .take(10)
+                    .enumerate()
+                    .map(|(r, g)| g / ((r + 2) as f64).log2())
+                    .sum();
+                if idcg > 0.0 {
+                    ndcg_sum += dcg / idcg;
+                }
+                if let Some(rank) = est.iter().position(|d| gain_of(*d) > 0.0) {
+                    mrr_sum += 1.0 / (rank + 1) as f64;
+                }
+                let rel_docs: std::collections::HashSet<usize> =
+                    gains.iter().map(|(d, _)| *d).collect();
+                let hits = est.iter().filter(|d| rel_docs.contains(d)).count();
+                relrec_sum += hits as f64 / rel_docs.len().max(1) as f64;
+            }
+            let n = eval_queries.len() as f64;
+            eprintln!(
+                "RETRO {label}: recall@10={:.4} 1@10={:.4} ndcg@10={:.4} mrr@10={:.4} relrecall@10={:.4} bytes/doc={bytes_per_doc} time={secs:.1}s",
+                recall / n,
+                hit1 / n,
+                ndcg_sum / n,
+                mrr_sum / n,
+                relrec_sum / n
+            );
+        };
+        report("fp32-exact", &exact_tops, dims * 4, 0.0);
+
+        // Decoded-corpus configs (FP16 / FP8 / scalar Q4).
+        let decoded_configs: Vec<(&str, u8, usize)> = vec![
+            ("fp16", 16, dims * 2),
+            ("fp8-minmax", 8, dims + 8),
+            ("scalar-q4", 4, dims.div_ceil(2) + 8),
+        ];
+        for (label, bits, bpd) in &decoded_configs {
+            let t0 = std::time::Instant::now();
+            let mut decoded: Vec<f32> = Vec::with_capacity(corpus.len());
+            match bits {
+                16 => decoded.extend(corpus.iter().map(|&v| round_to_fp16(v))),
+                8 | 4 => {
+                    let levels = if *bits == 8 { 255.0 } else { 15.0 };
+                    for row in corpus.chunks(dims) {
+                        let (mut mn, mut mx) = (f32::INFINITY, f32::NEG_INFINITY);
+                        for &v in row {
+                            mn = mn.min(v);
+                            mx = mx.max(v);
+                        }
+                        let alpha = if mx > mn { (mx - mn) / levels } else { 0.0 };
+                        for &v in row {
+                            let qv = if alpha == 0.0 {
+                                0.0
+                            } else {
+                                (((v - mn) / alpha).round()).clamp(0.0, levels)
+                            };
+                            decoded.push(mn + alpha * qv);
+                        }
+                    }
+                }
+                _ => unreachable!(),
+            }
+            let score_dec = |q: &[f32]| -> Vec<usize> {
+                let scored: Vec<(f64, usize)> = (0..rows)
+                    .map(|i| {
+                        let d = &decoded[i * dims..(i + 1) * dims];
+                        (
+                            q.iter()
+                                .zip(d.iter())
+                                .map(|(a, b)| (*a as f64) * (*b as f64))
+                                .sum(),
+                            i,
+                        )
+                    })
+                    .collect();
+                top10_of(scored)
+            };
+            let tops = score_queries(rows, dims, &queries, &eval_queries, score_dec);
+            report(label, &tops, *bpd, t0.elapsed().as_secs_f64());
+        }
+
+        // TurboQuant configs (uniform full-vector).
+        let tq_configs: Vec<(&str, TurboQuantConfig)> = vec![
+            (
+                "tq-mse2-haar",
+                config_qjl(
+                    2,
+                    TurboQuantMode::Mse,
+                    RotationKind::Dense,
+                    QjlKind::Gaussian,
+                    7,
+                ),
+            ),
+            (
+                "tq-mse3-haar",
+                config_qjl(
+                    3,
+                    TurboQuantMode::Mse,
+                    RotationKind::Dense,
+                    QjlKind::Gaussian,
+                    7,
+                ),
+            ),
+            (
+                "tq-mse4-haar",
+                config_qjl(
+                    4,
+                    TurboQuantMode::Mse,
+                    RotationKind::Dense,
+                    QjlKind::Gaussian,
+                    7,
+                ),
+            ),
+            (
+                "tq-prod2-orig",
+                config_qjl(
+                    2,
+                    TurboQuantMode::InnerProduct,
+                    RotationKind::Dense,
+                    QjlKind::Gaussian,
+                    7,
+                ),
+            ),
+            (
+                "tq-prod3-orig",
+                config_qjl(
+                    3,
+                    TurboQuantMode::InnerProduct,
+                    RotationKind::Dense,
+                    QjlKind::Gaussian,
+                    7,
+                ),
+            ),
+            (
+                "tq-prod4-orig",
+                config_qjl(
+                    4,
+                    TurboQuantMode::InnerProduct,
+                    RotationKind::Dense,
+                    QjlKind::Gaussian,
+                    7,
+                ),
+            ),
+            (
+                "tq-prod3-orig-seed8",
+                config_qjl(
+                    3,
+                    TurboQuantMode::InnerProduct,
+                    RotationKind::Dense,
+                    QjlKind::Gaussian,
+                    8,
+                ),
+            ),
+            (
+                "fasttq3-had-orth",
+                config_qjl(
+                    3,
+                    TurboQuantMode::InnerProduct,
+                    RotationKind::Hadamard,
+                    QjlKind::Orthogonal,
+                    7,
+                ),
+            ),
+            (
+                "fasttq3-had-gauss",
+                config_qjl(
+                    3,
+                    TurboQuantMode::InnerProduct,
+                    RotationKind::Hadamard,
+                    QjlKind::Gaussian,
+                    7,
+                ),
+            ),
+        ];
+        for (label, cfg) in &tq_configs {
+            let t0 = std::time::Instant::now();
+            let codec = TurboQuantCodec::new(dims, *cfg).unwrap();
+            let bpd = codec.packed_len()
+                + 4
+                + if cfg.mode == TurboQuantMode::InnerProduct {
+                    4
+                } else {
+                    0
+                };
+            // Parallel encode over row chunks.
+            let row_chunks: Vec<usize> = (0..rows).step_by(rows.div_ceil(NTHREADS)).collect();
+            let corpus_ref = &corpus;
+            let codes_parts: Vec<Vec<TurboQuantCode>> = std::thread::scope(|scope| {
+                let handles: Vec<_> = row_chunks
+                    .iter()
+                    .map(|&start| {
+                        let end = (start + rows.div_ceil(NTHREADS)).min(rows);
+                        let codec = &codec;
+                        scope.spawn(move || {
+                            (start..end)
+                                .map(|i| {
+                                    codec.encode(&corpus_ref[i * dims..(i + 1) * dims]).unwrap()
+                                })
+                                .collect::<Vec<TurboQuantCode>>()
+                        })
+                    })
+                    .collect();
+                handles.into_iter().map(|h| h.join().unwrap()).collect()
+            });
+            let codes: Vec<TurboQuantCode> = codes_parts.into_iter().flatten().collect();
+            assert_eq!(codes.len(), rows);
+            let t_enc = t0.elapsed().as_secs_f64();
+            let score_tq = |q: &[f32]| -> Vec<usize> {
+                let prepared = codec.prepare_query(q).unwrap();
+                let scored: Vec<(f64, usize)> = codes
+                    .iter()
+                    .enumerate()
+                    .map(|(i, c)| (codec.estimate_dot_prepared(c, &prepared).unwrap(), i))
+                    .collect();
+                top10_of(scored)
+            };
+            let tops = score_queries(rows, dims, &queries, &eval_queries, score_tq);
+            eprintln!("RETRO {label} encode_s={t_enc:.1}");
+            report(label, &tops, bpd, t0.elapsed().as_secs_f64());
+        }
+    }
+
     ///     cargo test -p turso_core --lib progressive_blockwise -- --ignored --nocapture
     #[test]
     #[ignore = "needs external corpus dump via PBQ_CORPUS_DIR"]
