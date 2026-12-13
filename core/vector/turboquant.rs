@@ -3753,6 +3753,74 @@ mod tests {
             }
         };
 
+        // FP8 block dot: sum(qb_i * qv_i) over 128 coords.
+        // Runtime-dispatched: AVX-512F / AVX2 widening conversion,
+        // scalar fallback (correct on all targets).
+        #[derive(Clone, Copy, PartialEq, Debug)]
+        enum DotMode {
+            Scalar,
+            Avx2,
+            // AVX-512 widening is mechanical once stable stdarch
+            // AVX-512 intrinsics land (currently unstable here).
+        }
+        fn dot_mode() -> DotMode {
+            #[cfg(target_arch = "x86_64")]
+            {
+                if std::is_x86_feature_detected!("avx2") && std::is_x86_feature_detected!("fma") {
+                    return DotMode::Avx2;
+                }
+            }
+            DotMode::Scalar
+        }
+        #[inline]
+        fn fp8_dot_scalar(bytes: &[u8], qv: &[f32]) -> f32 {
+            let mut acc = 0.0f32;
+            for (b, v) in bytes.iter().zip(qv.iter()) {
+                acc += *b as f32 * v;
+            }
+            acc
+        }
+        #[cfg(target_arch = "x86_64")]
+        #[target_feature(enable = "avx2,fma")]
+        unsafe fn fp8_dot_avx2(bytes: &[u8], qv: &[f32]) -> f32 {
+            use std::arch::x86_64::*;
+            unsafe {
+                let mut acc = _mm256_setzero_ps();
+                for k in 0..4 {
+                    let q_chunk = _mm256_loadu_ps(qv.as_ptr().add(k * 8));
+                    // interleave handling: load 8 bytes -> 8 epi32 -> 8 ps
+                    let b8 = _mm_loadl_epi64(bytes.as_ptr().add(k * 8) as *const __m128i);
+                    let widened = _mm256_cvtepu8_epi32(b8);
+                    let bf = _mm256_cvtepi32_ps(widened);
+                    acc = _mm256_fmadd_ps(bf, q_chunk, acc);
+                }
+                // remaining 96 coords in 32-byte groups
+                for base in (32..128).step_by(32) {
+                    for k in 0..4 {
+                        let q_chunk = _mm256_loadu_ps(qv.as_ptr().add(base + k * 8));
+                        let b8 =
+                            _mm_loadl_epi64(bytes.as_ptr().add(base + k * 8) as *const __m128i);
+                        let widened = _mm256_cvtepu8_epi32(b8);
+                        let bf = _mm256_cvtepi32_ps(widened);
+                        acc = _mm256_fmadd_ps(bf, q_chunk, acc);
+                    }
+                }
+                let mut buf = [0.0f32; 8];
+                _mm256_storeu_ps(buf.as_mut_ptr(), acc);
+                buf.iter().sum()
+            }
+        }
+        #[inline]
+        fn fp8_dot(bytes: &[u8], qv: &[f32], mode: DotMode) -> f32 {
+            match mode {
+                DotMode::Scalar => fp8_dot_scalar(bytes, qv),
+                #[cfg(target_arch = "x86_64")]
+                DotMode::Avx2 => unsafe { fp8_dot_avx2(bytes, qv) },
+                #[cfg(not(target_arch = "x86_64"))]
+                DotMode::Avx2 => fp8_dot_scalar(bytes, qv),
+            }
+        }
+
         // Inline LSB-first code extraction (no allocation).
         #[inline]
         fn extract(packed: &[u8], bitpos: usize, bits: u8) -> usize {
@@ -3766,7 +3834,22 @@ mod tests {
         }
 
         let run_preset = |label: &str, tail_bits: [u8; 3], anchor_recall: f64, anchor_ndcg: f64| {
+            let dmode = dot_mode();
+            eprintln!("FAST {label}: dot mode = {dmode:?}");
             let fc = build(tail_bits);
+            // Kernel oracle check: dispatched dot == scalar dot.
+            {
+                let q0 = &queries[eval_queries[0] * dims..(eval_queries[0] + 1) * dims];
+                for i in (0..rows).step_by(4096) {
+                    let bytes = &fc.fp8_q[i * 128..(i + 1) * 128];
+                    let a = fp8_dot_scalar(bytes, &q0[0..128]);
+                    let b = fp8_dot(bytes, &q0[0..128], dmode);
+                    assert!(
+                        (a - b).abs() < 1e-3 * a.abs().max(1.0),
+                        "fp8_dot {dmode:?} mismatch at row {i}: {a} vs {b}"
+                    );
+                }
+            }
             // Per-query ADC tables: table[bi][coord * levels + level]
             //   = codebook[level] * rotated_q[coord]
             let mut lat_ms: Vec<f64> = Vec::with_capacity(eval_queries.len());
@@ -3774,6 +3857,7 @@ mod tests {
             let mut ndcg_sum = 0.0f64;
             let mut scored: Vec<(f32, f32, u32)> = Vec::with_capacity(rows); // score, raw, idx
             let mut cand: Vec<(f32, f32, u32)> = Vec::with_capacity(2000); // raw, prefix_normsq, idx
+            let (mut t_prep, mut t_dot, mut t_sel, mut t_stages) = (0.0f64, 0.0f64, 0.0f64, 0.0f64);
             for (qpos, &qi) in eval_queries.iter().enumerate() {
                 let t0 = std::time::Instant::now();
                 let q = &queries[qi * dims..(qi + 1) * dims];
@@ -3794,21 +3878,22 @@ mod tests {
                     tables.push(table);
                     stage_bits.push(tail_bits[bi]);
                 }
+                let t_after_prep = std::time::Instant::now();
+                t_prep += t_after_prep.duration_since(t0).as_secs_f64();
                 let qseg0 = &q[0..128];
                 let qsum0: f32 = qseg0.iter().sum();
                 // Stage 0: FP8 scan, prefix-cosine ranking score.
                 scored.clear();
                 for i in 0..rows {
                     let bytes = &fc.fp8_q[i * 128..(i + 1) * 128];
-                    let mut acc = 0.0f32;
-                    for (b, &qv) in bytes.iter().zip(qseg0.iter()) {
-                        acc += *b as f32 * qv;
-                    }
+                    let acc = fp8_dot(bytes, qseg0, dmode);
                     let raw = fc.fp8_alpha[i] * acc + fc.fp8_shift[i] * qsum0;
                     let dn = fc.fp8_normsq[i].sqrt();
                     let score = if dn > 0.0 { raw / dn } else { 0.0 };
                     scored.push((score, raw, i as u32));
                 }
+                let t_after_dot = std::time::Instant::now();
+                t_dot += t_after_dot.duration_since(t_after_prep).as_secs_f64();
                 // Bounded top-2000 via partial selection, then sort.
                 if scored.len() > 2000 {
                     scored.select_nth_unstable_by(2000, |a, b| {
@@ -3821,6 +3906,8 @@ mod tests {
                 for &(_score, raw, idx) in &scored {
                     cand.push((raw, fc.fp8_normsq[idx as usize], idx));
                 }
+                let t_after_sel = std::time::Instant::now();
+                t_sel += t_after_sel.duration_since(t_after_dot).as_secs_f64();
                 // Stages 1..3 with packed ADC.
                 for bi in 0..3 {
                     let codec = &fc.codecs[bi];
@@ -3873,6 +3960,7 @@ mod tests {
                     cand.clear();
                     cand.extend(next.into_iter().map(|c| (c.raw, c.nsq, c.idx)));
                 }
+                t_stages += t_after_sel.elapsed().as_secs_f64();
                 let est: Vec<usize> = cand.iter().map(|c| c.2 as usize).collect();
                 let exact = &exact_tops[qpos];
                 recall_sum +=
@@ -3897,13 +3985,18 @@ mod tests {
                 .unwrap_or(0.0);
             eprintln!(
                 "FAST {label}: recall@10 = {recall:.4} (harness {anchor_recall:.4}, d={:.4}) ndcg@10 = {ndcg:.4} (harness {anchor_ndcg:.4}, d={:.4}) \
-                 scan p50 = {:.1} ms p95 = {:.1} ms p99 = {:.1} ms mean = {:.1} ms RSS = {rss_mb:.0} MiB",
+                 scan p50 = {:.1} ms p95 = {:.1} ms p99 = {:.1} ms mean = {:.1} ms RSS = {rss_mb:.0} MiB \
+                 [prep {:.2} dot {:.2} select {:.2} stages {:.2} ms/query]",
                 recall - anchor_recall,
                 ndcg - anchor_ndcg,
                 pct(0.50),
                 pct(0.95),
                 pct(0.99),
-                lat_ms.iter().sum::<f64>() / lat_ms.len() as f64
+                lat_ms.iter().sum::<f64>() / lat_ms.len() as f64,
+                t_prep * 1000.0 / n,
+                t_dot * 1000.0 / n,
+                t_sel * 1000.0 / n,
+                t_stages * 1000.0 / n
             );
             assert!(
                 ndcg >= anchor_ndcg - 0.002,
