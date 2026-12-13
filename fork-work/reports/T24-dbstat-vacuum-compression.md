@@ -123,6 +123,48 @@ allocated pages unreachable from any root** (orphans from past
 FTS rebuilds — part of why DROP INDEX freed 22,736 pp vs 19,466
 live). Raw: `reports/raw/T24/dbstat-differential.log`.
 
+## Chunked compression benchmarks (Anatase texts, record-aligned chunks)
+
+Len-prefixed records packed into record-aligned chunks
+(`reports/raw/T24/chunked_bench.py`):
+
+| Codec | Chunk | Total | Ratio | Rand-read p50 | Rewrite chunk |
+|---|---|---|---|---|---|
+| zstd-3 | 4 KiB | 74.5 MB | 0.490× | 8 µs | 28 µs |
+| zstd-3 | 16 KiB | 64.5 MB | 0.424× | 17 µs | 73 µs |
+| zstd-3 | 64 KiB | 57.4 MB | 0.378× | 48 µs | 277 µs |
+| zstd-3 | 256 KiB | 52.8 MB | 0.347× | 165 µs | 1020 µs |
+| lz4 | 16 KiB | 93.1 MB | 0.612× | 5 µs | 30 µs |
+| lz4 | 64 KiB | 85.3 MB | 0.561× | 19 µs | 130 µs |
+
+16 KiB zstd-3 is the balanced point (0.424×, 17 µs random read,
+73 µs rewrite); 64 KiB minimizes size (0.378×) at 48 µs/read.
+
+## Compressed page cache (RAM-only, implemented)
+
+Feature `compressed-page-cache` (off by default; pager enables a
+32 MiB budget when compiled on): clean pages evicted by the
+SIEVE clock may be retained compressed (dependency-free LZ77 in
+`core/storage/compressed_tier.rs`) instead of dropped, and are
+promoted back on access. HOT = raw resident pages, WARM/COLD =
+compressed entries ordered by (promotions, last-access tick);
+budget enforced on retained bytes; demotion hysteresis (0.85
+ratio gate, 0.70 after a recent promotion). Correctness guards:
+tier entries are invalidated on every content-changing path
+(insert/upsert, delete, clear, truncate, rollback discard), so
+stale images cannot resurrect; dirty/pinned/locked pages never
+enter the tier. No on-disk format change.
+
+Tests: retain→promote round-trip with byte equality, budget
+bound, invalidation (upsert wins over stale image, delete and
+truncate drop entries), incompressible pages skipped; existing
+page-cache suite green with the feature on (47/47) and full lib
+suite green except one pre-existing WAL failure (also on base).
+Synthetic bench: 223 of 255 patterned 4 KiB pages retained in
+76 KiB; 10k-get sweep 10000/10000 hits (zero disk-read misses
+simulated at cache level). Real-DB page compressibility and
+production enablement are follow-up measurements.
+
 ## Upstream lag (checked 2026-12-13)
 
 integration vs upstream/main: **753 behind, 166 ahead**;
