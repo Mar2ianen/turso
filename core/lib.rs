@@ -27,6 +27,8 @@ pub mod busy;
 pub mod cdc;
 #[cfg(feature = "cli_only")]
 pub mod dbpage;
+#[cfg(feature = "cli_only")]
+pub mod dbstat;
 pub mod embedding;
 #[cfg(any(feature = "fuzz", feature = "bench"))]
 pub mod functions;
