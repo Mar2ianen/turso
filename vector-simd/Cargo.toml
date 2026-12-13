@@ -1,0 +1,18 @@
+[package]
+name = "turso_vector_simd"
+version.workspace = true
+authors.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Dependency-free SIMD kernels for Turso vector search (narrow unsafe boundary)"
+
+[lints]
+workspace = true
+
+[lib]
+name = "turso_vector_simd"
+path = "src/lib.rs"
+
+[features]
+default = []
