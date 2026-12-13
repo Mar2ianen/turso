@@ -1,0 +1,12 @@
+name                     engine pages payload unused ncell maxpay
+idx_big_body             py=('idx_big_body', 168, 662443, 10341, 3333, 199)
+                         tu=('idx_big_body', 168, 662443, 10341, 3333, 199)
+sqlite_schema            py=('sqlite_schema', 1, 277, 3695, 4, 79)
+                         tu=('sqlite_schema', 1, 277, 3695, 4, 79)
+t_big                    py=('t_big', 168, 655863, 9680, 3499, 197)
+                         tu=('t_big', 168, 655863, 9680, 3499, 197)
+t_over                   py=('t_over', 51, 200100, 8301, 29, 10005)
+                         tu=('t_over', 51, 200100, 8301, 29, 10005)
+t_small                  py=('t_small', 1, 70, 3978, 10, 7)
+                         tu=('t_small', 1, 70, 3978, 10, 7)
+DIFFERENTIAL: MATCH

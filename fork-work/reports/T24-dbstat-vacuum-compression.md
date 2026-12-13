@@ -1,6 +1,6 @@
-# T24 — DB size attribution, VACUUM/FTS residue, text compression, dbstat design
+# T24 — DB size attribution, VACUUM/FTS residue, text compression, dbstat
 
-Status: REVIEW (attribution + experiments done; dbstat implementation designed, not yet built)
+Status: REVIEW (attribution + experiments done; dbstat IMPLEMENTED and differentially verified; FTS-build residue fix pending)
 Branch/worktree: analysis on copies; implementation slice pending (`t24-dbstat` worktree to create)
 Hardware: station Ryzen 5600X only. Originals untouched (read-only copies on /srv/storage, SHA256 recorded).
 
@@ -70,30 +70,33 @@ without chunk decompression is required. Raw:
 `reports/raw/T24/{attr-raw.txt,compression_exp.log,dict_exp.log}`;
 scripts in raw dir.
 
-## dbstat design (implementation pending)
+## dbstat (implemented 2026-12-13)
 
-Turso has no `dbstat` virtual table (`no such table: dbstat`).
-Design following the existing pattern:
-- `core/dbpage.rs` precedent: `InternalVirtualTable` impl,
-  `open()` clones `conn.get_pager()`; register in `schema/builtin.rs`
-  alongside json_each/pragma vtabs.
-- Cursor: snapshot schema rootpages (tables + indexes) at open;
-  walk each B-tree via `pager.io.block(|| pager.read_page(pgno))`;
-  parse page headers (type/ncell/content-start/fragmented) and cell
-  payload sizes reusing `sqlite3_ondisk` logic (see the dbstat.c:371
-  reference at sqlite3_ondisk.rs:2307); overflow pages counted as
-  their own rows (pagetype='overflow').
-- Columns (SQLite-compatible): name, path, pageno, pagetype,
-  ncell, payload, unused, mx_payload.
-- Verification: differential test vs SQLite 3.55 dbstat output on
-  identical DB files (same page counts/sums), plus the Anatase
-  copy as a large fixture (expected: messages 49,147 pg,
-  FTS 22,669 pg live).
+`core/dbstat.rs` (branch `t24-dbstat` 72dff72f72, merged
+integration `a2b8729d08`): `InternalVirtualTable` following the
+dbpage pattern (`conn.get_pager()`, schema snapshot via
+`conn.schema.read()`, rootpages incl. sqlite_schema and backing
+indexes). Walks every B-tree page-by-page: interior children,
+overflow chains, freeblock chains counted in `unused`.
+Semantics pinned differentially against SQLite 3.55 dbstat on
+an identical fixture file (python-created: interior/leaf/
+overflow/freeblock pages, index): **exact match** on pages,
+payload, unused, ncell, mx_payload per name. Two semantics
+discovered by the differential: payload excludes cell header
+varints; pagetype vocabulary is `leaf`/`internal`/`overflow`.
+Gated `cli_only` like dbpage.
+
+On the Anatase copy it reconciles with page accounting and adds
+new information: messages 49,146 pp (payload 175.4 MB incl.
+record headers), FTS dir key index 19,465 pp live, and **3,270
+allocated pages unreachable from any root** (orphans from past
+FTS rebuilds — part of why DROP INDEX freed 22,736 pp vs 19,466
+live). Raw: `reports/raw/T24/dbstat-differential.log`.
 
 ## Upstream lag (checked 2026-12-13)
 
 integration vs upstream/main: **753 behind, 166 ahead**;
 merge-base `0a340583ea` (2026-12-05); upstream tip `f015625af0`
-(2026-12-12); integration tip `424270c472`. A rebase/sync slice is
+(2026-12-12); integration tip `a2b8729d08` at last check. A rebase/sync slice is
 separate work; dbstat and the FTS-build residue fix are upstream
 candidates when the owner gives permission.

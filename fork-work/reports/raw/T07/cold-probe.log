@@ -1,0 +1,10 @@
+
+running 1 test
+test vector::blockwise_store::tests::store_cold_probe ... COLDPROBE pread head 36579200 B in 604.8 ms (60 MB/s)
+COLDPROBE scan-after-pread-head: 1147.7 ms top0=52997
+COLDPROBE readahead+scan: 1765.6 ms
+COLDPROBE mmap cold_first=1865.4 ms warm_avg10=4.75 ms
+ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 2053 filtered out; finished in 7.44s
+

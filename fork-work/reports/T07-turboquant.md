@@ -609,3 +609,52 @@ production optimization if adopted). Raw:
   process incl. the f32 corpus; store-attributable residency is
   bounded by touched pages (≤107 MB file), vs 803 MB f32 corpus.
 
+### SIMD boundary crate + cold-IO decomposition (2026-12-13)
+
+New dependency-free workspace crate `turso_vector_simd`
+(MSRV 1.88 preserved; archmage/magetypes remain the opt-in
+`simd-lib` experiment, not default). All SIMD `unsafe` for the
+production dot path lives in its private x86/neon/wasm modules
+with per-block SAFETY contracts (alignment, aliasing, bounds,
+features, overflow arithmetic). Safe API: fixed-array kernels
+(`[u8;128]`/`[f32;128]`), checked-length generic dots with
+zip-to-shorter semantics and scalar fallback, and
+`QuantizedQuery8` — a type whose `|q| <= 63` invariant is
+established by checked constructors (range check, no `abs()`
+overflow on `-128`) and is what licenses maddubs. Dispatch is
+detected once (`OnceLock`); AVX-512/VNNI excluded (intrinsics
+unstable on pinned 1.88 — verified by probe; stable by 1.95).
+NEON float/int and WASM SIMD128 bodies compile-checked
+(aarch64-linux-android, wasm32+simd128 targets).
+
+Independent hard review (subagent) found and we fixed:
+B1 `-128` accepted by `try_from_i8` via `abs()` overflow
+(now range-contains; regression test), B2 WASM kernels dropping
+and mispairing lanes (rewritten with correct 4-group pairing;
+static lane proof + wasm compile check), M1 simd-lib path
+lacking the ±63 validation (now validates, scalar fallback),
+M2 generic-dot i32 overflow (i64 accumulation, saturating
+narrow documented), M3 quantize scale edges (finite-only max,
+f64 ratio/scale; store rejects non-finite queries at entry).
+Miri: 6/6 crate tests clean. Residuals R1–R6 documented in
+review follow-up (all MINOR; R4/R5/R6 closed by dims cap +
+duplicate-block rejection).
+
+A/B vs hand-written (same machine): micro float 9.6 vs 11.3 ns,
+int (prepared) 2.1 vs 2.6 ns; end-to-end scan 4.6 ms — gate
+(≤5% vs hand 4.4 ms) met, quality identical. Hand kernels
+retained as A/B baseline until review acceptance.
+
+Cold-IO decomposition (probe, RU store, HDD /srv/storage at
+62 MB/s sequential): head-section pread streaming 0.62 s
+(59 MB/s, device-bound), scan-after-pread-head 1.15 s (tail
+faults), full cold mmap scan 1.79–1.87 s, readahead(2) no help
+(1.77 s), warm 4.5–4.8 ms. Conclusion: cold latency on this
+device is bandwidth-bound (~107 MB touched ≈ 1.7 s floor);
+mmap retained (warm zero-copy beats pread copies; cold equal).
+Batched async IO via the Turso pager belongs to the B-tree
+integration slice. Per-section CRC + codec/codebook versions +
+optional rowid section landed as format v2 (v1 files still
+read; generation pinning via atomic rename verified by test).
+Raw: `reports/raw/T07/cold-probe.log`.
+
