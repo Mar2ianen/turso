@@ -140,30 +140,64 @@ Len-prefixed records packed into record-aligned chunks
 16 KiB zstd-3 is the balanced point (0.424×, 17 µs random read,
 73 µs rewrite); 64 KiB minimizes size (0.378×) at 48 µs/read.
 
-## Compressed page cache (RAM-only, implemented)
+## Compressed page cache (RAM-only, implemented; review fixes f4c38a6cc4)
 
-Feature `compressed-page-cache` (off by default; pager enables a
-32 MiB budget when compiled on): clean pages evicted by the
-SIEVE clock may be retained compressed (dependency-free LZ77 in
-`core/storage/compressed_tier.rs`) instead of dropped, and are
-promoted back on access. HOT = raw resident pages, WARM/COLD =
-compressed entries ordered by (promotions, last-access tick);
-budget enforced on retained bytes; demotion hysteresis (0.85
-ratio gate, 0.70 after a recent promotion). Correctness guards:
-tier entries are invalidated on every content-changing path
-(insert/upsert, delete, clear, truncate, rollback discard), so
-stale images cannot resurrect; dirty/pinned/locked pages never
-enter the tier. No on-disk format change.
+First cut `a9f7388ebc` was rejected in review (three BLOCKs);
+`f4c38a6cc4` fixes them:
 
-Tests: retain→promote round-trip with byte equality, budget
-bound, invalidation (upsert wins over stale image, delete and
-truncate drop entries), incompressible pages skipped; existing
-page-cache suite green with the feature on (47/47) and full lib
-suite green except one pre-existing WAL failure (also on base).
-Synthetic bench: 223 of 255 patterned 4 KiB pages retained in
-76 KiB; 10k-get sweep 10000/10000 hits (zero disk-read misses
-simulated at cache level). Real-DB page compressibility and
-production enablement are follow-up measurements.
+1. **Dirty-spilled pages excluded.** `evictable()` admits
+   dirty-but-spilled pages, but the tier now retains only
+   strictly clean, loaded pages (`!is_dirty() && is_loaded()`);
+   negative-control test `compressed_tier_dirty_spilled_not_retained`.
+2. **Truncate/WAL-discard cover tier-only pages.** `truncate(b)`
+   invalidates tier entries above `b`;
+   `delete_clean_pages_after_wal_frame` clears the tier (entries
+   carry no WAL tags). Negative-control test
+   `compressed_tier_truncate_and_wal_discard` forces a tier-only
+   page, truncates, and proves no resurrection.
+3. **Honest accounting.** Entries are charged at post-shrink
+   buffer `capacity()` + per-entry overhead (the earlier
+   `data.len()` accounting underreported: 223 entries reported
+   76 KiB while capacities summed to ~449 KiB); budget eviction
+   is FIFO via an insertion-order deque, replacing the O(N)
+   HashMap scan per eviction.
+
+**Codec**: production codec is now the maintained pure-Rust
+`lz4_flex` block codec (feature `compressed-page-cache-lz4`,
+MIT, license in `licenses/lz4-flex-mit-license.md` + NOTICE).
+The hand-written LZ77 remains only as a test-compiled A/B
+baseline (`compress_lz77`, excluded from lz4 production builds)
+and the tier is auto-enabled by the pager only under the lz4
+feature (32 MiB budget). Features off by default; no on-disk
+format change. Demotion hysteresis unchanged (0.85 ratio,
+0.70 after recent promotion). Invalidation on insert/upsert,
+delete, clear, truncate, rollback discard retained.
+
+**A/B at equal total RAM budget (1 MiB: 256 hot pages vs
+128 hot + 512 KiB tier, 255 patterned 4 KiB pages, 10k sweep)**:
+lz4_flex 528 ns/get vs LZ77 baseline 3422 ns/get, both
+10000/10000 hits; codec sizes patterned 277 B vs 343 B,
+text-like 72 B vs 151 B. Caveat: sweep promotes pages back to
+hot, so ns/get mixes hot hits and decompressions; patterned
+data compresses better than real DB pages.
+
+Tests: codec round-trips (shapes incl. 100 KiB random,
+text-like, match-heavy), malformed-stream rejection without
+panic (truncations, bit flips, wrong-length, hand-crafted
+invalid streams for baseline; truncations/bit-flips for lz4),
+retain→promote byte equality, capacity-charged budget bound,
+invalidation (upsert/delete/truncate/WAL-discard), dirty-spilled
+and incompressible exclusion. Page-cache suite: 49/49 with
+lz4 feature, 9/9 tier+codec tests with baseline feature; full
+lib suite with lz4: 2047 passed, only pre-existing
+`test_wal_readlock0_optimization_behavior` fails (also on base).
+Clippy `-D warnings` clean on touched files in both configs.
+
+Still open: real-DB page compressibility at equal RAM budget,
+full SQL-level WAL/savepoint conformance run with the tier
+enabled in a real pager, adaptive codec/chunk-size policy
+(hot small blocks vs cold large blocks per chunked benchmarks
+above), persistent compressed pages (T24.5).
 
 ## Upstream lag (checked 2026-12-13)
 
