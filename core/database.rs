@@ -984,11 +984,15 @@ impl Database {
         let db_size = db_file.size()?;
 
         let shared_page_cache = {
+            #[allow(unused_mut)]
             let mut cache = PageCache::default();
-            // RAM compressed tier (feature `compressed-page-cache`):
-            // retain compressed copies of evicted clean pages up to
-            // the default budget. Off unless the feature is on.
-            #[cfg(feature = "compressed-page-cache")]
+            // RAM compressed tier: retain compressed copies of
+            // evicted clean pages up to the default budget.
+            // Enabled only with the library codec
+            // (`compressed-page-cache-lz4`); the LZ77 baseline
+            // behind `compressed-page-cache` alone stays a
+            // test-only A/B reference and is never auto-enabled.
+            #[cfg(feature = "compressed-page-cache-lz4")]
             cache.set_compressed_cache_budget(Some(
                 crate::storage::page_cache::DEFAULT_COMPRESSED_CACHE_BUDGET_BYTES,
             ));

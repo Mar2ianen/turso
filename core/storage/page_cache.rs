@@ -30,9 +30,9 @@ pub const MINIMUM_PAGE_CACHE_SIZE_IN_PAGES: usize = 200;
 const DEFAULT_SPILL_THRESHOLD_PERCENT: usize = 90;
 
 /// Default byte budget for the RAM compressed page tier
-/// (feature `compressed-page-cache`): 32 MiB of compressed
+/// (feature `compressed-page-cache-lz4`): 32 MiB of compressed
 /// clean-page images retained in memory.
-#[cfg(feature = "compressed-page-cache")]
+#[cfg(feature = "compressed-page-cache-lz4")]
 pub(crate) const DEFAULT_COMPRESSED_CACHE_BUDGET_BYTES: usize = 32 * 1024 * 1024;
 
 #[derive(Debug, Copy, Eq, Hash, PartialEq, Clone)]
@@ -855,10 +855,13 @@ impl PageCache {
                 }
 
                 self.map.remove(&key);
-                // Retain a compressed copy for later promotion
-                // (clean pages only — evictable() guarantees it).
+                // Retain a compressed copy for later promotion.
+                // ONLY strictly clean, loaded pages qualify:
+                // evictable() also admits dirty-but-spilled pages,
+                // whose WAL-carried dirty/spilled metadata a
+                // promoted fresh Page would silently lose.
                 #[cfg(feature = "compressed-page-cache")]
-                if self.compressed.is_some() {
+                if self.compressed.is_some() && !page.is_dirty() && page.is_loaded() {
                     let raw: Vec<u8> = page.get_contents().as_ptr().to_vec();
                     if let Some(tier) = self.compressed.as_mut() {
                         tier.retain(key, &raw);
@@ -945,6 +948,13 @@ impl PageCache {
         ],
     )]
     pub fn truncate(&mut self, max_page_num: usize) -> Result<(), CacheError> {
+        // Tier-only pages are not in `self.map`; drop their
+        // retained images above the truncation bound explicitly
+        // or a later lookup would resurrect truncated content.
+        #[cfg(feature = "compressed-page-cache")]
+        if let Some(tier) = self.compressed.as_mut() {
+            tier.invalidate_where(|k| k.0 > max_page_num);
+        }
         for key in self.map.keys_above(max_page_num) {
             self.delete(key)?;
         }
@@ -966,6 +976,13 @@ impl PageCache {
         ],
     )]
     pub fn delete_clean_pages_after_wal_frame(&mut self, max_frame: u64) -> Result<(), CacheError> {
+        // Rollback-epoch invalidation: tier entries carry no WAL
+        // tags to compare against max_frame, so drop them all
+        // (rare path; correctness over retention).
+        #[cfg(feature = "compressed-page-cache")]
+        if let Some(tier) = self.compressed.as_mut() {
+            tier.clear_all();
+        }
         for key in self
             .clean_pages_after_wal_frame(max_frame)
             .map(|(key, _)| key)
@@ -2634,35 +2651,112 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "tier benchmark probe: prints hit/promote counts and timings"]
+    #[cfg(feature = "compressed-page-cache")]
+    fn compressed_tier_dirty_spilled_not_retained() {
+        // Negative control for the evictable() contract: dirty+
+        // spilled pages ARE evictable, but must NOT enter the
+        // compressed tier (promotion would lose dirty/WAL state).
+        // Page 1 is the DB header and never evictable; use ids >= 2
+        // and drop local PageRef clones so Arc::strong_count == 1.
+        let mut cache = PageCache::new(1);
+        cache.set_compressed_cache_budget(Some(1 << 20));
+        {
+            let p1 = page_with_pattern(2, 10);
+            p1.set_dirty();
+            p1.set_spilled();
+            cache.insert(create_key(2), p1).unwrap();
+        }
+        cache
+            .insert(create_key(3), page_with_pattern(3, 20))
+            .unwrap();
+        let (entries, _bytes) = cache.compressed_cache_stats().unwrap();
+        assert_eq!(entries, 0, "dirty spilled page must not be retained");
+        assert!(cache.get(&create_key(2)).unwrap().is_none());
+    }
+
+    #[test]
+    #[cfg(feature = "compressed-page-cache")]
+    fn compressed_tier_truncate_and_wal_discard() {
+        // Page 1 (DB header) is never evictable; use ids >= 2.
+        let mut cache = PageCache::new(1);
+        cache.set_compressed_cache_budget(Some(1 << 20));
+        cache
+            .insert(create_key(2), page_with_pattern(2, 10))
+            .unwrap();
+        cache
+            .insert(create_key(3), page_with_pattern(3, 20))
+            .unwrap();
+        // Page 2 evicted into the tier (clean patterned page).
+        assert_eq!(cache.compressed_cache_stats().unwrap().0, 1);
+        // Page 2 is tier-only now; truncate(1) must drop its image
+        // or the next get would resurrect truncated content.
+        cache.truncate(1).unwrap();
+        assert_eq!(cache.compressed_cache_stats().unwrap().0, 0);
+        assert!(cache.get(&create_key(2)).unwrap().is_none());
+        // Rebuild a tier entry, then WAL-frame discard clears it.
+        cache
+            .insert(create_key(4), page_with_pattern(4, 30))
+            .unwrap();
+        cache
+            .insert(create_key(5), page_with_pattern(5, 40))
+            .unwrap();
+        assert_eq!(cache.compressed_cache_stats().unwrap().0, 1);
+        cache.delete_clean_pages_after_wal_frame(0).unwrap();
+        assert_eq!(cache.compressed_cache_stats().unwrap().0, 0);
+        assert!(cache.get(&create_key(4)).unwrap().is_none());
+    }
+
+    #[test]
+    #[ignore = "tier benchmark probe: equal-RAM-budget A/B (hot-only vs hot+compressed tier)"]
     #[cfg(feature = "compressed-page-cache")]
     fn compressed_tier_bench() {
-        let mut cache = PageCache::new(32);
-        cache.set_compressed_cache_budget(Some(64 << 20));
-        for id in 1..256usize {
-            cache
-                .insert(create_key(id), page_with_pattern(id, id as u8))
-                .unwrap();
-        }
-        let (entries, bytes) = cache.compressed_cache_stats().unwrap();
-        eprintln!("BENCH tier retained entries={entries} bytes={bytes}");
-        // Random-access sweep over the working set.
-        let mut seed = 0x9e3779b97f4a7c15u64;
-        let mut hits = 0usize;
-        let t0 = std::time::Instant::now();
-        for _ in 0..10_000 {
-            seed = seed
-                .wrapping_mul(6364136223846793005)
-                .wrapping_add(1442695040888963407);
-            let id = (seed >> 33) as usize % 255 + 1;
-            if cache.get(&create_key(id)).unwrap().is_some() {
-                hits += 1;
+        // Equal total RAM budgets: A = 256 hot pages (1 MiB);
+        // B = 128 hot pages + 512 KiB compressed tier (<= 1 MiB).
+        // Working set: 255 patterned 4 KiB pages. Sweep: 10k
+        // uniform-random gets; report hits and ns/get per config.
+        fn sweep(mut cache: PageCache, label: &str) {
+            for id in 1..256usize {
+                cache
+                    .insert(create_key(id), page_with_pattern(id, id as u8))
+                    .unwrap();
             }
+            let mut seed = 0x9e3779b97f4a7c15u64;
+            let mut hits = 0usize;
+            let t0 = std::time::Instant::now();
+            for _ in 0..10_000 {
+                seed = seed
+                    .wrapping_mul(6364136223846793005)
+                    .wrapping_add(1442695040888963407);
+                let id = (seed >> 33) as usize % 255 + 1;
+                if cache.get(&create_key(id)).unwrap().is_some() {
+                    hits += 1;
+                }
+            }
+            let el = t0.elapsed().as_secs_f64() * 1e9 / 10_000.0;
+            eprintln!("BENCH {label}: hits={hits}/10000 {el:.0} ns/get");
         }
-        let el = t0.elapsed().as_secs_f64() * 1e9 / 10_000.0;
-        let (entries2, bytes2) = cache.compressed_cache_stats().unwrap();
-        eprintln!(
-            "BENCH sweep 10k gets: {hits} hits, {el:.0} ns/get, tier after entries={entries2} bytes={bytes2}"
-        );
+        #[cfg(feature = "compressed-page-cache-lz4")]
+        {
+            use crate::storage::compressed_tier::compress_lz77;
+            let page: Vec<u8> = (0..4096).map(|i| (i % 251) as u8).collect();
+            eprintln!(
+                "BENCH codec patterned 4096B: lz77-baseline={} lz4_flex={}",
+                compress_lz77(&page).len(),
+                crate::storage::compressed_tier::compress(&page).len()
+            );
+            let text: Vec<u8> = (0..4096)
+                .map(|i| b"the quick brown fox jumps over the lazy dog "[i % 44])
+                .collect();
+            eprintln!(
+                "BENCH codec textlike 4096B: lz77-baseline={} lz4_flex={}",
+                compress_lz77(&text).len(),
+                crate::storage::compressed_tier::compress(&text).len()
+            );
+        }
+        let a = PageCache::new(256);
+        sweep(a, "hot-only cap=256");
+        let mut b = PageCache::new(128);
+        b.set_compressed_cache_budget(Some(128 * 4096));
+        sweep(b, "hot=128 + tier(512KiB)");
     }
 }
