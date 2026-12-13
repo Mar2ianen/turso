@@ -6,6 +6,11 @@ use crate::LimboError;
 use crate::Result;
 use crate::ValueRef;
 
+#[cfg(any(feature = "fuzz", feature = "bench"))]
+pub mod blockwise_store;
+#[cfg(not(any(feature = "fuzz", feature = "bench")))]
+#[allow(dead_code)] // staged slice: persistent format prototype, SQL wiring is a later slice
+pub(crate) mod blockwise_store;
 pub mod operations;
 #[cfg(any(feature = "fuzz", feature = "bench"))]
 pub mod turboquant;
