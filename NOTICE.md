@@ -155,3 +155,38 @@ The PostgreSQL frontend depends on Ryū, distributed by its authors:
 
 * License: licenses/ryu-boost-license.md (Boost Software License 1.0)
 * Homepage: https://github.com/dtolnay/ryu
+
+This project depends on archmage, distributed by imazen (optional
+`simd-lib` feature of turso_core):
+
+* License: licenses/core/archmage-mit-license.md (MIT License)
+* License: licenses/core/archmage-apache-license.md (Apache License v2.0)
+* Homepage: https://github.com/imazen/archmage
+
+This project depends on archmage-macros, distributed by imazen
+(optional `simd-lib` feature of turso_core):
+
+* License: licenses/core/archmage-macros-mit-license.md (MIT License)
+* License: licenses/core/archmage-macros-apache-license.md (Apache License v2.0)
+* Homepage: https://github.com/imazen/archmage
+
+This project depends on magetypes, distributed by imazen (optional
+`simd-lib` feature of turso_core):
+
+* License: licenses/core/magetypes-mit-license.md (MIT License)
+* License: licenses/core/magetypes-apache-license.md (Apache License v2.0)
+* Homepage: https://github.com/imazen/archmage
+
+This project depends on safe_unaligned_simd, distributed by imazen
+(transitive via archmage):
+
+* License: licenses/core/safe_unaligned_simd-mit-license.md (MIT License)
+* License: licenses/core/safe_unaligned_simd-apache-license.md (Apache License v2.0)
+* Homepage: https://github.com/imazen/archmage
+
+This project depends on winarm-cpufeatures (transitive via
+safe_unaligned_simd, windows-aarch64 only):
+
+* License: licenses/core/winarm-cpufeatures-mit-license.md (MIT License)
+* License: licenses/core/winarm-cpufeatures-apache-license.md (Apache License v2.0)
+* Homepage: https://crates.io/crates/winarm-cpufeatures
