@@ -28,6 +28,12 @@ pub const MINIMUM_PAGE_CACHE_SIZE_IN_PAGES: usize = 200;
 /// The spill threshold as a fraction of capacity.
 const DEFAULT_SPILL_THRESHOLD_PERCENT: usize = 90;
 
+/// Default byte budget for the RAM compressed page tier
+/// (feature `compressed-page-cache`): 32 MiB of compressed
+/// clean-page images retained in memory.
+#[cfg(feature = "compressed-page-cache")]
+pub(crate) const DEFAULT_COMPRESSED_CACHE_BUDGET_BYTES: usize = 32 * 1024 * 1024;
+
 #[derive(Debug, Copy, Eq, Hash, PartialEq, Clone)]
 #[repr(transparent)]
 pub struct PageCacheKey(usize);
@@ -115,6 +121,12 @@ pub struct PageCache {
     /// Conservative estimation of pages that are evictable based on dirty/spilled state.
     #[cfg_attr(feature = "aristo-instr", inspect)]
     evictable_count: usize,
+    /// Optional RAM compressed tier for evicted clean pages
+    /// (feature `compressed-page-cache`). Entries are keyed by
+    /// page number and invalidated on every content-changing
+    /// path; see `compressed_tier` module docs.
+    #[cfg(feature = "compressed-page-cache")]
+    compressed: Option<crate::storage::compressed_tier::CompressedTier>,
     /// The number of times a spec asked whether to walk all entries. See
     /// `skips_spec_walk`.
     #[cfg(anodized_panic)]
@@ -174,6 +186,12 @@ impl PageCache {
             spill_threshold: spill_threshold.max(1),
             spill_enabled,
             evictable_count: 0,
+            // Disabled until explicitly enabled via
+            // set_compressed_cache_budget (the pager does so when
+            // the feature is on); default construction must keep
+            // exact pre-feature eviction semantics.
+            #[cfg(feature = "compressed-page-cache")]
+            compressed: None,
             #[cfg(anodized_panic)]
             spec_walk_asks: std::sync::atomic::AtomicUsize::new(0),
         }
@@ -205,6 +223,35 @@ impl PageCache {
                 }
             }
         }
+    }
+
+    /// Enable/configure the RAM compressed tier with a byte
+    /// budget (`None` disables it and drops retained pages).
+    #[cfg(feature = "compressed-page-cache")]
+    pub fn set_compressed_cache_budget(&mut self, budget: Option<usize>) {
+        self.compressed = budget.map(crate::storage::compressed_tier::CompressedTier::new);
+    }
+
+    /// (entries, compressed_bytes) currently retained, if enabled.
+    #[cfg(feature = "compressed-page-cache")]
+    pub fn compressed_cache_stats(&self) -> Option<(usize, usize)> {
+        self.compressed.as_ref().map(|t| (t.len(), t.bytes()))
+    }
+
+    /// Decompress a retained page and reinsert it hot.
+    /// Returns the page even if reinsertion cannot cache it.
+    #[cfg(feature = "compressed-page-cache")]
+    fn promote_compressed(&mut self, key: PageCacheKey) -> Option<PageRef> {
+        let raw = self.compressed.as_mut()?.promote(key)?;
+        let page = Arc::new(crate::storage::pager::Page::new(key.0 as i64));
+        {
+            let inner = page.get();
+            inner.set_buffer(Arc::new(crate::Buffer::new_temporary(raw.len())));
+            inner.as_ptr().copy_from_slice(&raw);
+        }
+        page.set_loaded();
+        let _ = self._insert(key, page.clone(), false, false);
+        Some(page)
     }
 
     pub fn contains_key(&self, key: &PageCacheKey) -> bool {
@@ -291,6 +338,13 @@ impl PageCache {
     ) -> Result<(), CacheError> {
         trace!("insert(key={:?})", key);
 
+        // Any insertion of this key supersedes a retained
+        // compressed image (content may differ from the tier's).
+        #[cfg(feature = "compressed-page-cache")]
+        if let Some(tier) = self.compressed.as_mut() {
+            tier.invalidate(key);
+        }
+
         if let Some(&entry_ptr) = self.map.get(&key) {
             let entry = unsafe { &mut *entry_ptr };
             let p = &entry.page;
@@ -366,6 +420,12 @@ impl PageCache {
         ],
     )]
     fn _delete(&mut self, key: PageCacheKey, clean_page: bool) -> Result<(), CacheError> {
+        // Explicit deletion invalidates any retained compressed
+        // image too (no resurrection of deleted pages).
+        #[cfg(feature = "compressed-page-cache")]
+        if let Some(tier) = self.compressed.as_mut() {
+            tier.invalidate(key);
+        }
         let Some(&entry_ptr) = self.map.get(&key) else {
             return Ok(());
         };
@@ -472,6 +532,10 @@ impl PageCache {
     )]
     pub fn get(&mut self, key: &PageCacheKey) -> crate::Result<Option<PageRef>> {
         let Some(&entry_ptr) = self.map.get(key) else {
+            #[cfg(feature = "compressed-page-cache")]
+            if let Some(page) = self.promote_compressed(*key) {
+                return Ok(Some(page));
+            }
             return Ok(None);
         };
 
@@ -790,6 +854,15 @@ impl PageCache {
                 }
 
                 self.map.remove(&key);
+                // Retain a compressed copy for later promotion
+                // (clean pages only — evictable() guarantees it).
+                #[cfg(feature = "compressed-page-cache")]
+                if self.compressed.is_some() {
+                    let raw: Vec<u8> = page.get_contents().as_ptr().to_vec();
+                    if let Some(tier) = self.compressed.as_mut() {
+                        tier.retain(key, &raw);
+                    }
+                }
                 // Clean the page
                 page.clear_loaded();
                 let _ = page.get().take_buffer();
@@ -851,6 +924,10 @@ impl PageCache {
         self.queue.clear();
         self.clock_hand = std::ptr::null_mut();
         self.evictable_count = 0;
+        #[cfg(feature = "compressed-page-cache")]
+        if let Some(tier) = self.compressed.as_mut() {
+            tier.clear_all();
+        }
         Ok(())
     }
 
@@ -948,6 +1025,12 @@ impl PageCache {
         tx_dirty_pages: &RoaringBitmap,
         committed_max_frame: u64,
     ) {
+        // Rollback discards uncommitted content wholesale; any
+        // retained compressed image may name discarded state.
+        #[cfg(feature = "compressed-page-cache")]
+        if let Some(tier) = self.compressed.as_mut() {
+            tier.clear_all();
+        }
         let uncommitted: Vec<(PageCacheKey, *mut PageCacheEntry)> = self
             .map
             .iter()
@@ -2215,5 +2298,157 @@ mod tests {
         assert!(!cache.needs_spill());
 
         cache.verify_cache_integrity();
+    }
+
+    // ---- compressed tier (feature `compressed-page-cache`) ----
+
+    #[cfg(feature = "compressed-page-cache")]
+    fn page_with_pattern(page_id: usize, seed: u8) -> PageRef {
+        let page = page_with_content(page_id);
+        let buf = page.get_contents().as_ptr();
+        for (i, b) in buf.iter_mut().enumerate() {
+            *b = seed.wrapping_add((i % 251) as u8);
+        }
+        page
+    }
+
+    #[cfg(feature = "compressed-page-cache")]
+    fn page_with_random(page_id: usize, mut state: u64) -> PageRef {
+        let page = page_with_content(page_id);
+        let buf = page.get_contents().as_ptr();
+        for b in buf.iter_mut() {
+            state = state
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            *b = (state >> 56) as u8;
+        }
+        page
+    }
+
+    #[cfg(feature = "compressed-page-cache")]
+    fn page_bytes(page: &PageRef) -> Vec<u8> {
+        page.get_contents().as_ptr().to_vec()
+    }
+
+    #[test]
+    #[cfg(feature = "compressed-page-cache")]
+    fn compressed_tier_retain_and_promote() {
+        let mut cache = PageCache::new(2);
+        cache.set_compressed_cache_budget(Some(1 << 20));
+        let p1 = page_with_pattern(1, 10);
+        let p2 = page_with_pattern(2, 20);
+        let p3 = page_with_pattern(3, 30);
+        let (b1, b2, b3) = (page_bytes(&p1), page_bytes(&p2), page_bytes(&p3));
+        cache.insert(create_key(1), p1).unwrap();
+        cache.insert(create_key(2), p2).unwrap();
+        // Overflow: one page must be evicted (to the tier).
+        cache.insert(create_key(3), p3).unwrap();
+        let stats = cache.compressed_cache_stats().unwrap();
+        assert!(stats.0 >= 1, "expected a retained page, stats={stats:?}");
+        // Every key resolves with its original contents (hot or promoted).
+        for (id, expect) in [(1usize, &b1), (2, &b2), (3, &b3)] {
+            let got = cache.get(&create_key(id)).unwrap().expect("page present");
+            assert_eq!(&page_bytes(&got), expect, "page {id} contents");
+        }
+    }
+
+    #[test]
+    #[cfg(feature = "compressed-page-cache")]
+    fn compressed_tier_budget_bounded() {
+        let mut cache = PageCache::new(4);
+        cache.set_compressed_cache_budget(Some(512));
+        for id in 1..40usize {
+            let page = page_with_pattern(id, id as u8);
+            cache.insert(create_key(id), page).unwrap();
+            let (_entries, bytes) = cache.compressed_cache_stats().unwrap();
+            assert!(bytes <= 512, "tier bytes {bytes} over budget");
+        }
+    }
+
+    #[test]
+    #[cfg(feature = "compressed-page-cache")]
+    fn compressed_tier_invalidation() {
+        let mut cache = PageCache::new(2);
+        cache.set_compressed_cache_budget(Some(1 << 20));
+        cache
+            .insert(create_key(1), page_with_pattern(1, 11))
+            .unwrap();
+        cache
+            .insert(create_key(2), page_with_pattern(2, 22))
+            .unwrap();
+        cache
+            .insert(create_key(3), page_with_pattern(3, 33))
+            .unwrap();
+        // Some page is retained; upserting a retained key with new
+        // content must win over the stale compressed image.
+        for id in [1u8, 2, 3] {
+            let fresh = page_with_pattern(id as usize, 200 + id);
+            let fresh_bytes = page_bytes(&fresh);
+            let _ = cache.force_upsert_page(create_key(id as usize), fresh);
+            let got = cache
+                .get(&create_key(id as usize))
+                .unwrap()
+                .expect("present");
+            assert_eq!(
+                page_bytes(&got),
+                fresh_bytes,
+                "no stale resurrection id={id}"
+            );
+        }
+        // Explicit delete drops the tier entry: get misses.
+        cache.delete(create_key(2)).unwrap();
+        assert!(cache.get(&create_key(2)).unwrap().is_none());
+        // truncate drops retained pages beyond the bound.
+        cache.truncate(0).unwrap();
+        assert_eq!(cache.compressed_cache_stats().unwrap().0, 0);
+    }
+
+    #[test]
+    #[cfg(feature = "compressed-page-cache")]
+    fn compressed_tier_skips_incompressible() {
+        let mut cache = PageCache::new(2);
+        cache.set_compressed_cache_budget(Some(1 << 20));
+        let mut state = 0x1234_5678u64;
+        for id in 1..8usize {
+            cache
+                .insert(create_key(id), page_with_random(id, state))
+                .unwrap();
+            state = state.wrapping_add(999);
+        }
+        let (entries, _bytes) = cache.compressed_cache_stats().unwrap();
+        assert_eq!(entries, 0, "random pages must not be retained");
+    }
+
+    #[test]
+    #[ignore = "tier benchmark probe: prints hit/promote counts and timings"]
+    #[cfg(feature = "compressed-page-cache")]
+    fn compressed_tier_bench() {
+        let mut cache = PageCache::new(32);
+        cache.set_compressed_cache_budget(Some(64 << 20));
+        for id in 1..256usize {
+            cache
+                .insert(create_key(id), page_with_pattern(id, id as u8))
+                .unwrap();
+        }
+        let (entries, bytes) = cache.compressed_cache_stats().unwrap();
+        eprintln!("BENCH tier retained entries={entries} bytes={bytes}");
+        // Random-access sweep over the working set.
+        let mut seed = 0x9e3779b97f4a7c15u64;
+        let mut hits = 0usize;
+        let t0 = std::time::Instant::now();
+        for _ in 0..10_000 {
+            seed = seed
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            let id = (seed >> 33) as usize % 255 + 1;
+            if cache.get(&create_key(id)).unwrap().is_some() {
+                hits += 1;
+            }
+        }
+        let el = t0.elapsed().as_secs_f64() * 1e9 / 10_000.0;
+        let (entries2, bytes2) = cache.compressed_cache_stats().unwrap();
+        eprintln!(
+            "BENCH sweep 10k gets: {hits} hits, {el:.0} ns/get, tier after entries={entries2} bytes={bytes2}"
+        );
     }
 }
