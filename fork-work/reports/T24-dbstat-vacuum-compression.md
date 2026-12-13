@@ -47,6 +47,24 @@ freed pages during FTS build / return them at build end. This is
 independent of TurboQuant; upstream-PR candidate pending owner
 permission (fork contract: no upstream PR without explicit permission).
 
+Comparison (2026-12-13): stock SQLite FTS5 on a 200k-row fixture
+leaves 195 freelist pages on 2,845 pages of index growth (6.9%);
+Turso's FTS index-method build leaves 41.6% — a Turso-side build
+inefficiency, not inherited behavior. Structural hypothesis (to
+confirm in the fix slice): population writes tantivy segments via
+`core/index_method/fts/` (build_segment → directory rows in the
+backing btree); segment retirement/merge deletes superseded
+segment rows *after* merged segments are written, so their pages
+reach the freelist only once allocation is done and are never
+reused within the build. Fix direction: within the CREATE INDEX
+transaction, delete retired segment rows before writing merged
+ones (atomicity is preserved — same txn), and/or trim trailing
+freelist at build end. Touchpoints: `core/index_method/fts/mod.rs`
+(build_segment ~2427, writer flush paths), `directory.rs` row
+lifecycle. Acceptance: fresh-build freelist ≈ SQLite-class (<10%
+of growth), crash/reopen + fresh-build tests, query results
+unchanged. Next slice; upstream PR only with owner permission.
+
 ## Text compression experiments (152.1 MB payload, exact record bytes)
 
 | Method | Size | Ratio | Random access |
