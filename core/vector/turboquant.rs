@@ -867,11 +867,196 @@ impl TurboQuantCodec {
     }
 }
 
+/// Experimental safe-SIMD backend (feature `simd-lib`): same math
+/// and contracts as the hand-written kernels below, implemented
+/// with archmage capability tokens + magetypes vector types (no
+/// `unsafe` in this module). The hand-written AVX2 backend remains
+/// the default and the A/B baseline; this module is an opt-in
+/// alternative evaluated against it (see T07 report).
+#[cfg(feature = "simd-lib")]
+mod simd_lib_backend {
+    use archmage::prelude::*;
+
+    /// Float widening dot over the whole slice (any length):
+    /// magetypes generic kernel compiled per tier (NEON, WASM
+    /// SIMD128, scalar). On x86-64 the intrinsics tiers below are
+    /// used instead (the generic widening chain measured ~1.65x
+    /// slower than the hand kernel; see T07 report). Bytes/qv are
+    /// paired to min length by the caller contract (zip semantics
+    /// of the scalar oracle).
+    #[cfg(not(target_arch = "x86_64"))]
+    #[attune(_*_t, define(f32x4, u8x16))]
+    pub(super) fn fp8_dot_impl(token: Token, bytes: &[u8], qv: &[f32]) -> f32 {
+        // f32x4 lanes because u16x8 widens only by halves to u32x4
+        // and magetypes has no u32x4 join; i32x4::to_f32x4 is the
+        // conversion endpoint (values 0..=255 stay positive).
+        let (bc, _bt) = u8x16::partition_slice_t(token, bytes);
+        let (qc, _qt) = f32x4::partition_slice_t(token, qv);
+        let zero = f32x4::zero_t(token);
+        let (mut acc0, mut acc1, mut acc2, mut acc3) = (zero, zero, zero, zero);
+        for (i, b) in bc.iter().enumerate() {
+            let bvec = u8x16::load_t(token, b);
+            let lo = bvec.widen_low();
+            let hi = bvec.widen_high();
+            acc0 += lo.widen_low().bitcast_i32x4().to_f32x4() * f32x4::load_t(token, &qc[4 * i]);
+            acc1 +=
+                lo.widen_high().bitcast_i32x4().to_f32x4() * f32x4::load_t(token, &qc[4 * i + 1]);
+            acc2 +=
+                hi.widen_low().bitcast_i32x4().to_f32x4() * f32x4::load_t(token, &qc[4 * i + 2]);
+            acc3 +=
+                hi.widen_high().bitcast_i32x4().to_f32x4() * f32x4::load_t(token, &qc[4 * i + 3]);
+        }
+        let mut sum = acc0.reduce_add() + acc1.reduce_add() + acc2.reduce_add() + acc3.reduce_add();
+        for i in (bc.len() * 16)..bytes.len() {
+            sum += bytes[i] as f32 * qv[i];
+        }
+        sum
+    }
+
+    /// Float widening dot, AVX2 tier via safe intrinsics
+    /// (arbitrary length; scalar tail). Same instruction sequence
+    /// as the hand-written kernel.
+    #[cfg(target_arch = "x86_64")]
+    #[attune(import_intrinsics)]
+    pub(super) fn fp8_dot_v3_t(_token: X64V3Token, bytes: &[u8], qv: &[f32]) -> f32 {
+        // 16-byte chunks: safe loadl wants a full [u8; 16]; widen
+        // low half directly and high half via a 64-bit lane shuffle.
+        let mut acc = _mm256_setzero_ps();
+        let mut bch = bytes.chunks_exact(16);
+        let mut qch = qv.chunks_exact(16);
+        for (b, q) in bch.by_ref().zip(qch.by_ref()) {
+            let barr: &[u8; 16] = b.try_into().unwrap();
+            let qarr: &[f32; 16] = q.try_into().unwrap();
+            let v = _mm_loadu_si128(barr);
+            let lo = _mm256_cvtepi32_ps(_mm256_cvtepu8_epi32(v));
+            let hi = _mm256_cvtepi32_ps(_mm256_cvtepu8_epi32(_mm_shuffle_epi32(v, 0x4e)));
+            let qlo: &[f32; 8] = qarr[..8].try_into().unwrap();
+            let qhi: &[f32; 8] = qarr[8..].try_into().unwrap();
+            acc = _mm256_fmadd_ps(lo, _mm256_loadu_ps(qlo), acc);
+            acc = _mm256_fmadd_ps(hi, _mm256_loadu_ps(qhi), acc);
+        }
+        let mut buf = [0.0f32; 8];
+        _mm256_storeu_ps(&mut buf, acc);
+        let mut sum: f32 = buf.iter().sum();
+        for (b, q) in bch.remainder().iter().zip(qch.remainder().iter()) {
+            sum += *b as f32 * q;
+        }
+        sum
+    }
+
+    /// Float widening dot, AVX-512 tier (16 lanes per step).
+    #[cfg(all(target_arch = "x86_64", feature = "simd_lib_avx512"))]
+    #[attune(import_intrinsics)]
+    pub(super) fn fp8_dot_v4_t(_token: X64V4Token, bytes: &[u8], qv: &[f32]) -> f32 {
+        let mut acc = _mm512_setzero_ps();
+        let mut bch = bytes.chunks_exact(16);
+        let mut qch = qv.chunks_exact(16);
+        for (b, q) in bch.by_ref().zip(qch.by_ref()) {
+            let barr: &[u8; 16] = b.try_into().unwrap();
+            let qarr: &[f32; 16] = q.try_into().unwrap();
+            let bf = _mm512_cvtepi32_ps(_mm512_cvtepu8_epi32(_mm_loadu_si128(barr)));
+            acc = _mm512_fmadd_ps(bf, _mm512_loadu_ps(qarr), acc);
+        }
+        let mut buf = [0.0f32; 16];
+        _mm512_storeu_ps(&mut buf, acc);
+        let mut sum: f32 = buf.iter().sum();
+        for (b, q) in bch.remainder().iter().zip(qch.remainder().iter()) {
+            sum += *b as f32 * q;
+        }
+        sum
+    }
+
+    #[cfg(target_arch = "x86_64")]
+    pub(super) fn fp8_dot_scalar_t(_token: ScalarToken, bytes: &[u8], qv: &[f32]) -> f32 {
+        super::fp8_dot_scalar(bytes, qv)
+    }
+
+    pub(super) fn fp8_dot_lib(bytes: &[u8], qv: &[f32]) -> f32 {
+        let n = bytes.len().min(qv.len());
+        #[cfg(target_arch = "x86_64")]
+        {
+            attuned!(
+                fp8_dot(&bytes[..n], &qv[..n]),
+                [_v4(cfg(simd_lib_avx512)), _v3, _scalar]
+            )
+        }
+        #[cfg(not(target_arch = "x86_64"))]
+        {
+            attuned!(fp8_dot_impl(&bytes[..n], &qv[..n]))
+        }
+    }
+
+    /// Integer maddubs dot, AVX2 tier via safe intrinsics
+    /// (identical instruction sequence to the hand-written kernel;
+    /// loads take references). Contract: exactly 128 elements
+    /// (dispatcher-enforced, as with the hand-written kernel).
+    #[cfg(target_arch = "x86_64")]
+    #[attune(import_intrinsics)]
+    pub(super) fn fp8_dot_int_v3_t(_token: X64V3Token, bytes: &[u8], qint: &[i8]) -> i32 {
+        debug_assert_eq!(bytes.len(), 128);
+        debug_assert_eq!(qint.len(), 128);
+        let mut acc = _mm256_setzero_si256();
+        let ones = _mm256_set1_epi16(1);
+        for base in (0..128).step_by(32) {
+            let barr: &[u8; 32] = bytes[base..base + 32].try_into().unwrap();
+            let qarr: &[i8; 32] = qint[base..base + 32].try_into().unwrap();
+            let bv = _mm256_loadu_si256(barr);
+            let qv = _mm256_loadu_si256(qarr);
+            let pairs = _mm256_maddubs_epi16(bv, qv);
+            let quad = _mm256_madd_epi16(pairs, ones);
+            acc = _mm256_add_epi32(acc, quad);
+        }
+        let mut buf = [0i32; 8];
+        _mm256_storeu_si256(&mut buf, acc);
+        buf.iter().sum()
+    }
+
+    /// Integer maddubs dot, AVX-512 tier (512-bit maddubs/madd).
+    #[cfg(all(target_arch = "x86_64", feature = "simd_lib_avx512"))]
+    #[attune(import_intrinsics)]
+    pub(super) fn fp8_dot_int_v4_t(_token: X64V4Token, bytes: &[u8], qint: &[i8]) -> i32 {
+        debug_assert_eq!(bytes.len(), 128);
+        debug_assert_eq!(qint.len(), 128);
+        let mut acc = _mm512_setzero_si512();
+        let ones = _mm512_set1_epi16(1);
+        for base in (0..128).step_by(64) {
+            let barr: &[u8; 64] = bytes[base..base + 64].try_into().unwrap();
+            let qarr: &[i8; 64] = qint[base..base + 64].try_into().unwrap();
+            let bv = _mm512_loadu_si512(barr);
+            let qv = _mm512_loadu_si512(qarr);
+            let pairs = _mm512_maddubs_epi16(bv, qv);
+            let quad = _mm512_madd_epi16(pairs, ones);
+            acc = _mm512_add_epi32(acc, quad);
+        }
+        let mut buf = [0i32; 16];
+        _mm512_storeu_si512(&mut buf, acc);
+        buf.iter().sum()
+    }
+
+    pub(super) fn fp8_dot_int_scalar_t(_token: ScalarToken, bytes: &[u8], qint: &[i8]) -> i32 {
+        super::fp8_dot_int_scalar(bytes, qint)
+    }
+
+    pub(super) fn fp8_dot_int_lib(bytes: &[u8], qint: &[i8]) -> i32 {
+        // Intrinsics bodies are fixed-128; preserve the scalar
+        // dispatcher's any-length semantics outside that.
+        if bytes.len() != 128 || qint.len() != 128 {
+            return super::fp8_dot_int_scalar(bytes, qint);
+        }
+        attuned!(
+            fp8_dot_int(bytes, qint),
+            [_v4(cfg(simd_lib_avx512)), _v3, _scalar]
+        )
+    }
+}
+
 /// FP8-head dot kernels shared by the PBQ fast scan and the
 /// persistent blockwise store. Runtime-dispatched: AVX2 widening
 /// (float) and AVX2 maddubs/madd (integer, query pre-quantized to
 /// i8 at +-63 so i16 pair sums cannot saturate:
 /// 2*255*63 = 32130 < 32767); scalar fallback everywhere else.
+/// With feature `simd-lib`, dispatch goes to the safe library
+/// backend in `simd_lib_backend` instead (same contracts/math).
 // FP8 block dot: sum(qb_i * qv_i) over 128 coords.
 // Runtime-dispatched: AVX-512F / AVX2 widening conversion,
 // scalar fallback (correct on all targets).
@@ -932,6 +1117,13 @@ pub(crate) unsafe fn fp8_dot_avx2(bytes: &[u8], qv: &[f32]) -> f32 {
         buf.iter().sum()
     }
 }
+#[cfg(feature = "simd-lib")]
+#[inline]
+pub(crate) fn fp8_dot(bytes: &[u8], qv: &[f32], _mode: DotMode) -> f32 {
+    simd_lib_backend::fp8_dot_lib(bytes, qv)
+}
+
+#[cfg(not(feature = "simd-lib"))]
 #[inline]
 pub(crate) fn fp8_dot(bytes: &[u8], qv: &[f32], mode: DotMode) -> f32 {
     // The AVX2 kernels process exactly 128 coordinates via raw
@@ -1001,6 +1193,13 @@ pub(crate) unsafe fn fp8_dot_int_avx2(bytes: &[u8], qint: &[i8]) -> i32 {
         buf.iter().sum()
     }
 }
+#[cfg(feature = "simd-lib")]
+#[inline]
+pub(crate) fn fp8_dot_int(bytes: &[u8], qint: &[i8], _mode: DotMode) -> i32 {
+    simd_lib_backend::fp8_dot_int_lib(bytes, qint)
+}
+
+#[cfg(not(feature = "simd-lib"))]
 #[inline]
 pub(crate) fn fp8_dot_int(bytes: &[u8], qint: &[i8], mode: DotMode) -> i32 {
     // Same 128-coordinate precondition as fp8_dot: the AVX2 kernel
@@ -2012,6 +2211,149 @@ mod tests {
         for (i, &expect) in idx.iter().enumerate() {
             assert_eq!(extract(&packed, i * 4, 4), expect);
         }
+    }
+
+    /// Library-backend differential tests (feature `simd-lib`):
+    /// arbitrary lengths vs scalar oracle, edge values, and exact
+    /// worst-case maddubs saturation patterns (pair sums bounded
+    /// by 2*255*63 = 32130 < i16::MAX by the +-63 query scaling).
+    #[cfg(feature = "simd-lib")]
+    #[test]
+    fn simd_lib_differential() {
+        let mut rng = Rng::new(424242);
+        let mode = dot_mode();
+        for len in [
+            0usize, 1, 7, 8, 15, 16, 17, 31, 32, 63, 64, 127, 129, 255, 256, 300,
+        ] {
+            let bytes: Vec<u8> = (0..len).map(|_| (rng.next_f64() * 256.0) as u8).collect();
+            let qv: Vec<f32> = (0..len).map(|_| rng.next_gaussian() as f32).collect();
+            let expect = fp8_dot_scalar(&bytes, &qv);
+            let got = fp8_dot(&bytes, &qv, mode);
+            let scale: f32 = bytes
+                .iter()
+                .zip(&qv)
+                .map(|(b, q)| (*b as f32 * q).abs())
+                .sum();
+            assert!(
+                (got - expect).abs() <= 1e-3 * scale.max(1.0),
+                "len={len} float {got} vs {expect}"
+            );
+        }
+        // Edge byte/query values at len 128.
+        for (bval, qval) in [
+            (0u8, 0.0f32),
+            (255, 1.0),
+            (255, -2.5),
+            (1, 1e30),
+            (255, -1e-30),
+        ] {
+            let bytes = vec![bval; 128];
+            let qv = vec![qval; 128];
+            let expect = fp8_dot_scalar(&bytes, &qv);
+            let got = fp8_dot(&bytes, &qv, mode);
+            let tol = 1e-3 * expect.abs().max(1.0);
+            assert!(
+                (got - expect).abs() <= tol,
+                "edge b={bval} q={qval}: {got} vs {expect}"
+            );
+        }
+        // Integer dot saturation worst cases (exact i32 equality).
+        let cases: Vec<(Vec<u8>, Vec<i8>)> = vec![
+            (vec![255u8; 128], vec![63i8; 128]),
+            (vec![255u8; 128], vec![-63i8; 128]),
+            (
+                vec![255u8; 128],
+                (0..128)
+                    .map(|i| if i % 2 == 0 { 63 } else { -63 })
+                    .collect(),
+            ),
+            (vec![0u8; 128], vec![63i8; 128]),
+            (
+                (0..128).map(|i| (i * 37 % 256) as u8).collect(),
+                vec![-63i8; 128],
+            ),
+        ];
+        for (bytes, qint) in &cases {
+            let expect = fp8_dot_int_scalar(bytes, qint);
+            let got = fp8_dot_int(bytes, qint, mode);
+            assert_eq!(got, expect, "int saturation case");
+        }
+        // Random len-128 int cases.
+        for _ in 0..32 {
+            let bytes: Vec<u8> = (0..128).map(|_| (rng.next_f64() * 256.0) as u8).collect();
+            let qint: Vec<i8> = (0..128)
+                .map(|_| (rng.next_f64() * 127.0) as i8 - 63)
+                .collect();
+            assert_eq!(
+                fp8_dot_int(&bytes, &qint, mode),
+                fp8_dot_int_scalar(&bytes, &qint)
+            );
+        }
+    }
+
+    #[cfg(feature = "simd-lib")]
+    #[test]
+    #[ignore = "microbench probe: prints ns/op for lib vs hand-written kernels"]
+    fn fp8_dot_microbench() {
+        // Rotating rows + black_box'd index prevent the compiler
+        // from hoisting the (identical-input) kernel calls.
+        let mut rng = Rng::new(99);
+        let nrows = 1024usize;
+        let mut rows_b: Vec<u8> = Vec::with_capacity(nrows * 128);
+        let mut rows_q: Vec<f32> = Vec::with_capacity(nrows * 128);
+        let mut rows_qi: Vec<i8> = Vec::with_capacity(nrows * 128);
+        for _ in 0..nrows * 128 {
+            rows_b.push((rng.next_f64() * 256.0) as u8);
+            rows_q.push(rng.next_gaussian() as f32);
+            rows_qi.push((rng.next_f64() * 127.0) as i8 - 63);
+        }
+        let iters = 200_000u32;
+        let mode = dot_mode();
+        let row = |i: u32| -> (usize, usize) {
+            let r = std::hint::black_box(i) as usize % nrows;
+            (r * 128, (r + 1) * 128)
+        };
+        let t0 = std::time::Instant::now();
+        let mut acc = 0.0f32;
+        for i in 0..iters {
+            let (a, b) = row(i);
+            acc += fp8_dot(&rows_b[a..b], &rows_q[a..b], mode);
+        }
+        let lib_f = t0.elapsed().as_secs_f64() * 1e9 / iters as f64;
+        let mut acc2 = 0.0f32;
+        #[cfg(target_arch = "x86_64")]
+        let t0 = std::time::Instant::now();
+        #[cfg(target_arch = "x86_64")]
+        for i in 0..iters {
+            let (a, b) = row(i);
+            acc2 += unsafe { fp8_dot_avx2(&rows_b[a..b], &rows_q[a..b]) };
+        }
+        #[cfg(target_arch = "x86_64")]
+        let hand_f = t0.elapsed().as_secs_f64() * 1e9 / iters as f64;
+        #[cfg(not(target_arch = "x86_64"))]
+        let hand_f = f64::NAN;
+        let t0 = std::time::Instant::now();
+        let mut acc3 = 0i32;
+        for i in 0..iters {
+            let (a, b) = row(i);
+            acc3 += fp8_dot_int(&rows_b[a..b], &rows_qi[a..b], mode);
+        }
+        let lib_i = t0.elapsed().as_secs_f64() * 1e9 / iters as f64;
+        let mut acc4 = 0i32;
+        #[cfg(target_arch = "x86_64")]
+        let t0 = std::time::Instant::now();
+        #[cfg(target_arch = "x86_64")]
+        for i in 0..iters {
+            let (a, b) = row(i);
+            acc4 += unsafe { fp8_dot_int_avx2(&rows_b[a..b], &rows_qi[a..b]) };
+        }
+        #[cfg(target_arch = "x86_64")]
+        let hand_i = t0.elapsed().as_secs_f64() * 1e9 / iters as f64;
+        #[cfg(not(target_arch = "x86_64"))]
+        let hand_i = f64::NAN;
+        eprintln!(
+            "MICRO float128 lib={lib_f:.1}ns hand={hand_f:.1}ns | int128 lib={lib_i:.1}ns hand={hand_i:.1}ns (acc {acc} {acc2} {acc3} {acc4})"
+        );
     }
 
     #[test]
