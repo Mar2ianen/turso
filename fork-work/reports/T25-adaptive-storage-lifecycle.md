@@ -262,3 +262,30 @@ Residual narrowed and documented: revocation *during* a
 single execution (between row steps) is not rechecked;
 custom-aggregate detection and automatic refresh
 invalidation remain open.
+
+## Mid-execution revocation recheck (`77de94de65`, 2026-12-14)
+
+Closes the between-row-steps window. Coverage-map `State`
+gains a monotonic `generation` bumped by every structural
+mutation (declare/put/delete/mark_absent/evict via delete/
+bind; `reset()` preserves monotonicity). `Statement`
+captures the generation at execution start (the existing
+Init revalidation) and every subsequent `_step` compares
+cheaply (one lock, only when table guards are bound); on
+change it re-runs the full guard and errors before
+producing more rows. Test
+`test_cov_planner_guard_mid_execution_revocation`: prepared
+GROUP BY aggregate yields its first group row, coverage is
+revoked mid-execution, next step errors
+`incomplete coverage: holes=[(0, 1000)]` instead of
+streaming remaining groups. Mutation control executed:
+disabling the mid-step check makes the test fail (step
+returns `Row`) — `raw/T25/t25-midexec-mutation.log` (an
+initial mutation attempt silently didn't apply due to a
+fmt-joined pattern; redone with assert + verified).
+Suites: integration 5/5, unit 9/9
+(`raw/T25/t25-midexec-cov-tests.log`). Residual now bounded
+to revocation racing *within* a single vdbe step (between
+the step-entry check and AggFinal inside that call);
+custom-aggregate detection and automatic refresh
+invalidation remain open.
