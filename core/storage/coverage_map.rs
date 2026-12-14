@@ -35,7 +35,7 @@
 //!   TTL/budget use a caller-supplied logical tick — no wall
 //!   clock, so replay is deterministic.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::Path;
 use std::path::PathBuf;
 use std::sync::{Condvar, Mutex};
@@ -43,7 +43,7 @@ use std::sync::{Condvar, Mutex};
 use crate::alloc::Vec;
 
 const MAGIC: [u8; 8] = *b"COVMAP1\0";
-const FORMAT_VERSION: u32 = 2;
+const FORMAT_VERSION: u32 = 3;
 const HEADER_LEN: usize = 32;
 const ITEM_OVERHEAD_BYTES: usize = 64;
 
@@ -157,6 +157,10 @@ struct State {
     /// revalidation compares against the generation captured
     /// at execution start; a change triggers a full recheck.
     generation: u64,
+    /// Registered custom aggregate function names
+    /// (lowercased) consulted by the planner/execution guard
+    /// walker in addition to the builtin aggregate set.
+    custom_aggregates: BTreeSet<String>,
 }
 
 /// A computed eviction plan; dropping it aborts the eviction.
@@ -757,6 +761,12 @@ impl CoverageMap {
             out.extend_from_slice(&gs.to_le_bytes());
             out.extend_from_slice(&ge.to_le_bytes());
         }
+        // v3 tail: custom aggregate names.
+        out.extend_from_slice(&(st.custom_aggregates.len() as u32).to_le_bytes());
+        for name in &st.custom_aggregates {
+            out.extend_from_slice(&(name.len() as u32).to_le_bytes());
+            out.extend_from_slice(name.as_bytes());
+        }
         let crc = crate::vector::blockwise_store::crc32(&out);
         out.extend_from_slice(&crc.to_le_bytes());
         out
@@ -883,7 +893,7 @@ impl CoverageMap {
             Ok(s)
         };
         let version = u32::from_le_bytes(take(4)?.try_into().unwrap());
-        if version != 1 && version != FORMAT_VERSION {
+        if !(1..=FORMAT_VERSION).contains(&version) {
             return Err(CovError::Corrupt);
         }
         let nranges = u32::from_le_bytes(take(4)?.try_into().unwrap()) as usize;
@@ -949,7 +959,7 @@ impl CoverageMap {
                 },
             );
         }
-        if version == FORMAT_VERSION {
+        if version >= 2 {
             let nguards = u32::from_le_bytes(take(4)?.try_into().unwrap()) as usize;
             for _ in 0..nguards {
                 let nlen = u32::from_le_bytes(take(4)?.try_into().unwrap()) as usize;
@@ -960,6 +970,17 @@ impl CoverageMap {
                 let gs = u64::from_le_bytes(take(8)?.try_into().unwrap());
                 let ge = u64::from_le_bytes(take(8)?.try_into().unwrap());
                 st.table_guards.insert(name, (gs, ge));
+            }
+        }
+        if version >= 3 {
+            let naggs = u32::from_le_bytes(take(4)?.try_into().unwrap()) as usize;
+            for _ in 0..naggs {
+                let nlen = u32::from_le_bytes(take(4)?.try_into().unwrap()) as usize;
+                let name_bytes = take(nlen)?;
+                let name = std::str::from_utf8(name_bytes)
+                    .map_err(|_| CovError::Corrupt)?
+                    .to_string();
+                st.custom_aggregates.insert(name);
             }
         }
         if pos != body.len() {
@@ -1109,6 +1130,28 @@ mod tests {
         // Last-writer-wins: at least the final writer's keys
         // are present and the snapshot parses (no torn read).
         let _ = verify.holes_in(0, 100000);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Custom aggregate registry survives snapshot v3
+    /// round-trip (and registration is case-insensitive).
+    #[test]
+    fn custom_aggregate_registry_persists() {
+        let dir = tmp_path("custagg");
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("snap.cov");
+        let m = CoverageMap::new(1 << 20);
+        assert!(m.register_aggregate_function("MyAgg"));
+        assert!(!m.register_aggregate_function("myagg"));
+        m.declare_range(0, 10, RangeKind::Recoverable).unwrap();
+        m.persist(&path).unwrap();
+        let r = CoverageMap::recover(&path, 1 << 20).unwrap();
+        assert_eq!(
+            r.custom_aggregates(),
+            ["myagg".to_string()].into_iter().collect()
+        );
+        assert!(r.unregister_aggregate_function("MYAGG"));
+        assert!(r.custom_aggregates().is_empty());
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -1522,6 +1565,35 @@ impl CoverageMap {
         st.generation = gen;
     }
 
+    /// Register a custom aggregate function name (matched
+    /// case-insensitively) so the guard treats calls to it
+    /// as aggregates over bound tables. Returns true if newly
+    /// registered. Bumps the generation (mid-execution
+    /// rechecks pick the change up).
+    pub fn register_aggregate_function(&self, name: &str) -> bool {
+        let mut st = self.state.lock().unwrap();
+        let inserted = st.custom_aggregates.insert(name.to_lowercase());
+        if inserted {
+            st.generation = st.generation.wrapping_add(1);
+        }
+        inserted
+    }
+
+    /// Remove a previously registered custom aggregate name.
+    pub fn unregister_aggregate_function(&self, name: &str) -> bool {
+        let mut st = self.state.lock().unwrap();
+        let removed = st.custom_aggregates.remove(&name.to_lowercase());
+        if removed {
+            st.generation = st.generation.wrapping_add(1);
+        }
+        removed
+    }
+
+    /// Snapshot of registered custom aggregate names.
+    pub fn custom_aggregates(&self) -> BTreeSet<String> {
+        self.state.lock().unwrap().custom_aggregates.clone()
+    }
+
     /// Bind a table name to a coverage range: aggregate
     /// queries (aggregate functions or GROUP BY) over this
     /// table are rejected by the planner guard while the
@@ -1578,15 +1650,16 @@ impl CoverageMap {
         for sub in subqueries_in_from(from) {
             self.guard_select(&sub)?;
         }
+        let custom = self.state.lock().unwrap().custom_aggregates.clone();
         let has_agg = group_by.is_some()
             || columns.iter().any(|c| match c {
-                ResultColumn::Expr(e, _) => expr_has_agg(e),
+                ResultColumn::Expr(e, _) => expr_has_agg(e, &custom),
                 _ => false,
             })
             || group_by
                 .as_ref()
                 .and_then(|g| g.having.as_ref())
-                .is_some_and(|h| expr_has_agg(h));
+                .is_some_and(|h| expr_has_agg(h, &custom));
         if has_agg {
             let guards = self.state.lock().unwrap().table_guards.clone();
             for t in &tables {
@@ -1772,10 +1845,10 @@ fn subqueries_in_exprs(
     out
 }
 
-/// Builtin aggregate function names (lowercase). Conservative
-/// set: user-defined aggregate functions are not detected, so
-/// they are not guarded (documented limitation; extend the
-/// set when registering custom aggregates).
+/// Builtin aggregate function names (lowercase). Custom
+/// aggregates are detected only when registered (see
+/// `register_aggregate_function`); unregistered custom
+/// aggregates remain undetected by the guard.
 const AGGREGATE_FUNCTIONS: &[&str] = &[
     "count",
     "sum",
@@ -1788,42 +1861,51 @@ const AGGREGATE_FUNCTIONS: &[&str] = &[
     "array_agg",
 ];
 
-fn expr_has_agg(e: &crate::ast::Expr) -> bool {
+/// Builtin or registered-custom aggregate name check.
+fn is_aggregate_name(name: &crate::ast::Name, custom: &BTreeSet<String>) -> bool {
+    let lower = name.as_str().to_lowercase();
+    AGGREGATE_FUNCTIONS.contains(&lower.as_str()) || custom.contains(&lower)
+}
+
+fn expr_has_agg(e: &crate::ast::Expr, custom: &BTreeSet<String>) -> bool {
     use crate::ast::Expr;
     match e {
         Expr::FunctionCall { name, args, .. } => {
-            AGGREGATE_FUNCTIONS.contains(&name.as_str().to_lowercase().as_str())
-                || args.iter().any(|a| expr_has_agg(a))
+            is_aggregate_name(name, custom) || args.iter().any(|a| expr_has_agg(a, custom))
         }
-        Expr::FunctionCallStar { name, .. } => {
-            AGGREGATE_FUNCTIONS.contains(&name.as_str().to_lowercase().as_str())
+        Expr::FunctionCallStar { name, .. } => is_aggregate_name(name, custom),
+        Expr::AggregateOfEnclosingQuery { call, .. } => expr_has_agg(call, custom),
+        Expr::Binary(a, _, b) => expr_has_agg(a, custom) || expr_has_agg(b, custom),
+        Expr::Unary(_, a) | Expr::IsNull(a) | Expr::NotNull(a) => expr_has_agg(a, custom),
+        Expr::Parenthesized(es) | Expr::MergedColumn(es) => {
+            es.iter().any(|a| expr_has_agg(a, custom))
         }
-        Expr::AggregateOfEnclosingQuery { call, .. } => expr_has_agg(call),
-        Expr::Binary(a, _, b) => expr_has_agg(a) || expr_has_agg(b),
-        Expr::Unary(_, a) | Expr::IsNull(a) | Expr::NotNull(a) => expr_has_agg(a),
-        Expr::Parenthesized(es) | Expr::MergedColumn(es) => es.iter().any(|a| expr_has_agg(a)),
-        Expr::Cast { expr, .. } => expr_has_agg(expr),
-        Expr::Collate(a, _) => expr_has_agg(a),
-        Expr::Like { lhs, rhs, .. } => expr_has_agg(lhs) || expr_has_agg(rhs),
+        Expr::Cast { expr, .. } => expr_has_agg(expr, custom),
+        Expr::Collate(a, _) => expr_has_agg(a, custom),
+        Expr::Like { lhs, rhs, .. } => expr_has_agg(lhs, custom) || expr_has_agg(rhs, custom),
         Expr::Between {
             lhs, start, end, ..
-        } => expr_has_agg(lhs) || expr_has_agg(start) || expr_has_agg(end),
+        } => expr_has_agg(lhs, custom) || expr_has_agg(start, custom) || expr_has_agg(end, custom),
         Expr::Case {
             base,
             when_then_pairs,
             else_expr,
             ..
         } => {
-            base.as_ref().is_some_and(|a| expr_has_agg(a))
+            base.as_ref().is_some_and(|a| expr_has_agg(a, custom))
                 || when_then_pairs
                     .iter()
-                    .any(|(w, t)| expr_has_agg(w) || expr_has_agg(t))
-                || else_expr.as_ref().is_some_and(|a| expr_has_agg(a))
+                    .any(|(w, t)| expr_has_agg(w, custom) || expr_has_agg(t, custom))
+                || else_expr.as_ref().is_some_and(|a| expr_has_agg(a, custom))
         }
-        Expr::InList { lhs, rhs, .. } => expr_has_agg(lhs) || rhs.iter().any(|a| expr_has_agg(a)),
-        Expr::Raise(_, Some(a)) => expr_has_agg(a),
-        Expr::Array { elements } => elements.iter().any(|a| expr_has_agg(a)),
-        Expr::Subscript { base, index } => expr_has_agg(base) || expr_has_agg(index),
+        Expr::InList { lhs, rhs, .. } => {
+            expr_has_agg(lhs, custom) || rhs.iter().any(|a| expr_has_agg(a, custom))
+        }
+        Expr::Raise(_, Some(a)) => expr_has_agg(a, custom),
+        Expr::Array { elements } => elements.iter().any(|a| expr_has_agg(a, custom)),
+        Expr::Subscript { base, index } => {
+            expr_has_agg(base, custom) || expr_has_agg(index, custom)
+        }
         _ => false,
     }
 }
@@ -1933,6 +2015,18 @@ pub fn register_extension(ext_api: &mut ExtensionApi) {
             ext_api.ctx,
             c"cov_share_refresh".as_ptr(),
             cov_share_refresh,
+            None,
+        );
+        register_scalar_function(
+            ext_api.ctx,
+            c"cov_register_aggregate".as_ptr(),
+            cov_register_aggregate,
+            None,
+        );
+        register_scalar_function(
+            ext_api.ctx,
+            c"cov_unregister_aggregate".as_ptr(),
+            cov_unregister_aggregate,
             None,
         );
     }
@@ -2154,6 +2248,28 @@ fn cov_share_refresh(_args: &[ExtValue]) -> ExtValue {
         Ok(loaded) => ExtValue::from_integer(loaded as i64),
         Err(e) => err(format!("cov_share_refresh: {e}")),
     }
+}
+
+/// Register a custom aggregate function name so the
+/// planner/execution guard treats its calls as aggregates
+/// over bound tables. Returns 1 if newly registered, 0 if
+/// already present.
+#[scalar(name = "cov_register_aggregate")]
+fn cov_register_aggregate(args: &[ExtValue]) -> ExtValue {
+    let Some(name) = args.get(0).and_then(|v| v.to_text()) else {
+        return err("cov_register_aggregate(name): name must be text".into());
+    };
+    let inserted = cov_map().lock().register_aggregate_function(&name);
+    ExtValue::from_integer(inserted as i64)
+}
+
+#[scalar(name = "cov_unregister_aggregate")]
+fn cov_unregister_aggregate(args: &[ExtValue]) -> ExtValue {
+    let Some(name) = args.get(0).and_then(|v| v.to_text()) else {
+        return err("cov_unregister_aggregate(name): name must be text".into());
+    };
+    let removed = cov_map().lock().unregister_aggregate_function(&name);
+    ExtValue::from_integer(removed as i64)
 }
 
 #[scalar(name = "cov_reset")]

@@ -9115,6 +9115,67 @@ fn test_cov_planner_guard_mid_execution_revocation(tmp_db: TempDatabase) {
     q1("cov_reset()");
 }
 
+/// Custom aggregate registry: an unregistered custom
+/// aggregate name is invisible to the guard (documented);
+/// after cov_register_aggregate the same query over a bound
+/// table is rejected while holes exist and passes the guard
+/// once coverage completes; unregistering reopens the gap.
+#[cfg(feature = "coverage-map")]
+#[turso_macros::test]
+fn test_cov_custom_aggregate_registry(tmp_db: TempDatabase) {
+    let conn = tmp_db.connect_limbo();
+    conn.execute("CREATE TABLE msgs(id INTEGER PRIMARY KEY, v TEXT)")
+        .unwrap();
+    for id in 0..20i64 {
+        conn.execute(format!("INSERT INTO msgs VALUES ({id}, 'x{id}')"))
+            .unwrap();
+    }
+    let q1 = |sql: &str| limbo_exec_rows(&conn, &format!("SELECT {sql}"));
+    q1("cov_reset()");
+    q1("cov_bind_table('msgs', 0, 1000)");
+    let q = "SELECT my_custom_agg(v) FROM msgs";
+    // Unregistered: guard misses it (engine error, not incomplete).
+    let err = limbo_exec_rows_fallible(&tmp_db, &conn, q)
+        .unwrap_err()
+        .to_string();
+    assert!(
+        !err.contains("incomplete coverage"),
+        "before register: {err}"
+    );
+    // Register (idempotent reporting) -> guard now rejects.
+    assert_eq!(
+        q1("cov_register_aggregate('my_custom_agg')")[0][0],
+        rusqlite::types::Value::Integer(1)
+    );
+    assert_eq!(
+        q1("cov_register_aggregate('MY_CUSTOM_AGG')")[0][0],
+        rusqlite::types::Value::Integer(0)
+    );
+    let err = limbo_exec_rows_fallible(&tmp_db, &conn, q)
+        .unwrap_err()
+        .to_string();
+    assert!(err.contains("incomplete coverage"), "registered: {err}");
+    assert!(err.contains("(0, 1000)"), "registered holes: {err}");
+    // Complete coverage: guard passes (engine error only).
+    q1("cov_mark_absent(0, 1000)");
+    let err = limbo_exec_rows_fallible(&tmp_db, &conn, q)
+        .unwrap_err()
+        .to_string();
+    assert!(!err.contains("incomplete coverage"), "complete: {err}");
+    // Unregister + fresh holes: guard misses it again.
+    assert_eq!(
+        q1("cov_unregister_aggregate('my_custom_agg')")[0][0],
+        rusqlite::types::Value::Integer(1)
+    );
+    q1("cov_reset()");
+    q1("cov_bind_table('msgs', 0, 1000)");
+    let err = limbo_exec_rows_fallible(&tmp_db, &conn, q)
+        .unwrap_err()
+        .to_string();
+    assert!(!err.contains("incomplete coverage"), "unregistered: {err}");
+    q1("cov_reset()");
+}
+
 // ---- T24.5 persistent-page mirror in pager (feature `persistent-compressed-pages`) ----
 
 #[cfg(feature = "persistent-compressed-pages")]
