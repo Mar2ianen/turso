@@ -1,0 +1,5 @@
+B init ok: PASS
+B count=3 while complete: PASS
+B sees revocation WITHOUT explicit refresh: PASS
+B sees restored coverage without explicit refresh: PASS
+COVAUTOREFRESH: PASS

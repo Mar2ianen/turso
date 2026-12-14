@@ -316,3 +316,31 @@ Unit `custom_aggregate_registry_persists` (v3 round-trip)
 PASS; suites integration 6/6, unit 10/10
 (`raw/T25/t25-customagg-*.log`). Remaining open: automatic
 refresh invalidation, within-step race (documented above).
+
+## Automatic shared-snapshot invalidation (`c23a07c45d`, 2026-12-14)
+
+`CoverageMap` tracks the shared file's (mtime, len) stamp
+as of last load/persist. `maybe_auto_refresh()` reloads
+when a peer has published (stamp differs), preserving
+generation monotonicity (+1 over the pre-refresh value, so
+execution-time generation compares observe the change);
+corrupt peer snapshots fail closed with local state
+untouched. `guard_global_statement` refreshes *before* the
+emptiness check (peer-added bindings are caught too), and
+`Statement::_step` calls `maybe_auto_refresh_global()` per
+step (top-level only; fast paths: not shared → no stat,
+stamp unchanged → one stat). `open_shared` captures the
+stamp pre-load under flock so a racing publish is never
+missed. Explicit `cov_share_refresh` remains available.
+
+Evidence: unit `shared_auto_refresh_on_peer_publish`
+(peer revocation auto-picked-up, stamp settles, corrupt →
+Err with state intact) PASS, unit suite 11/11; two-process
+CLI differential PASS (`raw/T25/cov-autorefresh-differential.log`):
+long-lived process B never calls `cov_share_refresh`, yet
+sees peer A's revocation (incomplete error) and restoration
+(exact count) — A publishes via `:memory:` because B holds
+the DB file lock. Mutation control executed: disabling
+auto-refresh makes the revocation phase FAIL as expected
+(`raw/T25/cov-autorefresh-mutation.log`). Integration 6/6.
+Remaining open: within-step race only (documented above).
