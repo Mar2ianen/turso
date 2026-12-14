@@ -738,3 +738,38 @@ checkpoint integration, SQL-level crash tests) is the next
 slice-3 step and is NOT claimed done. MIRACL gates stand from
 `e35b7eb86c` (scan path unchanged by this layer).
 
+**SQL adapter (`9e875f75ac`, 2026-12-14): `pbq_vector` index
+method.** `IndexMethodCursor` over `TxPbqStore`, feature
+`pbq-index` (off by default; `--experimental-index-method` on
+CLI): insert/delete stage into the delta (resumable base-load
++ generation-vs-table rebuild check after reopen — heals crash
+divergence); `stage_statement_commit` snapshots pre-statement
+(gen, base rows) and publishes a generation;
+`on_transaction_committed` clears the stack;
+`on_transaction_rolled_back` republishes the oldest saved
+generation; `on_savepoint_rolled_back` pops one level
+(single-statement savepoints exact; multi-statement
+under-revert healed by the rebuild check — documented
+limitation); `abort_statement` restores the statement delta
+snapshot. Queries: snapshot-scan candidates (oversample×limit,
+default 200×) + staged live rowids, reranked by exact distance
+over a sequential table scan — per-row seek was observed to
+miss existing rows after cold reopen (BTreeCursor seek after
+IO yield), scans are reliable; `(approx)` disclosed in EQP.
+Storage: sibling `<db>.pbq-<index>/` dir flock-guarded
+(single-writer; second connection fails at open). Integration
+tests (feature on): exact-vs-`NOT INDEXED` differential for
+cos/l2/dot, tx rollback, savepoint rollback, update/delete,
+reopen persistence + post-reopen writes — 4/4 pass. SIGKILL
+crash test (CLI): BEGIN+INSERTs killed pre-commit → reopen:
+uncommitted rows invisible via both paths, indexed == scanned,
+committed rows intact (`raw/T07/pbq-sigkill.log`). Note
+stage-publish means a killed txn's generation can contain rows
+the table rolled back; rerank-by-table-scan makes them
+invisible and the load-time rebuild check heals the generation
+on next write. MIRACL gates re-run on final code: RU p50
+9.32 ms / NDCG 0.8447, EN p50 8.85 ms / NDCG 0.7377 —
+preserved. WAL/checkpoint integration proper (manifest tied
+to DB commit frames rather than statement staging) remains
+open beyond the rebuild-check healing.
+

@@ -1,0 +1,2 @@
+STORE tq3tail file=105219832 B (408.0 B/row incl header/footer) build=6.7s rows=257891 recall@10=0.9160 ndcg@10=0.7377 scan p50=8.85 ms p95=9.52 ms p99=11.82 ms cold_first=1217.79 ms RSS=3965 MiB
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 2060 filtered out; finished in 44.96s
