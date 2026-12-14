@@ -1,0 +1,322 @@
+   Compiling proc-macro2 v1.0.107
+   Compiling quote v1.0.47
+   Compiling unicode-ident v1.0.18
+   Compiling libc v0.2.186
+   Compiling cfg-if v1.0.0
+   Compiling autocfg v1.4.0
+   Compiling shlex v1.3.0
+   Compiling find-msvc-tools v0.1.9
+   Compiling version_check v0.9.5
+   Compiling semver v1.0.26
+   Compiling typenum v1.18.0
+   Compiling memchr v2.7.6
+   Compiling stable_deref_trait v1.2.0
+   Compiling pkg-config v0.3.32
+   Compiling getrandom v0.3.2
+   Compiling pin-project-lite v0.2.16
+   Compiling writeable v0.6.3
+   Compiling once_cell v1.21.3
+   Compiling smallvec v1.15.1
+   Compiling generic-array v0.14.7
+   Compiling num-traits v0.2.19
+   Compiling rustversion v1.0.23
+   Compiling rustc_version v0.4.1
+   Compiling slab v0.4.9
+   Compiling serde_core v1.0.228
+   Compiling aho-corasick v1.1.3
+   Compiling zerocopy v0.8.26
+   Compiling bitflags v2.13.2
+   Compiling regex-syntax v0.8.5
+   Compiling litemap v0.8.2
+   Compiling tracing-core v0.1.33
+   Compiling foldhash v0.1.5
+   Compiling serde v1.0.228
+   Compiling syn v2.0.100
+   Compiling futures-sink v0.3.31
+   Compiling futures-core v0.3.31
+   Compiling utf8_iter v1.0.4
+   Compiling libm v0.2.11
+   Compiling log v0.4.27
+   Compiling futures-channel v0.3.31
+   Compiling jobserver v0.1.32
+   Compiling getrandom v0.2.15
+   Compiling hashbrown v0.15.2
+   Compiling rand_core v0.6.4
+   Compiling inout v0.1.4
+   Compiling cc v1.2.59
+   Compiling crypto-common v0.1.6
+   Compiling vcpkg v0.2.15
+   Compiling pin-utils v0.1.0
+   Compiling utf8parse v0.2.2
+   Compiling icu_locale_data v2.2.0
+   Compiling icu_normalizer_data v2.2.0
+   Compiling cpufeatures v0.2.17
+   Compiling subtle v2.6.1
+   Compiling futures-task v0.3.31
+   Compiling futures-io v0.3.31
+   Compiling universal-hash v0.5.1
+   Compiling anstyle-parse v0.2.6
+   Compiling cipher v0.4.4
+   Compiling rand_core v0.9.3
+   Compiling num-integer v0.1.46
+   Compiling rstest_macros v0.18.2
+   Compiling memoffset v0.9.1
+   Compiling regex-automata v0.4.13
+   Compiling lock_api v0.4.13
+   Compiling is_terminal_polyfill v1.70.1
+   Compiling colorchoice v1.0.3
+   Compiling icu_collator_data v2.2.0
+   Compiling crossbeam-utils v0.8.21
+   Compiling getrandom v0.4.2
+   Compiling equivalent v1.0.2
+   Compiling anstyle v1.0.10
+   Compiling lazy_static v1.5.0
+   Compiling rustix v1.0.7
+   Compiling zstd-sys v2.2.0+zstd.1.6.0
+   Compiling libsqlite3-sys v0.35.0
+   Compiling heck v0.5.0
+   Compiling syn v1.0.109
+   Compiling ppv-lite86 v0.2.21
+   Compiling zstd-safe v7.4.2
+   Compiling anstyle-query v1.1.2
+   Compiling parking_lot_core v0.9.11
+   Compiling opaque-debug v0.3.1
+   Compiling rustix v0.38.44
+   Compiling thiserror v2.0.16
+   Compiling rand_chacha v0.9.0
+   Compiling polyval v0.6.2
+   Compiling anstream v0.6.18
+   Compiling sharded-slab v0.1.7
+   Compiling aegis v0.9.8
+   Compiling simsimd v6.5.3
+   Compiling synstructure v0.13.1
+   Compiling anodized-core v0.5.1
+   Compiling num-bigint v0.4.6
+   Compiling regex v1.12.2
+   Compiling matchers v0.2.0
+   Compiling tracing-log v0.2.0
+   Compiling env_filter v0.1.3
+   Compiling zerofrom-derive v0.1.6
+   Compiling yoke-derive v0.8.2
+   Compiling zerovec-derive v0.11.3
+   Compiling displaydoc v0.2.5
+   Compiling tracing-attributes v0.1.28
+   Compiling futures-macro v0.3.31
+   Compiling bytemuck_derive v1.9.3
+   Compiling strum_macros v0.26.4
+   Compiling miette-derive v7.6.0
+   Compiling thiserror-impl v2.0.16
+   Compiling futures-util v0.3.31
+   Compiling turso_macros v0.9.0-pre.8 (/home/arch/turso-work/wt/t24-hitrate/macros)
+   Compiling crc32c v0.6.8
+   Compiling branches v0.4.3
+   Compiling zerofrom v0.1.6
+   Compiling thread_local v1.1.8
+   Compiling yoke v0.8.2
+   Compiling tracing v0.1.41
+   Compiling uncased v0.9.10
+   Compiling linux-raw-sys v0.4.15
+   Compiling bytemuck v1.23.1
+   Compiling zerovec v0.11.6
+   Compiling zerotrie v0.2.4
+   Compiling write16 v1.0.0
+   Compiling foldhash v0.2.0
+   Compiling linux-raw-sys v0.9.3
+   Compiling unicode-width v0.1.14
+   Compiling allocator-api2 v0.2.21
+   Compiling turso_ext v0.9.0-pre.8 (/home/arch/turso-work/wt/t24-hitrate/extensions/core)
+   Compiling relative-path v1.9.3
+   Compiling nu-ansi-term v0.50.1
+   Compiling scopeguard v1.2.0
+   Compiling serde_json v1.0.140
+   Compiling futures-executor v0.3.31
+   Compiling iana-time-zone v0.1.62
+   Compiling glob v0.3.2
+   Compiling cfg_aliases v0.2.2
+   Compiling tinystr v0.8.3
+   Compiling potential_utf v0.1.5
+   Compiling utf16_iter v1.0.5
+   Compiling futures v0.3.31
+   Compiling chrono v0.4.42
+   Compiling icu_collections v2.2.0
+   Compiling icu_locale_core v2.2.0
+   Compiling tracing-subscriber v0.3.20
+   Compiling hashbrown v0.17.1
+   Compiling icu_provider v2.2.0
+   Compiling miette v7.6.0
+   Compiling strum v0.26.3
+   Compiling turso_core v0.9.0-pre.8 (/home/arch/turso-work/wt/t24-hitrate/core)
+   Compiling anodized-logic v0.5.1
+   Compiling env_logger v0.11.7
+   Compiling aristo-macros v0.4.1
+   Compiling icu_locale v2.2.0
+   Compiling icu_normalizer v2.2.0
+   Compiling icu_properties v2.2.0
+   Compiling anodized-macros v0.5.1
+   Compiling test-log-macros v0.2.17
+   Compiling indexmap v2.11.1
+   Compiling rand v0.9.4
+   Compiling ghash v0.5.1
+   Compiling sdiff v0.1.1
+   Compiling aes v0.8.4
+   Compiling ctr v0.9.2
+   Compiling hashlink v0.10.0
+   Compiling aead v0.5.2
+   Compiling rand v0.8.6
+   Compiling float-cmp v0.10.0
+   Compiling rapidhash v4.1.1
+   Compiling sha1_smol v1.0.1
+   Compiling fastrand v2.3.0
+   Compiling fallible-iterator v0.3.0
+   Compiling siphasher v1.0.1
+   Compiling fallible-streaming-iterator v0.1.9
+   Compiling ryu v1.0.20
+   Compiling itoa v1.0.15
+   Compiling futures-timer v3.0.3
+   Compiling byteorder v1.5.0
+   Compiling softaes v0.1.3
+   Compiling fastbloom v0.14.1
+   Compiling quickcheck v1.0.3
+   Compiling rusqlite v0.37.0
+   Compiling asserting v0.16.0
+   Compiling tempfile v3.20.0
+   Compiling rstest v0.18.2
+   Compiling roaring v0.11.2
+   Compiling aes-gcm v0.10.3
+   Compiling polling v3.7.4
+   Compiling uuid v1.17.0
+   Compiling twox-hash v2.1.1
+   Compiling parking_lot v0.12.4
+   Compiling crossbeam-epoch v0.9.18
+   Compiling icu_collator v2.2.0
+   Compiling test-log v0.2.17
+   Compiling intrusive-collections v0.9.7
+   Compiling anodized v0.5.1
+   Compiling aristo v0.4.1
+   Compiling turso_ast v0.9.0-pre.8 (/home/arch/turso-work/wt/t24-hitrate/ast)
+   Compiling zstd v0.13.6
+   Compiling pack1 v1.0.0
+   Compiling memory-stats v1.2.0
+   Compiling libloading v0.8.6
+   Compiling allocator-api2 v0.4.0
+   Compiling sorted-vec v0.8.6
+   Compiling quickcheck_macros v1.0.0
+   Compiling simdutf8 v0.1.5
+   Compiling lz4_flex v0.13.0
+   Compiling rustc-hash v2.1.1
+   Compiling pastey v0.2.1
+   Compiling turso_vector_simd v0.9.0-pre.8 (/home/arch/turso-work/wt/t24-hitrate/vector-simd)
+warning: unexpected `cfg` condition name: `kani`
+   --> vector-simd/src/lib.rs:868:7
+    |
+868 | #[cfg(kani)]
+    |       ^^^^
+    |
+    = help: expected names are: `anodized_discard_specs`, `anodized_panic`, `anodized_print`, `antithesis`, `avx512_unstable`, `docsrs`, `feature`, `loom`, `nightly`, `shuttle`, and `test` and 31 more
+    = help: consider using a Cargo feature instead
+    = help: or consider adding in `Cargo.toml` the `check-cfg` lint config for the lint:
+             [lints.rust]
+             unexpected_cfgs = { level = "warn", check-cfg = ['cfg(kani)'] }
+    = help: or consider adding `println!("cargo::rustc-check-cfg=cfg(kani)");` to the top of the `build.rs`
+    = note: see <https://doc.rust-lang.org/nightly/rustc/check-cfg/cargo-specifics.html> for more information about checking conditional configuration
+    = note: requested on the command line with `-W unexpected-cfgs`
+
+   Compiling cfg_block v0.1.1
+   Compiling arc-swap v1.7.1
+   Compiling bumpalo v3.17.0
+   Compiling hex v0.4.3
+   Compiling either v1.15.0
+warning: `turso_vector_simd` (lib) generated 1 warning
+warning: variable does not need to be mutable
+   --> core/embedding/mod.rs:566:13
+    |
+566 |         let mut provider = MockProvider::new("v1");
+    |             ----^^^^^^^^
+    |             |
+    |             help: remove this `mut`
+    |
+    = note: `#[warn(unused_mut)]` on by default
+
+warning: variable does not need to be mutable
+   --> core/embedding/mod.rs:587:13
+    |
+587 |         let mut provider = MockProvider::new("v1");
+    |             ----^^^^^^^^
+    |             |
+    |             help: remove this `mut`
+
+warning: variable does not need to be mutable
+   --> core/embedding/mod.rs:636:13
+    |
+636 |         let mut provider = MockProvider::new("v1");
+    |             ----^^^^^^^^
+    |             |
+    |             help: remove this `mut`
+
+warning: variable does not need to be mutable
+    --> core/storage/compressed_tier.rs:1131:17
+     |
+1131 |             let mut arms: Vec<(
+     |                 ----^^^^
+     |                 |
+     |                 help: remove this `mut`
+
+warning: unused variable: `store`
+    --> core/vector/blockwise_store.rs:2160:22
+     |
+2160 |         let evict = |store: &BlockwiseStore| {
+     |                      ^^^^^ help: if this is intentional, prefix it with an underscore: `_store`
+     |
+     = note: `#[warn(unused_variables)]` on by default
+
+warning: function `compress_zstd_dict` is never used
+   --> core/storage/compressed_tier.rs:239:8
+    |
+239 | pub fn compress_zstd_dict(input: &[u8], dict: &[u8]) -> Vec<u8> {
+    |        ^^^^^^^^^^^^^^^^^^
+    |
+    = note: `#[warn(dead_code)]` on by default
+
+warning: field `coverage_gen` is never read
+   --> core/statement.rs:246:5
+    |
+226 | pub struct Statement {
+    |            --------- field in this struct
+...
+246 |     coverage_gen: u64,
+    |     ^^^^^^^^^^^^
+
+warning: `turso_core` (lib test) generated 7 warnings (run `cargo fix --lib -p turso_core --tests` to apply 4 suggestions)
+    Finished `release` profile [optimized + debuginfo] target(s) in 2m 17s
+     Running unittests lib.rs (/srv/storage/research/cargo-target/release/deps/turso_core-b0f1c692fc68c0c2)
+
+running 26 tests
+test storage::compressed_tier::tests::codec_ab_anatase_pages ... ignored, Anatase page A/B: needs page_samples.bin via ANATASE_PAGES_DIR
+test storage::compressed_tier::tests::codec_malformed_streams_rejected_not_panic ... ok
+test storage::compressed_tier::tests::adaptive_warm_and_cold_admission ... ok
+test storage::compressed_tier::tests::codec_compresses_patterned_pages ... ok
+test storage::compressed_tier::tests::metadata_bounded_10m_cycles ... ignored, long-running: 10M promote/demote metadata-bound probe
+test storage::compressed_tier::tests::counters_track_promote_hits_and_misses ... ok
+test storage::compressed_tier::tests::lz4_roundtrip_and_size_vs_baseline ... ok
+test storage::page_cache::tests::compressed_tier_bench ... ignored, tier benchmark probe: equal-RAM-budget A/B (hot-only vs hot+compressed tier)
+test storage::compressed_tier::tests::wal_tag_roundtrip_through_tier ... ok
+test storage::page_cache::tests::compressed_tier_dirty_spilled_not_retained ... ok
+test storage::compressed_tier::tests::lz4_malformed_streams_rejected_not_panic ... ok
+test storage::page_cache::tests::compressed_tier_invalidation ... ok
+test storage::page_cache::tests::compressed_tier_preserves_wal_tag_on_promotion ... ok
+test storage::compressed_tier::tests::set_budget_evicts_oldest_first ... ok
+test storage::compressed_tier::tests::fifo_stale_generation_does_not_evict_newer_retain ... ok
+test storage::page_cache::tests::compressed_tier_retain_and_promote ... ok
+test storage::compressed_tier::tests::zstd_malformed_streams_rejected_not_panic ... ok
+test storage::page_cache::tests::compressed_tier_truncate_and_wal_discard ... ok
+test storage::page_cache::tests::compressed_tier_skips_incompressible ... ok
+test storage::page_cache::tests::compressed_tier_total_budget_includes_hot ... ok
+test storage::page_cache::tests::compressed_tier_budget_bounded ... ok
+test storage::compressed_tier::tests::codec_roundtrip_shapes ... ok
+test storage::compressed_tier::tests::adaptive_cold_uses_frozen_dict_after_samples_fill ... ok
+test storage::compressed_tier::tests::adaptive_warm_subbudget_enforced ... ok
+test storage::compressed_tier::tests::adaptive_cold_recode_bounded_per_window ... ok
+test storage::compressed_tier::tests::metadata_bounded_over_promote_demote_cycles ... ok
+
+test result: ok. 23 passed; 0 failed; 3 ignored; 0 measured; 2066 filtered out; finished in 0.19s
+

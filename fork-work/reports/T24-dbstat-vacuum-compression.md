@@ -596,6 +596,43 @@ only; no SQL-trace instrumentation added). A future revisit
 needs either a much larger budget-to-working-set ratio or a
 locality-heavy workload where retained pages actually hit.
 
+**Hit-rate instrumentation + wiring-bug correction
+(`5e792de184`, 2026-12-15).** Criterion (2) instrumentation
+now exists: `CompressedTier` counts promote hits/misses;
+`PRAGMA compressed_tier_stats` returns `(hits, misses,
+entries, bytes)` (zeros when disabled; documented in
+`docs/sql-reference/pragmas.mdx`). Building it exposed a
+real wiring bug: `Database` installed the env total budget
+on `_shared_page_cache`, but `init_pager` constructed the
+Pager with a fresh `PageCache::default()` — so
+`TURSO_COMPRESSED_CACHE_TOTAL` never reached the live cache
+and **all prior CLI tier traces were effectively tier-off
+in both modes** (their on/off MATCH conclusions remain true
+but trivially). Fixed via `Pager::new_with_cache` taking
+the Database-shared cache (regression: storage/pager/
+pragma suites 78/78, cov integration 6/6). Second config
+trap found: tier allowance = total − hot_capacity×page_size
+with a 200-page hot floor, so totals ≤800 KiB leave zero
+allowance — earlier 512 KiB traces would have been inert
+even with correct wiring.
+
+Cold Anatase trace re-run correctly configured (2 MiB soft
+total; on = 200 hot pages + ~1.28 MiB tier allowance, off =
+512 plain pages; both orders; `raw/T24/tier-cold-hitrate*.log`):
+on-mode counters **hits=2, misses=2423 (0.08%), entries=110,
+bytes=316,940** — deterministic across both runs. Latency
+parity both orders (p50 8.00 ms all runs; mean on/off
+8.12/8.10 and 8.12/8.36), read_bytes on 27,746,304 vs off
+27,697,152 both pairs (+49 KiB on despite 2 hits — readahead
+noise), outputs identical. Verdicts: criterion (2)
+**instrumentation met** (hit rate is now measurable in SQL
+traces, and it is ~0% for random reads at this
+budget/working-set ratio); criterion (1) **still not met**
+— no cold win. Decision stands: env-gated opt-in, no
+default. A revisit needs a locality-heavy workload or a far
+larger budget-to-working-set ratio where retained pages
+actually hit.
+
 ## Upstream lag (checked 2026-12-13)
 
 integration vs upstream/main: **753 behind, 166 ahead**;

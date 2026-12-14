@@ -1,0 +1,155 @@
+   Compiling turso_core v0.9.0-pre.8 (/home/arch/turso-work/wt/t24-hitrate/core)
+warning: unexpected `cfg` condition name: `kani`
+   --> vector-simd/src/lib.rs:868:7
+    |
+868 | #[cfg(kani)]
+    |       ^^^^
+    |
+    = help: expected names are: `anodized_discard_specs`, `anodized_panic`, `anodized_print`, `antithesis`, `avx512_unstable`, `docsrs`, `feature`, `loom`, `nightly`, `shuttle`, and `test` and 31 more
+    = help: consider using a Cargo feature instead
+    = help: or consider adding in `Cargo.toml` the `check-cfg` lint config for the lint:
+             [lints.rust]
+             unexpected_cfgs = { level = "warn", check-cfg = ['cfg(kani)'] }
+    = help: or consider adding `println!("cargo::rustc-check-cfg=cfg(kani)");` to the top of the `build.rs`
+    = note: see <https://doc.rust-lang.org/nightly/rustc/check-cfg/cargo-specifics.html> for more information about checking conditional configuration
+    = note: requested on the command line with `-W unexpected-cfgs`
+
+warning: `turso_vector_simd` (lib) generated 1 warning
+warning: variable does not need to be mutable
+   --> core/embedding/mod.rs:566:13
+    |
+566 |         let mut provider = MockProvider::new("v1");
+    |             ----^^^^^^^^
+    |             |
+    |             help: remove this `mut`
+    |
+    = note: `#[warn(unused_mut)]` on by default
+
+warning: variable does not need to be mutable
+   --> core/embedding/mod.rs:587:13
+    |
+587 |         let mut provider = MockProvider::new("v1");
+    |             ----^^^^^^^^
+    |             |
+    |             help: remove this `mut`
+
+warning: variable does not need to be mutable
+   --> core/embedding/mod.rs:636:13
+    |
+636 |         let mut provider = MockProvider::new("v1");
+    |             ----^^^^^^^^
+    |             |
+    |             help: remove this `mut`
+
+warning: variable does not need to be mutable
+    --> core/storage/compressed_tier.rs:1131:17
+     |
+1131 |             let mut arms: Vec<(
+     |                 ----^^^^
+     |                 |
+     |                 help: remove this `mut`
+
+warning: unused variable: `store`
+    --> core/vector/blockwise_store.rs:2160:22
+     |
+2160 |         let evict = |store: &BlockwiseStore| {
+     |                      ^^^^^ help: if this is intentional, prefix it with an underscore: `_store`
+     |
+     = note: `#[warn(unused_variables)]` on by default
+
+warning: function `compress_zstd_dict` is never used
+   --> core/storage/compressed_tier.rs:239:8
+    |
+239 | pub fn compress_zstd_dict(input: &[u8], dict: &[u8]) -> Vec<u8> {
+    |        ^^^^^^^^^^^^^^^^^^
+    |
+    = note: `#[warn(dead_code)]` on by default
+
+warning: `turso_core` (lib test) generated 6 warnings (run `cargo fix --lib -p turso_core --tests` to apply 4 suggestions)
+    Finished `release` profile [optimized + debuginfo] target(s) in 1m 55s
+     Running unittests lib.rs (/srv/storage/research/cargo-target/release/deps/turso_core-a67cb6350086113f)
+
+running 80 tests
+test pragma::tests::test_best_index_argv_order_only_arg ... ok
+test pragma::tests::test_best_index_argv_order_both_hidden_constraints ... ok
+test pragma::tests::test_best_index_argv_order_only_schema ... ok
+test pragma::tests::test_best_index_argv_order_reverse_constraint_order ... ok
+test pragma::tests::test_best_index_visible_columns_ignored ... ok
+test pragma::tests::test_best_index_no_usable_constraints ... ok
+test storage::page_cache::tests::compressed_tier_bench ... ignored, tier benchmark probe: equal-RAM-budget A/B (hot-only vs hot+compressed tier)
+test storage::page_cache::tests::clock_drains_hot_page_within_single_sweep_when_others_are_unevictable ... ok
+test storage::page_cache::tests::clock_second_chance_decrements_tail_then_evicts_next ... ok
+test storage::page_cache::tests::compressed_tier_dirty_spilled_not_retained ... ok
+test storage::page_cache::tests::compressed_tier_preserves_wal_tag_on_promotion ... ok
+test storage::page_cache::tests::compressed_tier_retain_and_promote ... ok
+test storage::page_cache::tests::compressed_tier_invalidation ... ok
+test storage::page_cache::tests::gclock_hot_survives_scan_pages ... ok
+test storage::page_cache::tests::compressed_tier_skips_incompressible ... ok
+test storage::page_cache::tests::hand_is_reset_after_clear_and_resize ... ok
+test storage::page_cache::tests::hand_stays_valid_after_deleting_only_element ... ok
+test storage::page_cache::tests::compressed_tier_truncate_and_wal_discard ... ok
+test storage::page_cache::tests::resize_preserves_ref_and_recency ... ok
+test storage::page_cache::tests::test_clear_memory_stability ... ignored, long running test, remove ignore to verify memory stability
+test storage::page_cache::tests::test_circular_list_single_element ... ok
+test storage::page_cache::tests::test_clock_sweep_wraps_around ... ok
+test storage::page_cache::tests::test_delete_dirty_page ... ok
+test storage::page_cache::tests::test_delete_locked_page ... ok
+test storage::page_cache::tests::test_delete_multiple_elements ... ok
+test storage::page_cache::tests::test_delete_nonexistent_key ... ok
+test storage::page_cache::tests::test_delete_only_element ... ok
+test storage::page_cache::tests::test_delete_pinned_page ... ok
+test storage::page_cache::tests::test_detach_tail ... ok
+test storage::page_cache::tests::test_detach_with_multiple_pages ... ok
+test storage::page_cache::tests::test_evictable_count_tracking ... ok
+test storage::page_cache::tests::test_force_insert_allows_temporary_over_capacity_cache ... ok
+test storage::page_cache::tests::test_force_upsert_allows_temporary_over_capacity_cache ... ok
+test storage::page_cache::tests::test_hand_advances_on_eviction ... ok
+test storage::page_cache::tests::compressed_tier_budget_bounded ... ok
+test storage::page_cache::tests::test_insert_existing_key_updates_in_place ... ok
+test storage::page_cache::tests::compressed_tier_total_budget_includes_hot ... ok
+test storage::page_cache::tests::test_link_after_correctness ... ok
+test storage::page_cache::tests::test_make_room_for_with_dirty_pages ... ok
+test storage::page_cache::tests::test_multi_level_ref_counting ... ok
+test storage::page_cache::tests::test_needs_spill_fast_path ... ok
+test storage::page_cache::tests::test_insert_different_page_same_key_panics - should panic ... ok
+test storage::page_cache::tests::test_page_cache_clear ... ok
+test storage::page_cache::tests::test_page_cache_delete ... ok
+test storage::page_cache::tests::test_page_cache_evict ... ok
+test storage::page_cache::tests::test_page_cache_insert_and_get ... ok
+test storage::page_cache::tests::test_page_cache_over_capacity ... ok
+test storage::page_cache::tests::test_peek_with_touch ... ok
+test storage::page_cache::tests::test_peek_without_touch ... ok
+test storage::page_cache::tests::test_resize_larger ... ok
+test storage::page_cache::tests::test_resize_maintains_circular_structure ... ok
+test storage::page_cache::tests::test_resize_same_capacity ... ok
+test storage::page_cache::tests::test_resize_smaller_success ... ok
+test storage::page_cache::tests::test_sieve_second_chance_preserves_marked_page ... ok
+test storage::page_cache::tests::test_sieve_touch_non_tail_does_not_affect_immediate_eviction ... ok
+test storage::page_cache::tests::test_truncate_page_cache ... ok
+test storage::page_cache::tests::test_truncate_page_cache_remove_all ... ok
+test storage::pager::ptrmap_tests::persist_auto_vacuum_mode_updates_fresh_header_without_dirty_pages ... ok
+test storage::pager::tests::allocate_new_page_zeros_buffer ... ok
+test storage::pager::ptrmap_tests::test_get_ptrmap_offset ... ok
+test storage::pager::ptrmap_tests::test_is_ptrmap_page_logic ... ok
+test storage::pager::ptrmap_tests::read_page_nonblock_cache_hit_returns_done ... ok
+test storage::pager::ptrmap_tests::test_get_ptrmap_page_no ... ok
+test storage::pager::ptrmap_tests::test_ptrmap_page_allocation ... ok
+test storage::pager::ptrmap_tests::read_page_nonblock_inflight_cache_hit_yields_not_done ... ok
+test storage::pager::ptrmap_tests::read_page_nonblock_reentry_reuses_pending_entry ... ok
+test storage::pager::tests::checkpoint_reset_does_not_reuse_failed_header_read ... ok
+test storage::pager::tests::page_id_changes_keep_header_access_at_the_correct_offset ... ok
+test storage::pager::tests::allocate_page_exceeds_capacity_when_cache_unevictable ... ok
+test storage::pager::tests::cacheflush_propagates_failed_page_codec_reread ... ok
+test storage::pager::tests::unloaded_page_exposes_an_empty_data_slice ... ok
+test util::tests::test_parse_pragma_bool ... ok
+test storage::pager::tests::test_shared_cache ... ok
+test storage::pager::tests::read_page_exceeds_capacity_when_cache_unevictable ... ok
+test storage::page_cache::tests::test_page_cache_fuzz ... ok
+test storage::pager::ptrmap_tests::database_full_at_ptrmap_boundary_does_not_create_ptrmap_page ... ok
+test storage::pager::ptrmap_tests::freelist_reuse_at_ptrmap_boundary_does_not_create_ptrmap_page ... ok
+test storage::pager::tests::large_commit_releases_each_bounded_batch_before_collecting_the_next ... ok
+test storage::pager::tests::commit_rereads_cached_page_evicted_after_scan ... ok
+test storage::pager::checkpoint_phase_tests::checkpoint_db_sync_completion_still_leaves_backfill_unpublished_until_proof_install ... ok
+
+test result: ok. 78 passed; 0 failed; 2 ignored; 0 measured; 2023 filtered out; finished in 0.45s
+

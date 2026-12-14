@@ -1,0 +1,11 @@
+[off] evicting DB copy from OS cache (fadvise)...
+[off] fadvise-dropped 385 MB copy; probe sequential read: 4.08s
+off: n=1239 wall=10.7s p50=8.00ms p95=16.00ms p99=23.00ms mean=8.08ms max=46.00ms read_bytes=27746304 probe=4.08s tier_stats(hits,misses,entries,bytes)=(0, 0, 0, 0) hit_rate=nan%
+[on] evicting DB copy from OS cache (fadvise)...
+[on] fadvise-dropped 385 MB copy; probe sequential read: 4.49s
+on: n=1239 wall=11.7s p50=9.00ms p95=16.00ms p99=24.00ms mean=8.97ms max=294.00ms read_bytes=27746304 probe=4.49s tier_stats(hits,misses,entries,bytes)=(0, 0, 0, 0) hit_rate=nan%
+outputs identical: True
+cold p50 on/off: 9.00/8.00 ms; mean on/off: 8.97/8.08 ms
+physical read_bytes on/off: 27746304/27746304
+tier stats on=(0, 0, 0, 0) off=(0, 0, 0, 0)
+COLDEQUALRAM: PASS
