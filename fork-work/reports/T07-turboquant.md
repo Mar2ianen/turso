@@ -854,3 +854,32 @@ NDCG 0.8447, EN p50 9.23 ms / NDCG 0.7377
 the infallible commit hook is a documented deviation (panic
 on failure = crash over corrupt; rebuild check heals).
 
+**Non-blocking scan (`918b9d91c1`, 2026-12-14).** The funnel
+scan is now an `AsyncScan` state machine: `Storage` exposes
+submit/wait/harvest primitives (`BatchIo`/`ArcSubmit`) and
+`step()` never waits — it submits stage-0 batches and window
+fills and yields the first unfinished completion. The sync
+`scan_topk_with_cancel` wrapper drives it via
+`wait_completion` (tests/benches unchanged); the
+`pbq_vector` cursor holds an owned scan
+(`Snapshot.store_arc()`, snapshots now `open_async` with the
+connection IO installed via `TxPbqStore::set_io`) and
+`io_yield_one!`s completions to the executor, which drives
+`io.step()` — query execution no longer blocks the runtime
+mid-scan. A state-restore bug in the first cut (`NormsqRead`/
+`TqRead` fallthrough hitting the replace-default
+`Done(empty)`) was caught by existing unit tests (empty
+top-k) and fixed with explicit state restore.
+`async_scan_yields_completions_and_matches_sync` proves
+yields ≥ 1 under `MemoryYieldIO` deferred completions with
+sync-identical results. Unit tests 13/13, pbq_vector
+integration 4/4, SIGKILL CLI PASS (manifest gen unchanged,
+indexed == scanned; `raw/T07/pbq-nonblock-sigkill.log`).
+MIRACL gates re-verified on the new path: RU recall@10
+0.9346 / NDCG 0.8447 / p50 9.43 ms, EN 0.9160 / 0.7377 /
+p50 9.06 ms (`raw/T07/pbq-nonblock-ru.log`,
+`pbq-nonblock-en.log`); gates NDCG ≥ 0.8427/0.7357, warm
+p50 ≤ 10 ms both hold. Residual unchanged: WAL-tied publish
+still performs manifest IO in the infallible
+`on_transaction_committed` hook (documented deviation).
+
