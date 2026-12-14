@@ -368,6 +368,21 @@ PRAGMA cache_spill = 0;    -- disable
 PRAGMA cache_spill = 1;    -- enable
 ```
 
+### compressed_tier_stats
+
+Returns one row of compressed page-cache tier counters
+(`hits`, `misses`, `entries`, `bytes`). A *hit* is a tier
+promotion that served a page-cache miss; a *miss* is a tier
+consultation that found nothing usable (the page was then
+read from disk/WAL). All zeros when the compressed tier is
+disabled (the default; it is opt-in via the
+`compressed-page-cache` features and the
+`TURSO_COMPRESSED_CACHE_TOTAL` environment variable).
+
+```sql
+PRAGMA compressed_tier_stats;
+```
+
 ### synchronous
 
 Controls the fsync behavior for durability guarantees.

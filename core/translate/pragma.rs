@@ -510,6 +510,16 @@ fn update_pragma(
             schema_was_explicit,
             program,
         ),
+        PragmaName::CompressedTierStats => query_pragma(
+            PragmaName::CompressedTierStats,
+            resolver,
+            None,
+            pager,
+            connection,
+            namespace,
+            schema_was_explicit,
+            program,
+        ),
         PragmaName::MaxPageCount => {
             let data = parse_signed_number(&value)?;
             let max_page_count_value = match data {
@@ -899,6 +909,23 @@ fn query_pragma(
             program.emit_int(spill_enabled as i64, register);
             program.emit_result_row(register, 1);
             program.add_pragma_result_column(pragma.to_string());
+            Ok(TransactionMode::None)
+        }
+        PragmaName::CompressedTierStats => {
+            program.alloc_registers(3);
+            #[cfg(feature = "compressed-page-cache")]
+            let (hits, misses, entries, bytes) =
+                pager.compressed_tier_stats().unwrap_or((0, 0, 0, 0));
+            #[cfg(not(feature = "compressed-page-cache"))]
+            let (hits, misses, entries, bytes): (u64, u64, i64, i64) = (0, 0, 0, 0);
+            program.emit_int(hits as i64, register);
+            program.emit_int(misses as i64, register + 1);
+            program.emit_int(entries as i64, register + 2);
+            program.emit_int(bytes as i64, register + 3);
+            program.emit_result_row(register, 4);
+            for col in ["hits", "misses", "entries", "bytes"] {
+                program.add_pragma_result_column(col.to_string());
+            }
             Ok(TransactionMode::None)
         }
         PragmaName::DatabaseList => {

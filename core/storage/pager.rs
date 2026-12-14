@@ -2069,6 +2069,27 @@ impl Pager {
         buffer_pool: Arc<BufferPool>,
         shared: Arc<SharedPagerState>,
     ) -> Result<Self> {
+        Self::new_with_cache(
+            db_file,
+            wal,
+            io,
+            Arc::new(RwLock::new(page_cache)),
+            buffer_pool,
+            shared,
+        )
+    }
+
+    /// Like [`Self::new`] but with a caller-provided shared
+    /// page cache (Database-level configuration such as the
+    /// compressed-tier budget applies to this instance).
+    pub fn new_with_cache(
+        db_file: Arc<dyn DatabaseStorage>,
+        wal: Option<Arc<dyn Wal>>,
+        io: Arc<dyn crate::io::IO>,
+        page_cache: Arc<RwLock<PageCache>>,
+        buffer_pool: Arc<BufferPool>,
+        shared: Arc<SharedPagerState>,
+    ) -> Result<Self> {
         let allocate_page1_state = if shared.init_page_1.load().is_some() {
             RwLock::new(AllocatePage1State::Start)
         } else {
@@ -2077,7 +2098,7 @@ impl Pager {
         Ok(Self {
             db_file,
             wal,
-            page_cache: Arc::new(RwLock::new(page_cache)),
+            page_cache,
             io,
             pending_reads: RwLock::new(rustc_hash::FxHashMap::default()),
             has_pending_reads: AtomicBool::new(false),
@@ -2221,6 +2242,13 @@ impl Pager {
                 }
             }
         }
+    }
+    /// Compressed-tier (hits, misses, entries, bytes) for
+    /// `PRAGMA compressed_tier_stats`; None when the tier is
+    /// not enabled on this pager's cache.
+    #[cfg(feature = "compressed-page-cache")]
+    pub fn compressed_tier_stats(&self) -> Option<(u64, u64, usize, usize)> {
+        self.page_cache.read().compressed_tier_stats()
     }
 
     /// Set whether cache spilling is enabled.

@@ -3578,11 +3578,11 @@ impl Database {
         } else {
             None
         };
-        let mut pager = Pager::new(
+        let mut pager = Pager::new_with_cache(
             self.db_file.clone(),
             pager_wal,
             self.io.clone(),
-            PageCache::default(),
+            self._shared_page_cache.clone(),
             self.buffer_pool.clone(),
             self.pager_state.clone(),
         )?;
