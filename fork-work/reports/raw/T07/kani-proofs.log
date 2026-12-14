@@ -1,0 +1,21 @@
+aborting path on assume(false) at file /home/runner/.rustup/toolchains/nightly-2026-08-21-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/core/src/option.rs line 2257 column 5 function std::option::expect_failed thread 0
+	 - Description: "assertion failed: got as i64 == expect"
+	 - Description: "assertion failed: expect.abs() <= 128 * 255 * 63"
+	 - Description: "assertion failed: 0 < pointee_size && pointee_size <= isize::MAX as usize"
+	 - Description: "assertion failed: 0 < pointee_size && pointee_size <= isize::MAX as usize"
+Check 27: std::option::expect_failed.assertion.1
+	 - Location: ../../../../runner/.rustup/toolchains/nightly-2026-08-21-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/core/src/option.rs:2257:5 in function std::option::expect_failed
+ ** 0 of 312 failed (1 unreachable)
+VERIFICATION:- SUCCESSFUL
+	 - Description: "assertion failed: s >= i16::MIN as i32 && s <= i16::MAX as i32"
+ ** 0 of 59 failed
+VERIFICATION:- SUCCESSFUL
+	 - Description: "assertion failed: 0 < pointee_size && pointee_size <= isize::MAX as usize"
+	 - Description: "assertion failed: (-63..=63).contains(x)"
+ ** 0 of 233 failed (1 unreachable)
+VERIFICATION:- SUCCESSFUL
+	 - Description: "assertion failed: (-63..=63).contains(x)"
+ ** 0 of 117 failed (1 unreachable)
+VERIFICATION:- SUCCESSFUL
+Manual Harness Summary:
+Complete - 4 successfully verified harnesses, 0 failures, 4 total.

@@ -688,7 +688,23 @@ extended to the other production kernels:
   8/8 tests PASS, 438 asan symbols verified in the binary.
   Guard-page + ASan scaled fuzz (50k) run; exhaustive 1.057B
   under ASan not run (debug+ASan cost) — recorded honestly.
-- **Kani**: not installed — NOT run, recorded open (not a PASS).
+- **Kani: INSTALLED AND RUN (`893c76c1e8`, 2026-12-14).**
+  Kani 0.68.0 (`cargo install kani-verifier` + `kani setup`,
+  nightly-2026-08-21 toolchain, CBMC 6.11). Four
+  `#[cfg(kani)]` proof harnesses in `turso_vector_simd`, all
+  **VERIFICATION:- SUCCESSFUL** in one `cargo kani` run
+  (6m04s; `raw/T07/kani-proofs.log`):
+  `try_from_i8_invariant` (117 checks — accepted lanes all in
+  [−63,63]), `quantize_output_invariant` (233 checks —
+  arbitrary f32 incl. NaN/Inf bit patterns → output lanes in
+  range), `maddubs_pair_bound` (59 checks — u8×bounded-i8 pair
+  sums fit i16 exactly, |s|≤32130<32767, so saturating
+  pmaddubsw can never saturate), `int_dot_128_bound` (312
+  checks, 318 s — wide dot equals i64 oracle and
+  |sum|≤128·255·63<i32::MAX). These are the arithmetic
+  contracts underneath the exhaustive-maddubs execution
+  evidence, now machine-checked. Slice 2 residual: none open
+  except Archmage's MSRV-1.88 story (verified on 1.95 only).
 
 **Miri + exhaustive-under-ASan (`5f45b29b01`, 2026-12-14).**
 New `miri_scalar_and_safe_paths` test exercises the parts of
