@@ -248,6 +248,10 @@ impl CoverageMap {
         self.state.lock().unwrap().items.len()
     }
 
+    pub fn is_empty(&self) -> bool {
+        self.state.lock().unwrap().items.is_empty()
+    }
+
     /// Declare a key range. Ranges must not overlap. Returns the
     /// range version (bumped on every structural change).
     pub fn declare_range(&self, start: u64, end: u64, kind: RangeKind) -> CovResult<u64> {
@@ -1178,6 +1182,89 @@ fn cov_map() -> &'static Mutex<CoverageMap> {
 
 fn cov_mock() -> &'static Mutex<BTreeMap<u64, Vec<u8>>> {
     COV_MOCK.get_or_init(|| Mutex::new(BTreeMap::new()))
+}
+
+/// Provider bound to a real backing table on a connection:
+/// `fetch` range-scans `[min_key, max_key]` with one prepared
+/// statement per call (the caller coalesces keys before this).
+/// Intended to be driven from host code between statements —
+/// ext-API scalar functions have no connection access, so the
+/// SQL `cov_fetch` path keeps the in-memory mock provider;
+/// both fill the same global map through `fetch_many`.
+/// Identifiers are validated (alphanumeric/underscore) since
+/// they are interpolated into SQL.
+pub struct TableScanProvider {
+    conn: std::sync::Arc<crate::Connection>,
+    table: String,
+    id_col: String,
+    val_col: String,
+}
+
+impl TableScanProvider {
+    pub fn new(
+        conn: std::sync::Arc<crate::Connection>,
+        table: &str,
+        id_col: &str,
+        val_col: &str,
+    ) -> Self {
+        for ident in [table, id_col, val_col] {
+            assert!(
+                !ident.is_empty() && ident.chars().all(|c| c.is_ascii_alphanumeric() || c == '_'),
+                "provider identifier must be [A-Za-z0-9_]+: {ident:?}"
+            );
+        }
+        Self {
+            conn,
+            table: table.to_string(),
+            id_col: id_col.to_string(),
+            val_col: val_col.to_string(),
+        }
+    }
+}
+
+impl Provider for TableScanProvider {
+    fn fetch(&self, keys: &[u64]) -> Vec<(u64, Option<Vec<u8>>)> {
+        if keys.is_empty() {
+            return Vec::new();
+        }
+        let (min, max) = (
+            keys.iter().min().copied().unwrap() as i64,
+            keys.iter().max().copied().unwrap() as i64,
+        );
+        let sql = format!(
+            "SELECT {} AS k, {} AS v FROM {} WHERE {} BETWEEN ?1 AND ?2",
+            self.id_col, self.val_col, self.table, self.id_col
+        );
+        let mut stmt = self.conn.prepare(&sql).expect("provider prepare");
+        stmt.bind_at(
+            std::num::NonZero::new(1).unwrap(),
+            crate::Value::Numeric(crate::numeric::Numeric::Integer(min)),
+        )
+        .expect("provider bind min");
+        stmt.bind_at(
+            std::num::NonZero::new(2).unwrap(),
+            crate::Value::Numeric(crate::numeric::Numeric::Integer(max)),
+        )
+        .expect("provider bind max");
+        let mut found: std::collections::HashMap<u64, Vec<u8>> = std::collections::HashMap::new();
+        stmt.run_with_row_callback(|row| {
+            let vals: Vec<&crate::Value> = row.get_values().collect();
+            if let [crate::Value::Numeric(crate::numeric::Numeric::Integer(id)), crate::Value::Blob(b)] =
+                vals.as_slice()
+            {
+                found.insert(*id as u64, b.to_vec());
+            }
+            Ok(())
+        })
+        .expect("provider scan");
+        keys.iter().map(|&k| (k, found.remove(&k))).collect()
+    }
+}
+
+/// Run `f` against the process-global coverage map backing the
+/// `cov_*` SQL functions (host-side provider binding point).
+pub fn with_global_map<R>(f: impl FnOnce(&CoverageMap) -> R) -> R {
+    f(&cov_map().lock().unwrap())
 }
 
 struct MockGlobalProvider;

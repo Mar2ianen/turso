@@ -8698,3 +8698,47 @@ fn test_cov_sql_guard_fetch_and_count(tmp_db: TempDatabase) {
     );
     q1("cov_reset()");
 }
+
+// ---- T25 cov_fetch bound to a real backing table (feature `coverage-map`) ----
+
+#[cfg(feature = "coverage-map")]
+#[turso_macros::test]
+fn test_cov_table_scan_provider_refill(tmp_db: TempDatabase) {
+    use turso_core::storage::coverage_map::{with_global_map, Lookup, TableScanProvider};
+
+    let conn = tmp_db.connect_limbo();
+    conn.execute("CREATE TABLE provider_data(id INTEGER PRIMARY KEY, v BLOB)")
+        .unwrap();
+    for id in 0..100i64 {
+        conn.execute(format!("INSERT INTO provider_data VALUES ({id}, X'AB')"))
+            .unwrap();
+    }
+    let q1 = |sql: &str| limbo_exec_rows(&conn, &format!("SELECT {sql}"));
+    q1("cov_reset()");
+    q1("cov_declare_range(0, 1000, 1)");
+    // Guard fails before refill (holes everywhere).
+    let err = limbo_exec_rows_fallible(&tmp_db, &conn, "SELECT cov_count(0, 1000, 1)")
+        .unwrap_err()
+        .to_string();
+    assert!(err.contains("incomplete coverage"), "got: {err}");
+    // Refill from the REAL backing table through the provider.
+    let provider = TableScanProvider::new(conn.clone(), "provider_data", "id", "v");
+    let keys: Vec<u64> = (0..1000u64).collect();
+    let results = with_global_map(|m| m.fetch_many(&keys, 2, &provider));
+    let hits = results
+        .iter()
+        .filter(|l| matches!(l, Lookup::Hit(_)))
+        .count();
+    let absents = results
+        .iter()
+        .filter(|l| matches!(l, Lookup::Absent))
+        .count();
+    assert_eq!(hits, 100);
+    assert_eq!(absents, 900);
+    // SQL guard now answers exactly, from the same global map.
+    assert_eq!(
+        q1("cov_count(0, 1000, 3)")[0][0],
+        rusqlite::types::Value::Integer(100)
+    );
+    q1("cov_reset()");
+}

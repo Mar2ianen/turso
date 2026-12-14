@@ -21,7 +21,7 @@ pub(crate) mod checksum;
 pub(crate) mod compressed_tier;
 #[cfg(feature = "coverage-map")]
 #[allow(dead_code)] // prototype: SQL wiring is a later slice
-pub(crate) mod coverage_map;
+pub mod coverage_map;
 pub mod database;
 pub(crate) mod encryption;
 pub(crate) mod journal_mode;
