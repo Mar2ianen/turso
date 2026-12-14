@@ -20,9 +20,27 @@ budget, coalescing concurrency, 500-op replay determinism,
 persistence roundtrip + torn rejected
 (`raw/T25/t25-coverage-tests.log`). A deadlock in the first
 collect path (re-locking the state mutex) was caught by the
-concurrency test timing out and is fixed. Not yet done: SQL
-layer wiring (completeness errors from real aggregates,
-provider trait binding to IO), multi-connection locking.
+concurrency test timing out and is fixed.
+
+**SQL aggregate path (`ca9ead9b5b`, 2026-12-14).** `cov_*`
+scalar functions behind `coverage-map` over one global
+`CoverageMap`: `cov_declare_range/put/get/state/mark_absent/
+evict_to/ensure/count/fetch/mock_set/reset`. `cov_count(start,
+end, tick)` is the guarded aggregate: it calls
+`ensure_complete` first and returns an `Incomplete` error
+naming the exact holes instead of a partial count.
+Mock-provider refill goes through the same coalesced
+`fetch_many` (provider = in-memory mock table behind
+`cov_mock_set`). Integration test: partial count errors with
+holes; fetch-fill ids 0..1000 → exact count 100;
+evict-to-zero re-opens holes and count errors again; durable
+range counts exactly. CLI differential (same SQL, binaries
+built ±feature): ON → `incomplete coverage: holes=[(0, 5),
+(6, 1000)]` after one put; OFF → `no such function: cov_count`
+(`raw/T25/cov-sql-differential.log`). Still open: provider
+bound to real IO/table scans, planner-level aggregates over
+ordinary tables, multi-connection locking (the SQL global map
+is process-local by design in this slice).
 Sources: owner review of Telegram Android / TDLib / ZLeanStore sources (2026-12-13);
 fork measurements in T07/T24 reports. Items marked *(reported)* are
 owner-verified from upstream sources, not re-fetched here.
