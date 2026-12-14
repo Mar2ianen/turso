@@ -2593,18 +2593,28 @@ mod tests {
             }
             let mut seed = 0x9e3779b97f4a7c15u64;
             let mut hits = 0usize;
-            let t0 = std::time::Instant::now();
+            let mut lats: Vec<f64> = Vec::with_capacity(10_000);
             for _ in 0..10_000 {
                 seed = seed
                     .wrapping_mul(6364136223846793005)
                     .wrapping_add(1442695040888963407);
                 let id = (seed >> 33) as usize % 255 + 1;
-                if cache.get(&create_key(id)).unwrap().is_some() {
+                let t0 = std::time::Instant::now();
+                let hit = cache.get(&create_key(id)).unwrap().is_some();
+                lats.push(t0.elapsed().as_secs_f64() * 1e9);
+                if hit {
                     hits += 1;
                 }
             }
-            let el = t0.elapsed().as_secs_f64() * 1e9 / 10_000.0;
-            eprintln!("BENCH {label}: hits={hits}/10000 {el:.0} ns/get");
+            lats.sort_by(|a, b| a.total_cmp(b));
+            let pct = |p: f64| lats[((p * lats.len() as f64) as usize).min(lats.len() - 1)];
+            eprintln!(
+                "BENCH {label}: hits={hits}/10000 ({:.1}%) p50={:.0}ns p95={:.0}ns p99={:.0}ns (per-get Instant overhead included)",
+                hits as f64 / 100.0,
+                pct(0.50),
+                pct(0.95),
+                pct(0.99)
+            );
         }
         #[cfg(feature = "compressed-page-cache-lz4")]
         {

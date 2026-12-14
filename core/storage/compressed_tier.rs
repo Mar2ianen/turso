@@ -231,9 +231,18 @@ pub type WalTag = (u64, u32);
 /// Result of a promotion: raw page image plus its WAL identity.
 pub type PromotedPage = (Vec<u8>, Option<WalTag>);
 
+/// Per-entry codec tag (values are the `CODEC_*` consts).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum EntryCodec {
+    Baseline,
+    Lz4,
+    Zstd,
+}
+
 struct TierEntry {
     data: Vec<u8>,
     raw_len: usize,
+    codec: EntryCodec,
     /// Intrusive FIFO links (oldest at head, newest at tail).
     /// Removal unlinks in O(1), so there are no stale queue
     /// slots and queue metadata is proportional to live entries.
@@ -277,11 +286,31 @@ pub struct CompressedTier {
     tick: u64,
     scratch_peak: usize,
     recents_bytes: usize,
-    /// (tick, count) of recent promotions per key, for demotion
-    /// hysteresis: a page promoted recently must compress better
-    /// (ratio < 0.70) to be retained again.
-    recently_promoted: HashMap<PageCacheKey, (u64, u32)>,
+    /// (tick, count, last promoted codec) of recent promotions
+    /// per key, for demotion hysteresis: a page promoted
+    /// recently must compress better (ratio < 0.70) to be
+    /// retained again, and a cold (zstd) promotion suppresses
+    /// an immediate cold recode (anti-thrash).
+    recently_promoted: HashMap<PageCacheKey, (u64, u32, EntryCodec)>,
+    /// Charged bytes per sub-tier (warm = lz4/baseline,
+    /// cold = zstd). Sum plus recents charges equals `bytes`.
+    warm_bytes: usize,
+    cold_bytes: usize,
+    /// Bounded cold-recoding window: at most
+    /// `MAX_COLD_RECODES_PER_WINDOW` zstd admissions per
+    /// `RECODE_WINDOW_RETAINS` retain calls (policy mode only).
+    retains_in_window: u32,
+    cold_recodes_in_window: u32,
 }
+
+/// Adaptive policy (both library codecs compiled) activates at
+/// or above this total tier budget; smaller budgets keep the
+/// historical single-tier behavior (tests, tiny caches).
+const POLICY_MIN_BUDGET_BYTES: usize = 256 * 1024;
+/// Warm (lz4) sub-budget fraction of the total tier budget.
+const WARM_BUDGET_DIV: usize = 4;
+const RECODE_WINDOW_RETAINS: u32 = 1024;
+const MAX_COLD_RECODES_PER_WINDOW: u32 = 64;
 
 /// Retain threshold for a page's first demotion.
 const RETAIN_RATIO_NUM: usize = 85;
@@ -302,6 +331,10 @@ impl CompressedTier {
             scratch_peak: 0,
             recents_bytes: 0,
             recently_promoted: HashMap::default(),
+            warm_bytes: 0,
+            cold_bytes: 0,
+            retains_in_window: 0,
+            cold_recodes_in_window: 0,
         }
     }
 
@@ -326,6 +359,11 @@ impl CompressedTier {
         )
     }
 
+    #[cfg(test)]
+    pub(crate) fn codec_of(&self, key: PageCacheKey) -> Option<EntryCodec> {
+        self.entries.get(&key).map(|e| e.codec)
+    }
+
     /// Resize the byte budget, evicting oldest-retained
     /// entries (FIFO head) until accounting fits.
     pub fn set_budget(&mut self, budget: usize) {
@@ -346,6 +384,10 @@ impl CompressedTier {
     fn detach(&mut self, key: PageCacheKey) -> Option<TierEntry> {
         let entry = self.entries.remove(&key)?;
         self.bytes -= charged(&entry);
+        match entry.codec {
+            EntryCodec::Zstd => self.cold_bytes -= charged(&entry),
+            _ => self.warm_bytes -= charged(&entry),
+        }
         match entry.prev {
             Some(prev) => {
                 if let Some(p) = self.entries.get_mut(&prev) {
@@ -365,6 +407,27 @@ impl CompressedTier {
         Some(entry)
     }
 
+    /// Evict the oldest entry of the given sub-tier (scanning
+    /// the intrusive FIFO from the head). Returns true if one
+    /// was evicted.
+    fn detach_oldest_of(&mut self, cold: bool) -> bool {
+        let mut cur = self.head;
+        while let Some(k) = cur {
+            let next = self.entries.get(&k).map(|e| e.next).unwrap_or(None);
+            let is_cold = self
+                .entries
+                .get(&k)
+                .map(|e| e.codec == EntryCodec::Zstd)
+                .unwrap_or(false);
+            if is_cold == cold {
+                self.detach(k);
+                return true;
+            }
+            cur = next;
+        }
+        false
+    }
+
     fn drop_recent(&mut self, key: PageCacheKey) {
         if self.recently_promoted.remove(&key).is_some() {
             self.recents_bytes -= RECENT_OVERHEAD_BYTES;
@@ -372,13 +435,14 @@ impl CompressedTier {
         }
     }
 
-    fn record_recent(&mut self, key: PageCacheKey, tick: u64) {
+    fn record_recent(&mut self, key: PageCacheKey, tick: u64, codec: EntryCodec) {
         if let Some(rec) = self.recently_promoted.get_mut(&key) {
             rec.0 = tick;
             rec.1 += 1;
+            rec.2 = codec;
             return;
         }
-        self.recently_promoted.insert(key, (tick, 1));
+        self.recently_promoted.insert(key, (tick, 1, codec));
         self.recents_bytes += RECENT_OVERHEAD_BYTES;
         self.bytes += RECENT_OVERHEAD_BYTES;
         if self.recently_promoted.len() > MAX_RECENTS {
@@ -387,7 +451,7 @@ impl CompressedTier {
             let mut by_tick: Vec<(u64, PageCacheKey)> = self
                 .recently_promoted
                 .iter()
-                .map(|(k, (t, _))| (*t, *k))
+                .map(|(k, (t, _, _))| (*t, *k))
                 .collect();
             by_tick.sort_unstable_by_key(|(t, _)| *t);
             let drop_n = by_tick.len() - MAX_RECENTS / 2;
@@ -407,29 +471,116 @@ impl CompressedTier {
             return false;
         }
         let tick = self.next_tick();
-        let mut compressed = compress(raw);
-        self.scratch_peak = self.scratch_peak.max(compressed.capacity());
-        // Honest accounting: shrink first, then charge the true
-        // buffer capacity (plus per-entry overhead), never len.
-        compressed.shrink_to_fit();
-        let charge = compressed.capacity() + ENTRY_OVERHEAD_BYTES;
-        let (ratio_num, _den) = match self.recently_promoted.get(&key) {
-            Some((ptick, _)) if tick.saturating_sub(*ptick) < 1024 => {
-                (REDEEMOTE_RATIO_NUM, RETAIN_RATIO_DEN)
+        #[cfg(all(
+            feature = "compressed-page-cache-lz4",
+            feature = "compressed-page-cache-zstd"
+        ))]
+        let policy_active = self.budget >= POLICY_MIN_BUDGET_BYTES;
+        #[cfg(not(all(
+            feature = "compressed-page-cache-lz4",
+            feature = "compressed-page-cache-zstd"
+        )))]
+        let policy_active = false;
+        if policy_active {
+            self.retains_in_window += 1;
+            if self.retains_in_window >= RECODE_WINDOW_RETAINS {
+                self.retains_in_window = 0;
+                self.cold_recodes_in_window = 0;
             }
-            _ => (RETAIN_RATIO_NUM, RETAIN_RATIO_DEN),
+        }
+        let recent = self.recently_promoted.get(&key).copied();
+        let recently = recent.is_some_and(|(ptick, _, _)| tick.saturating_sub(ptick) < 1024);
+        // Primary (warm) compression.
+        let (mut compressed, codec): (Vec<u8>, EntryCodec) = if policy_active {
+            #[cfg(feature = "compressed-page-cache-lz4")]
+            {
+                (compress_lz4(raw), EntryCodec::Lz4)
+            }
+            #[cfg(not(feature = "compressed-page-cache-lz4"))]
+            {
+                (compress(raw), EntryCodec::Baseline)
+            }
+        } else {
+            #[cfg(feature = "compressed-page-cache-zstd")]
+            {
+                (compress_zstd(raw), EntryCodec::Zstd)
+            }
+            #[cfg(all(
+                feature = "compressed-page-cache-lz4",
+                not(feature = "compressed-page-cache-zstd")
+            ))]
+            {
+                (compress_lz4(raw), EntryCodec::Lz4)
+            }
+            #[cfg(not(any(
+                feature = "compressed-page-cache-lz4",
+                feature = "compressed-page-cache-zstd"
+            )))]
+            {
+                (compress_lz77(raw), EntryCodec::Baseline)
+            }
         };
-        // compressed/raw < num/100  <=>  compressed*100 < raw*num
-        if compressed.len() * 100 >= raw.len() * ratio_num {
-            return false;
+        self.scratch_peak = self.scratch_peak.max(compressed.capacity());
+        compressed.shrink_to_fit();
+        let mut charge = compressed.capacity() + ENTRY_OVERHEAD_BYTES;
+        let ratio_num = if recently {
+            REDEEMOTE_RATIO_NUM
+        } else {
+            RETAIN_RATIO_NUM
+        };
+        let warm_ok = compressed.len() * 100 < raw.len() * ratio_num && charge <= self.budget;
+        let mut admitted: Option<(Vec<u8>, EntryCodec, usize)> = None;
+        if warm_ok {
+            admitted = Some((std::mem::take(&mut compressed), codec, charge));
+        } else if policy_active {
+            // Dense-cold fallback: zstd at a stricter ratio,
+            // suppressed right after a cold promotion
+            // (anti-thrash) and bounded per window (recode cap).
+            let cold_thrash = recent.is_some_and(|(ptick, _, last)| {
+                last == EntryCodec::Zstd && tick.saturating_sub(ptick) < 1024
+            });
+            let cold_threshold = if recently { 60 } else { 70 };
+            if !cold_thrash && self.cold_recodes_in_window < MAX_COLD_RECODES_PER_WINDOW {
+                #[cfg(feature = "compressed-page-cache-zstd")]
+                {
+                    let mut z = compress_zstd(raw);
+                    self.scratch_peak = self.scratch_peak.max(z.capacity());
+                    z.shrink_to_fit();
+                    let zcharge = z.capacity() + ENTRY_OVERHEAD_BYTES;
+                    if z.len() * 100 < raw.len() * cold_threshold && zcharge <= self.budget {
+                        self.cold_recodes_in_window += 1;
+                        admitted = Some((z, EntryCodec::Zstd, zcharge));
+                    }
+                }
+            }
         }
-        if charge > self.budget {
+        let Some((data, codec, charge)) = admitted else {
             return false;
-        }
-        // Supersede any older retain of this key (unlinks its
-        // FIFO slot; the new generation goes to the tail).
+        };
+        // Supersede any older retain of this key.
         self.detach(key);
-        // Evict oldest-retained entries (FIFO head) until fit.
+        if policy_active && codec != EntryCodec::Zstd {
+            // Warm sub-budget enforcement.
+            let warm_budget = self.budget / WARM_BUDGET_DIV;
+            if charge <= warm_budget {
+                while self.warm_bytes + charge > warm_budget {
+                    if !self.detach_oldest_of(false) {
+                        break;
+                    }
+                }
+            }
+        }
+        if policy_active && codec == EntryCodec::Zstd {
+            let cold_budget = self.budget - self.budget / WARM_BUDGET_DIV;
+            if charge <= cold_budget {
+                while self.cold_bytes + charge > cold_budget {
+                    if !self.detach_oldest_of(true) {
+                        break;
+                    }
+                }
+            }
+        }
+        // Global budget guard (includes recents charges).
         while self.bytes + charge > self.budget {
             let Some(victim) = self.head else { break };
             self.detach(victim);
@@ -441,8 +592,9 @@ impl CompressedTier {
         self.entries.insert(
             key,
             TierEntry {
-                data: compressed,
+                data,
                 raw_len: raw.len(),
+                codec,
                 prev,
                 next: None,
                 wal_tag,
@@ -458,6 +610,10 @@ impl CompressedTier {
         }
         self.tail = Some(key);
         self.bytes += charge;
+        match codec {
+            EntryCodec::Zstd => self.cold_bytes += charge,
+            _ => self.warm_bytes += charge,
+        }
         // A successful (re)demotion consumes the hysteresis record.
         self.drop_recent(key);
         true
@@ -468,9 +624,16 @@ impl CompressedTier {
     /// returns the raw image plus its retained WAL identity.
     pub fn promote(&mut self, key: PageCacheKey) -> Option<PromotedPage> {
         let entry = self.detach(key)?;
-        let raw = decompress(&entry.data, entry.raw_len)?;
+        let codec = entry.codec;
+        let raw = match codec {
+            #[cfg(feature = "compressed-page-cache-zstd")]
+            EntryCodec::Zstd => decompress_zstd(&entry.data, entry.raw_len)?,
+            #[cfg(feature = "compressed-page-cache-lz4")]
+            EntryCodec::Lz4 => decompress_lz4(&entry.data, entry.raw_len)?,
+            _ => decompress(&entry.data, entry.raw_len)?,
+        };
         let tick = self.next_tick();
-        self.record_recent(key, tick);
+        self.record_recent(key, tick, codec);
         Some((raw, entry.wal_tag))
     }
 
@@ -490,6 +653,8 @@ impl CompressedTier {
         self.entries.clear();
         self.head = None;
         self.tail = None;
+        self.warm_bytes = 0;
+        self.cold_bytes = 0;
         self.recently_promoted.clear();
         self.recents_bytes = 0;
         self.bytes = 0;
@@ -785,6 +950,95 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[cfg(all(
+        feature = "compressed-page-cache-lz4",
+        feature = "compressed-page-cache-zstd"
+    ))]
+    fn mask_page(seed: u64) -> Vec<u8> {
+        // Alphabet-16 LCG bytes: lz4 ratio ~1.0 (warm-rejected),
+        // zstd ratio ~0.52 (cold-admitted) — measured on Anatase
+        // page bench patterns.
+        let mut s = seed;
+        (0..4096)
+            .map(|_| {
+                s = s
+                    .wrapping_mul(6364136223846793005)
+                    .wrapping_add(1442695040888963407);
+                ((s >> 56) as u8) & 0x0f
+            })
+            .collect()
+    }
+
+    #[cfg(all(
+        feature = "compressed-page-cache-lz4",
+        feature = "compressed-page-cache-zstd"
+    ))]
+    #[test]
+    fn adaptive_warm_and_cold_admission() {
+        let mut tier = CompressedTier::new(1 << 20);
+        // Patterned page: lz4 compresses well -> warm.
+        assert!(tier.retain(key(2), &pat_page(10, 4096), None));
+        assert_eq!(tier.codec_of(key(2)), Some(EntryCodec::Lz4));
+        // Mask-alphabet page: lz4 rejected, zstd dense -> cold.
+        let cold_raw = mask_page(42);
+        assert!(tier.retain(key(3), &cold_raw, None));
+        assert_eq!(tier.codec_of(key(3)), Some(EntryCodec::Zstd));
+        assert_eq!(tier.promote(key(3)).unwrap().0, cold_raw);
+        // Anti-thrash: immediate re-demotion after a cold
+        // promotion is warm-only; this page fails the warm
+        // ratio gate, so it is dropped rather than recoded
+        // straight back to zstd.
+        assert!(!tier.retain(key(3), &cold_raw, None));
+        assert_eq!(tier.codec_of(key(3)), None);
+        // A warm-friendly page for the same key still admits warm.
+        assert!(tier.retain(key(3), &pat_page(10, 4096), None));
+        assert_eq!(tier.codec_of(key(3)), Some(EntryCodec::Lz4));
+    }
+
+    #[cfg(all(
+        feature = "compressed-page-cache-lz4",
+        feature = "compressed-page-cache-zstd"
+    ))]
+    #[test]
+    fn adaptive_cold_recode_bounded_per_window() {
+        let mut tier = CompressedTier::new(64 << 20);
+        for i in 0..1100u64 {
+            tier.retain(key(100 + i as usize), &mask_page(1000 + i), None);
+        }
+        let zstd_count = (100..1200usize)
+            .filter(|&id| tier.codec_of(key(id)) == Some(EntryCodec::Zstd))
+            .count();
+        // Window 1 admits <=64 cold recodes; window 2 (76 retains)
+        // at most 64 more. Warm fallbacks are not counted here.
+        assert!(
+            zstd_count <= 128,
+            "zstd entries {zstd_count} over recode bound"
+        );
+        assert!(zstd_count >= 1, "cold tier must admit some entries");
+    }
+
+    #[cfg(all(
+        feature = "compressed-page-cache-lz4",
+        feature = "compressed-page-cache-zstd"
+    ))]
+    #[test]
+    fn adaptive_warm_subbudget_enforced() {
+        let mut tier = CompressedTier::new(1 << 20);
+        for i in 0..900usize {
+            tier.retain(key(100 + i), &pat_page((i % 250) as u8, 4096), None);
+        }
+        let warm_count = (100..1000usize)
+            .filter(|&id| tier.codec_of(key(id)) == Some(EntryCodec::Lz4))
+            .count();
+        // Warm budget is 1/4 of 1 MiB; ~373 B avg charge bounds
+        // warm entries near 700, well below the 900 inserted.
+        assert!(
+            warm_count < 900,
+            "warm sub-budget not enforced: {warm_count}"
+        );
+        assert!(tier.bytes() <= 1 << 20);
     }
 
     #[test]
