@@ -1,0 +1,3 @@
+(node:143136) ExperimentalWarning: WASI is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+CONFORMANCE PASS stats=ConformanceStats { iterations: 10000000, int_checks: 10010031, fp_checks: 10010031, exhaustive_checks: 1057030144, scalar_count: 5000000, avx2_count: 0, neon_count: 0, wasm128_count: 5000001 }

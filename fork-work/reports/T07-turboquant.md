@@ -640,6 +640,27 @@ Miri: 6/6 crate tests clean. Residuals R1–R6 documented in
 review follow-up (all MINOR; R4/R5/R6 closed by dims cap +
 duplicate-block rejection).
 
+**Runtime conformance (`2fa1db6998`, 2026-12-14) — NEON/WASM
+no longer compile-only.** `conformance_run` (i64/f64 oracles,
+forced backend rotation, extrema patterns, arbitrary
+lengths/misalignment, nonfinite policy) plus exhaustive
+maddubs pairs executed for real on all three SIMD tiers;
+raw logs in `raw/T07/simd-conf-*.log` + `run_wasm.mjs`:
+
+- AVX2 native (5600X): 10M fuzz 5.2 s PASS (5M scalar + 5M
+  AVX2 checks each kernel); exhaustive 1,057,030,144 checks
+  (256²×127²) 11.5 s PASS.
+- NEON under `qemu-aarch64 -cpu max` (aarch64-musl static
+  example): full run PASS in 3m27s — same 10M + exhaustive
+  counts, `backend=Neon` detected at runtime.
+- WASM SIMD128 under Node v26 WASI (wasm32-wasip1 +
+  `target-feature=+simd128`): full run PASS in 45.7 s,
+  `wasm128_count=5000001`, exhaustive 1,057,030,144.
+
+Still open in slice 2: Archmage/SimSIMD kernel conformance
+(not this crate), ASan/guard-page runs, Kani/Lean contracts,
+mutation testing, Miri on the new conformance paths.
+
 A/B vs hand-written (same machine): micro float 9.6 vs 11.3 ns,
 int (prepared) 2.1 vs 2.6 ns; end-to-end scan 4.6 ms — gate
 (≤5% vs hand 4.4 ms) met, quality identical. Hand kernels

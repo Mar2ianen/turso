@@ -1,0 +1,2 @@
+CONFORMANCE start backend=Neon backends=[Scalar, Neon] iterations=10000000 exhaustive=true seed=0xe665e3316876011
+CONFORMANCE PASS stats=ConformanceStats { iterations: 10000000, int_checks: 10010031, fp_checks: 10010031, exhaustive_checks: 1057030144, scalar_count: 5000000, avx2_count: 0, neon_count: 5000001, wasm128_count: 0 }
