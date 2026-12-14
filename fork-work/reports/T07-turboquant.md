@@ -690,6 +690,25 @@ extended to the other production kernels:
   under ASan not run (debug+ASan cost) — recorded honestly.
 - **Kani**: not installed — NOT run, recorded open (not a PASS).
 
+**Miri + exhaustive-under-ASan (`5f45b29b01`, 2026-12-14).**
+New `miri_scalar_and_safe_paths` test exercises the parts of
+the crate Miri can execute (scalar fallbacks, QuantizedQuery8
+invariant incl. the −128 case, generic zip semantics,
+adc_block_dot malformed-shape rejection). Full
+`turso_vector_simd` suite passes under Miri
+(nightly-2026-11-16): 9 passed — with the honest caveat that
+feature detection is off under Miri, so AVX2 intrinsic paths
+are *not* Miri-executed (native SIMD UB evidence remains
+ASan + guard pages + exhaustive oracle runs). Exhaustive
+maddubs (1,057,030,144 checks) now PASS under AddressSanitizer
+too: fresh target dir, dev profile opt-level 3, 25.0 s,
+459 asan symbols verified in the binary. Gotcha recorded:
+the workspace release profile (thin LTO + panic=abort)
+silently drops the sanitizer runtime (0 asan symbols,
+identical runtime to non-ASan) — an ASan "pass" there would
+have been vacuous; symbol-count verification is now part of
+the procedure. Kani remains not installed / not run.
+
 A/B vs hand-written (same machine): micro float 9.6 vs 11.3 ns,
 int (prepared) 2.1 vs 2.6 ns; end-to-end scan 4.6 ms — gate
 (≤5% vs hand 4.4 ms) met, quality identical. Hand kernels
