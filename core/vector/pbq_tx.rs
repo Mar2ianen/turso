@@ -100,7 +100,7 @@ impl From<std::io::Error> for TxError {
 pub type TxResult<T> = Result<T, TxError>;
 
 /// Staged changes: rowid -> Some(vector) upsert, None tombstone.
-type Delta = BTreeMap<u64, Option<Vec<f32>>>;
+pub type Delta = BTreeMap<u64, Option<Vec<f32>>>;
 
 #[derive(Default)]
 struct State {
@@ -115,8 +115,40 @@ struct State {
 
 struct Inner {
     dir: PathBuf,
-    dims: usize,
+    /// Mutable so an empty (gen 0) store can adopt the dims of
+    /// its first inserted vector (placeholder dims are used when
+    /// opening a not-yet-written store for reads).
+    dims: Mutex<usize>,
     state: Mutex<State>,
+    /// Held for the store's lifetime (unix flock on `<dir>/LOCK`):
+    /// released by the OS on process death, so a crashed writer
+    /// never leaves a stale lock. Non-unix: no locking (slice).
+    #[allow(dead_code)]
+    lock_file: Option<std::fs::File>,
+}
+
+#[cfg(unix)]
+fn acquire_lock(dir: &Path) -> TxResult<Option<std::fs::File>> {
+    use std::os::unix::io::AsRawFd;
+    let file = std::fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .read(true)
+        .write(true)
+        .open(dir.join("LOCK"))?;
+    // SAFETY: flock on our own fd.
+    let rc = unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) };
+    if rc != 0 {
+        return Err(TxError::Store(StoreError::InvalidLayout(
+            "pbq tx store locked by another connection",
+        )));
+    }
+    Ok(Some(file))
+}
+
+#[cfg(not(unix))]
+fn acquire_lock(_dir: &Path) -> TxResult<Option<std::fs::File>> {
+    Ok(None)
 }
 
 /// Transactional PBQ generation store. See module docs.
@@ -161,6 +193,22 @@ fn parse_manifest(data: &[u8]) -> TxResult<u64> {
     Ok(u64::from_le_bytes(data[12..20].try_into().unwrap()))
 }
 
+/// Dims of the committed generation in `dir` (1 = placeholder
+/// for gen 0/empty). Lets read-only openers resolve a store
+/// without knowing the vector width up front.
+pub fn manifest_dims(dir: &Path) -> TxResult<usize> {
+    let data = std::fs::read(dir.join("manifest"))?;
+    let gen = parse_manifest(&data)?;
+    if gen == 0 {
+        return Ok(1);
+    }
+    let path = dir.join(gen_filename(gen));
+    if !path.exists() {
+        return Ok(1);
+    }
+    Ok(BlockwiseStore::open(&path)?.dims())
+}
+
 fn fsync_dir(dir: &Path) -> TxResult<()> {
     let d = std::fs::File::open(dir)?;
     d.sync_all()?;
@@ -192,15 +240,17 @@ impl TxPbqStore {
                 "pbq tx store already exists",
             )));
         }
+        let lock_file = acquire_lock(dir)?;
         write_manifest(dir, 0)?;
         Ok(Self {
             inner: Arc::new(Inner {
                 dir: dir.to_path_buf(),
-                dims,
+                dims: Mutex::new(dims),
                 state: Mutex::new(State {
                     base_rows: Some(BTreeMap::new()),
                     ..State::default()
                 }),
+                lock_file,
             }),
         })
     }
@@ -217,13 +267,15 @@ impl TxPbqStore {
         let manifest_path = dir.join("manifest");
         let data = std::fs::read(&manifest_path)?;
         let gen = parse_manifest(&data)?;
+        let lock_file = acquire_lock(dir)?;
         let inner = Arc::new(Inner {
             dir: dir.to_path_buf(),
-            dims,
+            dims: Mutex::new(dims),
             state: Mutex::new(State {
                 committed_gen: gen,
                 ..State::default()
             }),
+            lock_file,
         });
         let store = Self { inner };
         store.gc()?;
@@ -236,7 +288,7 @@ impl TxPbqStore {
     pub fn load_base_rows(&self, rows: Vec<(u64, Vec<f32>)>) -> TxResult<()> {
         let mut map = BTreeMap::new();
         for (id, v) in rows {
-            if v.len() != self.inner.dims {
+            if v.len() != self.dims() {
                 return Err(TxError::DimensionMismatch);
             }
             if map.insert(id, v).is_some() {
@@ -245,6 +297,65 @@ impl TxPbqStore {
         }
         self.inner.state.lock().unwrap().base_rows = Some(map);
         Ok(())
+    }
+
+    /// Live rowids in the staged delta (upserts only, no
+    /// tombstones), for query-time candidate merging.
+    pub fn staged_live_rowids(&self) -> Vec<u64> {
+        let st = self.inner.state.lock().unwrap();
+        st.delta
+            .iter()
+            .filter(|(_, v)| v.is_some())
+            .map(|(id, _)| *id)
+            .collect()
+    }
+
+    /// Clone of committed base rows (None if not loaded).
+    /// Used by the index-method adapter to snapshot pre-statement
+    /// state for savepoint/transaction rollback republishing.
+    pub fn base_rows_snapshot(&self) -> Option<BTreeMap<u64, Vec<f32>>> {
+        self.inner.state.lock().unwrap().base_rows.clone()
+    }
+
+    /// Roll back the manifest to a previous generation (whose
+    /// file must still exist — GC retains the tail), restore
+    /// base rows, and clear the delta. Used by the index-method
+    /// adapter when the engine rolls back a transaction or
+    /// savepoint whose statements already published generations.
+    pub fn rollback_to_gen(&self, gen: u64, base_rows: BTreeMap<u64, Vec<f32>>) -> TxResult<()> {
+        if gen > 0 && !self.inner.dir.join(gen_filename(gen)).exists() {
+            return Err(TxError::Store(StoreError::InvalidLayout(
+                "pbq tx rollback generation file missing",
+            )));
+        }
+        write_manifest(&self.inner.dir, gen)?;
+        {
+            let mut st = self.inner.state.lock().unwrap();
+            st.committed_gen = gen;
+            st.base_rows = Some(base_rows);
+            st.delta.clear();
+            st.savepoints.clear();
+        }
+        self.gc()?;
+        Ok(())
+    }
+
+    pub fn has_base_rows(&self) -> bool {
+        self.inner.state.lock().unwrap().base_rows.is_some()
+    }
+
+    pub fn has_staged(&self) -> bool {
+        !self.inner.state.lock().unwrap().delta.is_empty()
+    }
+
+    /// Restore a previously captured delta (statement abort undo).
+    pub fn restore_delta(&self, delta: Delta) {
+        self.inner.state.lock().unwrap().delta = delta;
+    }
+
+    /// Snapshot of the current staged delta (statement abort undo).
+    pub fn delta_snapshot(&self) -> Delta {
+        self.inner.state.lock().unwrap().delta.clone()
     }
 
     pub fn committed_gen(&self) -> u64 {
@@ -258,10 +369,33 @@ impl TxPbqStore {
         st.base_rows.as_ref().map(|b| b.contains_key(&rowid))
     }
 
-    pub fn insert(&self, rowid: u64, vector: Vec<f32>) -> TxResult<()> {
-        if vector.len() != self.inner.dims {
-            return Err(TxError::DimensionMismatch);
+    pub fn dims(&self) -> usize {
+        *self.inner.dims.lock().unwrap()
+    }
+
+    /// Adopt vector dims when the store is still empty (gen 0,
+    /// no base rows, no delta): placeholder dims supplied at
+    /// open-for-read are replaced by the first real vector.
+    fn check_or_adopt_dims(&self, len: usize) -> TxResult<()> {
+        if len == self.dims() {
+            return Ok(());
         }
+        let adopt = {
+            let st = self.inner.state.lock().unwrap();
+            st.committed_gen == 0
+                && st.base_rows.as_ref().is_none_or(|b| b.is_empty())
+                && st.delta.is_empty()
+        };
+        if adopt {
+            *self.inner.dims.lock().unwrap() = len;
+            Ok(())
+        } else {
+            Err(TxError::DimensionMismatch)
+        }
+    }
+
+    pub fn insert(&self, rowid: u64, vector: Vec<f32>) -> TxResult<()> {
+        self.check_or_adopt_dims(vector.len())?;
         if vector.iter().any(|v| !v.is_finite()) {
             return Err(TxError::Store(StoreError::NonFiniteInput));
         }
@@ -278,9 +412,7 @@ impl TxPbqStore {
     }
 
     pub fn update(&self, rowid: u64, vector: Vec<f32>) -> TxResult<()> {
-        if vector.len() != self.inner.dims {
-            return Err(TxError::DimensionMismatch);
-        }
+        self.check_or_adopt_dims(vector.len())?;
         if vector.iter().any(|v| !v.is_finite()) {
             return Err(TxError::Store(StoreError::NonFiniteInput));
         }
@@ -368,7 +500,7 @@ impl TxPbqStore {
             let ids: Vec<u64> = merged.keys().copied().collect();
             let corpus: Vec<f32> = merged.values().flatten().copied().collect();
             let path = self.inner.dir.join(gen_filename(gen));
-            write_blockwise_with_ids(&path, &corpus, self.inner.dims, TAIL_BITS, Some(&ids))?;
+            write_blockwise_with_ids(&path, &corpus, self.dims(), TAIL_BITS, Some(&ids))?;
         }
         Ok(PreparedCommit {
             gen,
@@ -418,9 +550,11 @@ impl TxPbqStore {
                 let _ = std::fs::remove_file(entry.path());
                 continue;
             }
-            let Some(_gen) =
-                parse_gen_filename(&name).filter(|g| *g != committed && !pins.contains(g))
-            else {
+            let Some(_gen) = parse_gen_filename(&name).filter(|g| {
+                // Keep the previous generation too: rollback
+                // republishes it (tail-2 retention).
+                *g != committed && *g + 1 != committed && !pins.contains(g)
+            }) else {
                 continue;
             };
             if std::fs::remove_file(entry.path()).is_ok() {
@@ -494,6 +628,10 @@ impl Snapshot {
 
     pub fn rows(&self) -> usize {
         self.store.as_ref().map(|s| s.rows()).unwrap_or(0)
+    }
+
+    pub fn dims(&self) -> usize {
+        self.store.as_ref().map(|s| s.dims()).unwrap_or(0)
     }
 
     pub fn scan_topk(&self, query: &[f32], k: usize) -> TxResult<Vec<u64>> {
@@ -652,9 +790,15 @@ mod tests {
         assert!(dir.join(gen_filename(1)).exists());
         assert!(dir.join(gen_filename(2)).exists());
         drop(snap1);
+        // Tail-2 retention: gen1 survives while committed is gen2
+        // (rollback republish target); committing gen3 frees it.
+        assert_eq!(tx.gc().unwrap(), 0);
+        assert!(dir.join(gen_filename(1)).exists());
+        tx.update(1, vec_at(8, dims)).unwrap();
+        tx.commit().unwrap();
         assert_eq!(tx.gc().unwrap(), 1);
         assert!(!dir.join(gen_filename(1)).exists());
-        assert!(dir.join(gen_filename(2)).exists());
+        assert!(dir.join(gen_filename(3)).exists());
         let _ = std::fs::remove_dir_all(&dir);
     }
 

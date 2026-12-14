@@ -311,6 +311,11 @@ impl Database {
                 TOY_VECTOR_DENSE_INDEX_METHOD_NAME.to_string(),
                 Arc::new(VectorDenseIndexMethod),
             );
+            #[cfg(feature = "pbq-index")]
+            syms.index_methods.insert(
+                crate::index_method::PBQ_VECTOR_INDEX_METHOD_NAME.to_string(),
+                Arc::new(crate::index_method::pbq_vector::PbqVectorIndexMethod),
+            );
             #[cfg(all(feature = "fts", not(target_family = "wasm")))]
             syms.index_methods
                 .insert(FTS_INDEX_METHOD_NAME.to_string(), Arc::new(FtsIndexMethod));

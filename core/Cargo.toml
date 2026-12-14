@@ -67,6 +67,8 @@ simd = ["dep:simsimd"]
 # Experimental RAM-only compressed page-cache tier (HOT raw /
 # WARM+COLD compressed). No on-disk format change; off by default.
 compressed-page-cache = []
+# Experimental PBQ vector index method (external transactional store).
+pbq-index = []
 # Library LZ4 block codec for the compressed tier (lz4_flex, pure Rust).
 # Without this feature the tier uses the in-tree LZ77 baseline codec,
 # which is retained only as an A/B reference, not as a production codec.

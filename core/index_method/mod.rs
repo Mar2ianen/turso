@@ -24,6 +24,8 @@ pub mod backing_btree;
 pub mod backing_store;
 #[cfg(all(feature = "fts", not(target_family = "wasm")))]
 pub mod fts;
+#[cfg(feature = "pbq-index")]
+pub mod pbq_vector;
 pub mod toy_vector_dense;
 pub mod toy_vector_sparse_ivf;
 
@@ -34,6 +36,7 @@ pub use backing_store::{
 pub const BACKING_BTREE_INDEX_METHOD_NAME: &str = "backing_btree";
 pub const TOY_VECTOR_SPARSE_IVF_INDEX_METHOD_NAME: &str = "toy_vector_sparse_ivf";
 pub const TOY_VECTOR_DENSE_INDEX_METHOD_NAME: &str = "toy_vector_dense";
+pub const PBQ_VECTOR_INDEX_METHOD_NAME: &str = "pbq_vector";
 
 /// Default for `PRAGMA fts_merge_threshold`: the number of visible FTS
 /// segments a statement flush may leave behind before the write path merges

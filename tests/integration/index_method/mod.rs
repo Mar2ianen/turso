@@ -8459,3 +8459,176 @@ fn test_hybrid_dense_extra_where_falls_back_but_correct(tmp_db: TempDatabase) {
     want.truncate(10);
     assert_eq!(got, want);
 }
+
+// ---- PBQ vector index method (feature `pbq-index`) ----
+
+#[cfg(feature = "pbq-index")]
+fn pbq_setup(conn: &Arc<turso_core::Connection>, rows: usize, dims: usize) {
+    conn.execute("CREATE TABLE vectors(id INTEGER PRIMARY KEY, embedding)")
+        .unwrap();
+    conn.execute("CREATE INDEX vectors_idx ON vectors USING pbq_vector (embedding)")
+        .unwrap();
+    for sql in dense_corpus_sql(rows, dims, 12345) {
+        conn.execute(sql).unwrap();
+    }
+}
+
+#[cfg(feature = "pbq-index")]
+#[turso_macros::test]
+fn test_pbq_vector_matches_scan(tmp_db: TempDatabase) {
+    let conn = tmp_db.connect_limbo();
+    pbq_setup(&conn, 60, 256);
+    let q = dense_query_vector(256, 999);
+    for (func, order) in [
+        ("vector_distance_cos", "ASC"),
+        ("vector_distance_l2", "ASC"),
+        ("vector_distance_dot", "DESC"),
+    ] {
+        let indexed = limbo_exec_rows(
+            &conn,
+            &format!(
+                "SELECT id, {func}(embedding, {q}) AS d FROM vectors ORDER BY d {order} LIMIT 10"
+            ),
+        );
+        let scanned = limbo_exec_rows(
+            &conn,
+            &format!(
+                "SELECT id, {func}(embedding, {q}) AS d FROM vectors NOT INDEXED ORDER BY d {order} LIMIT 10"
+            ),
+        );
+        assert_eq!(indexed.len(), 10, "{func}");
+        assert_eq!(indexed, scanned, "{func} indexed must equal exact scan");
+    }
+    let plan = limbo_exec_rows(
+        &conn,
+        &format!(
+            "EXPLAIN QUERY PLAN SELECT id FROM vectors ORDER BY vector_distance_cos(embedding, {q}) LIMIT 5"
+        ),
+    );
+    assert_that!(plan).has_step_containing("pbq_vector");
+}
+
+#[cfg(feature = "pbq-index")]
+#[turso_macros::test]
+fn test_pbq_vector_tx_and_savepoint_rollback(tmp_db: TempDatabase) {
+    let conn = tmp_db.connect_limbo();
+    pbq_setup(&conn, 20, 256);
+    let q = dense_query_vector(256, 7);
+    let top = |c: &Arc<turso_core::Connection>| {
+        limbo_exec_rows(
+            c,
+            &format!(
+                "SELECT id FROM vectors ORDER BY vector_distance_cos(embedding, {q}) LIMIT 20"
+            ),
+        )
+    };
+    let row_sql = |id: i64| {
+        let vals: Vec<String> = (0..256)
+            .map(|i| format!("{:.6}", ((id as f64 + i as f64 * 0.001).sin())))
+            .collect();
+        format!(
+            "INSERT INTO vectors VALUES ({id}, vector32('[{}]'))",
+            vals.join(",")
+        )
+    };
+    conn.execute("BEGIN").unwrap();
+    conn.execute(row_sql(1000)).unwrap();
+    conn.execute("ROLLBACK").unwrap();
+    assert!(!top(&conn)
+        .iter()
+        .any(|r| matches!(r[0], rusqlite::types::Value::Integer(1000))));
+    conn.execute("BEGIN").unwrap();
+    conn.execute(row_sql(1001)).unwrap();
+    conn.execute("SAVEPOINT s").unwrap();
+    conn.execute(row_sql(1002)).unwrap();
+    conn.execute("ROLLBACK TO s").unwrap();
+    conn.execute("COMMIT").unwrap();
+    let indexed = top(&conn);
+    let scanned = limbo_exec_rows(
+        &conn,
+        &format!(
+            "SELECT id FROM vectors NOT INDEXED ORDER BY vector_distance_cos(embedding, {q}) LIMIT 20"
+        ),
+    );
+    assert_eq!(indexed, scanned);
+    assert!(indexed
+        .iter()
+        .any(|r| matches!(r[0], rusqlite::types::Value::Integer(1001))));
+    assert!(!indexed
+        .iter()
+        .any(|r| matches!(r[0], rusqlite::types::Value::Integer(1002))));
+}
+
+#[cfg(feature = "pbq-index")]
+#[turso_macros::test]
+fn test_pbq_vector_update_delete(tmp_db: TempDatabase) {
+    let conn = tmp_db.connect_limbo();
+    pbq_setup(&conn, 30, 256);
+    let q = dense_query_vector(256, 42);
+    conn.execute(format!("UPDATE vectors SET embedding = {q} WHERE id = 5"))
+        .unwrap();
+    conn.execute("DELETE FROM vectors WHERE id = 6").unwrap();
+    let indexed = limbo_exec_rows(
+        &conn,
+        &format!("SELECT id FROM vectors ORDER BY vector_distance_cos(embedding, {q}) LIMIT 5"),
+    );
+    let scanned = limbo_exec_rows(
+        &conn,
+        &format!(
+            "SELECT id FROM vectors NOT INDEXED ORDER BY vector_distance_cos(embedding, {q}) LIMIT 5"
+        ),
+    );
+    assert_eq!(indexed, scanned);
+    assert!(
+        matches!(indexed[0][0], rusqlite::types::Value::Integer(5)),
+        "updated row is nearest: {:?}",
+        indexed[0][0]
+    );
+    assert!(!indexed
+        .iter()
+        .any(|r| matches!(r[0], rusqlite::types::Value::Integer(6))));
+}
+
+#[cfg(feature = "pbq-index")]
+#[turso_macros::test]
+fn test_pbq_vector_persists_across_reopen(tmp_db: TempDatabase) {
+    let path = tmp_db.path.clone();
+    let q = dense_query_vector(256, 99);
+    {
+        let conn = tmp_db.connect_limbo();
+        pbq_setup(&conn, 25, 256);
+        let indexed = limbo_exec_rows(
+            &conn,
+            &format!("SELECT id FROM vectors ORDER BY vector_distance_cos(embedding, {q}) LIMIT 5"),
+        );
+        assert_eq!(indexed.len(), 5);
+    }
+    drop(tmp_db);
+    let tmp2 = TempDatabase::new_with_existent(&path);
+    let conn = tmp2.connect_limbo();
+    let indexed = limbo_exec_rows(
+        &conn,
+        &format!("SELECT id FROM vectors ORDER BY vector_distance_cos(embedding, {q}) LIMIT 5"),
+    );
+    let scanned = limbo_exec_rows(
+        &conn,
+        &format!(
+            "SELECT id FROM vectors NOT INDEXED ORDER BY vector_distance_cos(embedding, {q}) LIMIT 5"
+        ),
+    );
+    assert_eq!(indexed, scanned, "persisted generation must match table");
+    let vals: Vec<String> = (0..256)
+        .map(|i| format!("{:.6}", (i as f64 * 0.01).cos()))
+        .collect();
+    conn.execute(format!(
+        "INSERT INTO vectors VALUES (999, vector32('[{}]'))",
+        vals.join(",")
+    ))
+    .unwrap();
+    conn.execute("DELETE FROM vectors WHERE id = 999").unwrap();
+    let indexed = limbo_exec_rows(
+        &conn,
+        &format!("SELECT id FROM vectors ORDER BY vector_distance_cos(embedding, {q}) LIMIT 5"),
+    );
+    assert_eq!(indexed, scanned, "post-reopen write path stays consistent");
+}
