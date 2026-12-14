@@ -1,0 +1,5 @@
+BENCH codec patterned 4096B: lz77-baseline=343 lz4_flex=277 dispatch=271
+BENCH codec textlike 4096B: lz77-baseline=151 lz4_flex=72 dispatch=64
+BENCH hot-only cap=256: hits=10000/10000 (100.0%) p50=40ns p95=51ns p99=70ns (per-get Instant overhead included)
+BENCH hot=128 + tier(512KiB): hits=10000/10000 (100.0%) p50=922ns p95=1122ns p99=1202ns (per-get Instant overhead included)
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 2084 filtered out; finished in 0.01s

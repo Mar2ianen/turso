@@ -290,6 +290,40 @@ implementation (per-tier codec assignment by measured benefit),
 real-DB equal-RAM traces with p95/p99/hit-rate, simulator
 crash runs with tier on.
 
+**Adaptive policy (`2944c46776`+`ff4c1b80d3`, 2026-12-14).**
+When both library codecs are compiled and total tier budget
+≥256 KiB, `retain()` runs: warm = lz4 admission at measured
+ratio gates (0.85 first, 0.70 after recent promotion); pages
+lz4 cannot hold fall back to cold zstd only at stricter
+ratio (0.70, 0.60 after recent promotion), suppressed right
+after a cold promotion (anti-thrash) and capped at 64 cold
+recodes per 1024-retain window (bounded recoding).
+Sub-budgets warm ¼ / cold ¾ enforced by oldest-of-subtier
+eviction on the intrusive FIFO; per-entry codec tags +
+per-subtier byte accounting. Single-codec and small-budget
+builds keep prior behavior. Tests: warm/cold admission on
+patterned vs alphabet-16 pages (lz4 1.004× rejected, zstd
+0.522× admitted), anti-thrash drop, recode bound over 1100
+retains, warm sub-budget enforcement — all green in every
+feature combination (15–21 tests), clippy clean in both
+baseline-only and both-codecs configs.
+Equal-RAM bench (1 MiB total; per-get percentiles,
+`raw/T24/tier-bench-adaptive-*.log`): hot-only 256pp p50
+30–40 ns, 100% hits; hot128+tier both-codecs p50 **922 ns**
+p95 1122 p99 1202, 100% hits (patterned pages stay warm —
+zstd-for-all measured 1727 ns avg before the policy);
+lz4-only tier p50 882 ns. Real-DB SQL trace (3000 rows,
+cache_size=32, 40×81 point queries, median of 3 runs,
+`raw/T24/tier-sql-trace.log`): tier-off 0.16 s vs tier-on
+0.14 s, outputs identical — within noise at this scale with
+OS-warm caches; no measurable regression and no honest
+speedup claim at SQL level yet. The tier's value case is
+retaining working sets larger than hot capacity within the
+same total RAM (unit-level hit rates + Anatase ratios), not
+raw speed on OS-cached small workloads. Still open:
+simulator crash runs with tier on, production enablement
+decision, persistent compressed pages (T24.5).
+
 ## Upstream lag (checked 2026-12-13)
 
 integration vs upstream/main: **753 behind, 166 ahead**;

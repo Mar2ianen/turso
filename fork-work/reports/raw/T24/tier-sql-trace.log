@@ -1,0 +1,4 @@
+off: runs=['0.17s', '0.16s', '0.16s'] median=0.16s outbytes=659000
+on: runs=['0.20s', '0.14s', '0.14s'] median=0.14s outbytes=659000
+TRACE outputs identical: True
+TRACE median speedup on/off: 1.07x
