@@ -10341,6 +10341,31 @@ pub fn op_agg_final(
     if let AccumulatorFunc::Window(win_func) = func {
         return op_window_value(state, acc_reg, dest_reg, win_func);
     }
+    // T25 within-step TOCTOU: coverage may have been revoked
+    // *during* this step's scan (e.g. by a scalar cov_* call
+    // in the aggregate argument, or a peer publish picked up
+    // by auto-refresh), after the step-entry check already
+    // passed. Revalidate at finalization when guards are
+    // bound and the coverage generation changed since the
+    // last finalize check; incomplete coverage errors here
+    // instead of emitting a partial aggregate.
+    #[cfg(feature = "coverage-map")]
+    if crate::storage::coverage_map::global_has_table_guards() {
+        crate::storage::coverage_map::maybe_auto_refresh_global()?;
+        let gen = crate::storage::coverage_map::global_generation();
+        if state.coverage_finalize_gen == 0 || state.coverage_finalize_gen != gen {
+            let sql = _program.prepared.sql.clone();
+            if let Ok((Some(cmd), _)) = _connection.parse_sql(&sql) {
+                match &cmd {
+                    crate::ast::Cmd::Stmt(stmt) | crate::ast::Cmd::Explain(stmt) => {
+                        crate::storage::coverage_map::guard_global_statement(stmt)?;
+                    }
+                    crate::ast::Cmd::ExplainQueryPlan { .. } => {}
+                }
+            }
+            state.coverage_finalize_gen = crate::storage::coverage_map::global_generation();
+        }
+    }
     let func = func.expect_agg();
 
     if let AggFunc::External(ext_func) = func {
