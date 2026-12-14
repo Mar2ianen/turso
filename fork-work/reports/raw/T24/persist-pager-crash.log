@@ -1,0 +1,5 @@
+[on] gen 227 -> 227, mirror files=['manifest', 'seg-00000000000000000226.pcp', 'seg-00000000000000000227.pcp']
+[on] rc=0 nums=[200, 0] integrity_ok=True -> PASS
+[off] mirror dir absent=True
+[off] rc=0 nums=[200, 0] integrity_ok=True -> PASS
+PERSISTPAGERCRASH: PASS

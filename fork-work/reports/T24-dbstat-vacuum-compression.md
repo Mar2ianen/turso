@@ -453,6 +453,33 @@ format+protocol prototype with equal-RAM store-level
 comparison; pager/SQLite-format integration (page-map in the
 pager, WAL interplay) is the follow-up gate, not claimed.
 
+**Pager mirror integration (`d6d61c8f15`, 2026-12-14).**
+`PersistentPages` is now wired into the pager write path
+behind `persistent-compressed-pages` +
+`DatabaseOpts::persistent_pages_dir` (Copy-compatible
+`Option<&'static str>`; `TURSO_PERSISTENT_PAGES_DIR` env
+fallback for CLI/tests; disabled under encryption since
+cache pages are plaintext): dirty-page contents are
+snapshotted before `commit_wal` clears the dirty set and
+mirrored in `complete_commit` (after the WAL commit is
+durable) as one mirror generation per DB commit. Mirror
+failures are logged, never propagated (DB commit already
+succeeded); a lazy one-time resync at the first mirrored
+commit rewrites any missing/divergent DB pages into the
+mirror (pager-init time has no readable page 1 on a fresh
+DB — caught by the integration test, hence lazy).
+Integration test: 200 rows + update/delete mirrored
+byte-equal to DB pages via `persistent_mirror_page`,
+rollback leaves manifest generation unchanged, standalone
+`PersistentPages::open` sees the same generation.
+SIGKILL CLI test (`raw/T24/persist-pager-crash.log`): killed
+transaction → manifest gen unchanged (227), orphan prepared
+segment tail retained only, DB integrity ok, killed rows
+absent in both on/off modes. Honest scope: write-through
+mirror only — the pager read path still reads the SQLite
+file (source of truth unchanged, default format selection
+untouched); read-through from the mirror is the follow-up.
+
 ## Upstream lag (checked 2026-12-13)
 
 integration vs upstream/main: **753 behind, 166 ahead**;
