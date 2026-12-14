@@ -416,6 +416,18 @@ Test: dict freezes after 16 patterned pages, mask-page cold
 admission lands as ZstdDict and promotes byte-equal. All
 feature combinations green (15–22 tests), clippy clean.
 
+**Context reuse (`6d485b1183`, 2026-12-14).** The cold dict
+path (and bench arms) now create CCtx/DCtx once at dictionary
+freeze/load and reuse them, instead of per-call context
+creation + 64 KiB dictionary load. Re-measured Anatase OOS
+dict arm (`raw/T24/codec-ab-dict-reuse.log`): encode
+21–40 MB/s → **140–276 MB/s** (comparable to plain zstd-3's
+148–255 MB/s), decode 357–465 → **852–1564 MB/s** (now faster
+than plain zstd on several categories due to smaller frames),
+ratios identical (same frame format). The per-call creation
+was the entire encode gap; dict-zstd is now a credible cold
+codec on both size and speed.
+
 **T24.5 persistent compressed pages prototype
 (`280386358b`, 2026-12-14; `raw/T24/persist-anatase-ab.log`).**
 Opt-in (`persistent-compressed-pages`) standalone page store,
