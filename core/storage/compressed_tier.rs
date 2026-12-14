@@ -179,6 +179,37 @@ pub fn decompress_zstd(input: &[u8], expected: usize) -> Option<Vec<u8>> {
     (out.len() == expected).then_some(out)
 }
 
+/// LZMA2 dictionary bound for page-sized inputs (also the
+/// scratch-memory floor the encoder/decoder allocate).
+#[cfg(feature = "compressed-page-cache-lzma2")]
+#[allow(dead_code)] // evaluation-only codec (bench/tests)
+pub const LZMA2_DICT_SIZE: u32 = 64 * 1024;
+
+/// LZMA2 compress (evaluation candidate, pure Rust lzma-rust2).
+#[cfg(feature = "compressed-page-cache-lzma2")]
+#[allow(dead_code)]
+pub fn compress_lzma2(input: &[u8]) -> Vec<u8> {
+    use std::io::Write;
+    let mut options = lzma_rust2::Lzma2Options::with_preset(6);
+    options.lzma_options.dict_size = LZMA2_DICT_SIZE;
+    let mut writer = lzma_rust2::Lzma2Writer::new(Vec::new(), options);
+    writer
+        .write_all(input)
+        .expect("lzma2 write to Vec cannot fail");
+    writer.finish().expect("lzma2 finish")
+}
+
+/// LZMA2 decompress; exact-length checked, malformed -> None.
+#[cfg(feature = "compressed-page-cache-lzma2")]
+#[allow(dead_code)]
+pub fn decompress_lzma2(input: &[u8], expected: usize) -> Option<Vec<u8>> {
+    use std::io::Read;
+    let mut reader = lzma_rust2::Lzma2Reader::new(input, LZMA2_DICT_SIZE, None);
+    let mut out = Vec::with_capacity(expected);
+    reader.read_to_end(&mut out).ok()?;
+    (out.len() == expected).then_some(out)
+}
+
 /// Compress with the configured codec: `zstd` when feature
 /// `compressed-page-cache-zstd` is on, else `lz4_flex` when
 /// `compressed-page-cache-lz4` is on, else the LZ77 baseline.
@@ -898,6 +929,7 @@ mod tests {
     ))]
     #[test]
     #[ignore = "Anatase page A/B: needs page_samples.bin via ANATASE_PAGES_DIR"]
+    #[allow(clippy::type_complexity)]
     fn codec_ab_anatase_pages() {
         let dir = std::env::var_os("ANATASE_PAGES_DIR")
             .map(std::path::PathBuf::from)
@@ -919,7 +951,11 @@ mod tests {
                 .iter()
                 .map(|&i| &data[i * 4096..(i + 1) * 4096])
                 .collect();
-            for (label, comp_f, decomp_f) in [
+            let mut arms: Vec<(
+                &str,
+                fn(&[u8]) -> Vec<u8>,
+                fn(&[u8], usize) -> Option<Vec<u8>>,
+            )> = vec![
                 (
                     "lz4_flex",
                     compress_lz4 as fn(&[u8]) -> Vec<u8>,
@@ -930,13 +966,22 @@ mod tests {
                     compress_zstd as fn(&[u8]) -> Vec<u8>,
                     decompress_zstd as fn(&[u8], usize) -> Option<Vec<u8>>,
                 ),
-            ] {
+            ];
+            #[cfg(feature = "compressed-page-cache-lzma2")]
+            arms.push((
+                "lzma2-6-dict64k",
+                compress_lzma2 as fn(&[u8]) -> Vec<u8>,
+                decompress_lzma2 as fn(&[u8], usize) -> Option<Vec<u8>>,
+            ));
+            for (label, comp_f, decomp_f) in arms {
                 let t0 = std::time::Instant::now();
                 let mut total = 0usize;
+                let mut cap_total = 0usize;
                 for p in &pages {
                     let c = comp_f(p);
                     assert_eq!(decomp_f(&c, p.len()).unwrap(), *p);
                     total += c.len();
+                    cap_total += c.capacity();
                 }
                 let enc_s = t0.elapsed().as_secs_f64();
                 let comp_all: Vec<Vec<u8>> = pages.iter().map(|p| comp_f(p)).collect();
@@ -947,10 +992,69 @@ mod tests {
                 let dec_s = t0.elapsed().as_secs_f64();
                 let bytes = (pages.len() * 4096) as f64;
                 eprintln!(
-                    "AB {cat} {label} ratio={:.4} enc={:.0}MB/s dec={:.0}MB/s n={}",
+                    "AB {cat} {label} ratio={:.4} enc={:.0}MB/s dec={:.0}MB/s scratch_cap_avg={} n={}",
                     total as f64 / bytes,
                     bytes / enc_s / 1e6,
                     bytes / dec_s / 1e6,
+                    cap_total / pages.len().max(1),
+                    pages.len()
+                );
+            }
+            // Zstd with a 64 KiB raw-content dictionary trained
+            // (concatenated) from this category's first 16 sample
+            // pages — in-sample dictionary, recorded as such.
+            #[cfg(feature = "compressed-page-cache-zstd")]
+            {
+                use zstd::zstd_safe::{CCtx, CParameter, DCtx};
+                let mut dict: Vec<u8> = Vec::new();
+                for p in pages.iter().take(16) {
+                    dict.extend_from_slice(p);
+                }
+                dict.truncate(64 * 1024);
+                let compress_dict = |input: &[u8], dict: &[u8]| -> Vec<u8> {
+                    let mut cctx = CCtx::create();
+                    cctx.set_parameter(CParameter::CompressionLevel(3))
+                        .expect("set level");
+                    cctx.load_dictionary(dict).expect("load dict");
+                    let bound = zstd::zstd_safe::compress_bound(input.len());
+                    let mut out = vec![0u8; bound];
+                    let n = cctx.compress2(&mut out, input).expect("compress2");
+                    out.truncate(n);
+                    out
+                };
+                let decompress_dict =
+                    |input: &[u8], dict: &[u8], expected: usize| -> Option<Vec<u8>> {
+                        let mut dctx = DCtx::create();
+                        dctx.load_dictionary(dict).ok()?;
+                        let mut out = vec![0u8; expected];
+                        let n = dctx.decompress(&mut out, input).ok()?;
+                        (n == expected).then_some(out)
+                    };
+                let t0 = std::time::Instant::now();
+                let mut total = 0usize;
+                let mut cap_total = 0usize;
+                for p in &pages {
+                    let c = compress_dict(p, &dict);
+                    assert_eq!(decompress_dict(&c, &dict, p.len()).unwrap(), *p);
+                    total += c.len();
+                    cap_total += c.capacity();
+                }
+                let enc_s = t0.elapsed().as_secs_f64();
+                let comp_all: Vec<Vec<u8>> =
+                    pages.iter().map(|p| compress_dict(p, &dict)).collect();
+                let t0 = std::time::Instant::now();
+                for c in &comp_all {
+                    let _ = decompress_dict(c, &dict, 4096).unwrap();
+                }
+                let dec_s = t0.elapsed().as_secs_f64();
+                let bytes = (pages.len() * 4096) as f64;
+                eprintln!(
+                    "AB {cat} zstd3-dict64k(insample) ratio={:.4} enc={:.0}MB/s dec={:.0}MB/s scratch_cap_avg={} dict={} n={}",
+                    total as f64 / bytes,
+                    bytes / enc_s / 1e6,
+                    bytes / dec_s / 1e6,
+                    cap_total / pages.len().max(1),
+                    dict.len(),
                     pages.len()
                 );
             }

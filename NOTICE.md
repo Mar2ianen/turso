@@ -204,3 +204,10 @@ library, all BSD-3-Clause):
 
 * License: licenses/zstd-bsd-license.md (BSD 3-Clause License)
 * Homepage: https://github.com/gyscos/zstd-rs
+
+This project depends on lzma-rust2, distributed by Nils
+Hasenbanck (optional `compressed-page-cache-lzma2` feature of
+turso_core, evaluation-only codec candidate):
+
+* License: licenses/lzma-rust2-apache-license.md (Apache License v2.0)
+* Homepage: https://github.com/hasenbanck/lzma-rust2/
