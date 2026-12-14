@@ -41,6 +41,25 @@ built ±feature): ON → `incomplete coverage: holes=[(0, 5),
 bound to real IO/table scans, planner-level aggregates over
 ordinary tables, multi-connection locking (the SQL global map
 is process-local by design in this slice).
+
+**Provider binding + flock test (`4f03b2a2e4`, 2026-12-14).**
+`TableScanProvider` binds the fetch path to a real backing
+table: host-side `fetch_many` range-scans
+`SELECT id, v FROM t WHERE id BETWEEN ? AND ?` through the
+connection (one prepared statement per coalesced fetch;
+identifiers validated) and fills the same global map the SQL
+guard reads — integration test: 100 hits + 900
+provider-absent from a real `provider_data` table, then
+`cov_count` exact. Honest boundary: ext-API scalar functions
+have no connection access and nested queries during statement
+execution would deadlock, so SQL `cov_fetch` keeps the
+in-memory mock; the real-table binding is the host-side
+provider used between statements (documented in code).
+Multi-connection: `TxPbqStore` flock is now unit-tested —
+second live instance fails with a locked-store error (never
+corrupts), opens cleanly after the first drops. Still open:
+planner-level aggregates over ordinary tables, cross-process
+coverage-map sharing (SQL global map remains process-local).
 Sources: owner review of Telegram Android / TDLib / ZLeanStore sources (2026-12-13);
 fork measurements in T07/T24 reports. Items marked *(reported)* are
 owner-verified from upstream sources, not re-fetched here.
