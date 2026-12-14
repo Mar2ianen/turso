@@ -20,25 +20,36 @@
 //!   with the table is rebuilt wholesale at load time — this
 //!   heals crash divergence between DB and index commits).
 //! - `stage_statement_commit` snapshots pre-statement state
-//!   (generation + base rows) onto the shared rollback stack
-//!   and commits the delta as a new generation (manifest flip).
-//! - `on_transaction_committed` clears the rollback stack.
-//! - `on_transaction_rolled_back` republishes the oldest
-//!   pre-statement generation (tail-2 GC keeps its file).
-//! - `on_savepoint_rolled_back` pops ONE stack level and
-//!   republishes it. Limitation: without a savepoint-creation
-//!   hook the engine does not tell us how many levels a
-//!   rollback spans; multi-statement savepoint rollbacks
-//!   under-revert the index (the next load-rebuild check
-//!   heals it). Single-statement savepoints are exact.
+//!   (generation + base rows + delta) onto the shared rollback
+//!   stack and *prepares* the next generation file. Nothing is
+//!   published yet: the manifest still points at the last
+//!   committed generation, so other readers never see
+//!   uncommitted index state.
+//! - `on_transaction_committed` publishes the prepared
+//!   generation (manifest flip) — the DB commit is the atomic
+//!   point for table + index together. A crash before DB
+//!   commit leaves the manifest at the old generation (the
+//!   prepared file is an orphan cleaned at open); a crash
+//!   between DB commit and publish is healed by the load-time
+//!   rebuild check. This hook performs manifest IO although
+//!   the trait prefers infallible hooks; failure panics
+//!   (crash over corrupt) because proceeding would diverge.
+//! - `on_transaction_rolled_back` discards the prepared
+//!   generation and restores pre-transaction state.
+//! - `on_savepoint_rolled_back` discards the prepared
+//!   generation, restores the delta to its pre-statement
+//!   snapshot (ONE stack level), and re-prepares. Limitation:
+//!   without a savepoint-creation hook the engine does not
+//!   tell us how many levels a rollback spans; multi-statement
+//!   savepoint rollbacks under-revert the index (the next
+//!   load-rebuild check heals it). Single-statement
+//!   savepoints are exact.
 //! - `abort_statement` restores the delta snapshot taken at
-//!   the statement's first write.
+//!   the statement's first write (prepared state from earlier
+//!   statements in the transaction is untouched).
 //!
-//! Rollback hooks perform manifest IO (republish) although the
-//! trait prefers infallible hooks for external stores; failure
-//! there panics (crash over corrupt) — recovery then rebuilds
-//! from the table via the load-time check. Storage lives in a
-//! sibling directory `<dbpath>.pbq-<index>/` (or a temp dir for
+//! Storage lives in a sibling directory `<dbpath>.pbq-<index>/`
+//! (or a temp dir for
 //! `:memory:`) guarded by an flock held by the store; a second
 //! connection to the same DB fails to open the index rather
 //! than corrupting it (single-writer slice limitation).
@@ -58,7 +69,7 @@ use crate::storage::btree::CursorTrait;
 use crate::sync::Arc;
 use crate::types::{IOResult, IOResultOr, ImmutableRecord, ValueRef};
 use crate::vector::operations;
-use crate::vector::pbq_tx::{Delta, TxError, TxPbqStore};
+use crate::vector::pbq_tx::{Delta, PreparedCommit, TxError, TxPbqStore};
 use crate::vector::vector_types::{Vector, VectorType};
 use crate::{LimboError, Result, Value};
 
@@ -91,12 +102,24 @@ pub struct PbqVectorIndexMethod;
 struct SavedState {
     gen: u64,
     base: BTreeMap<u64, Vec<f32>>,
+    /// Delta as it was before the statement that pushed this
+    /// entry (savepoint-rollback restore point).
+    delta_before: Delta,
 }
 
 #[derive(Default)]
 pub(crate) struct Shared {
     store: Mutex<Option<Arc<TxPbqStore>>>,
     stack: Mutex<Vec<SavedState>>,
+    /// Generation prepared by `stage_statement_commit` but not
+    /// yet published. Published (manifest flip) only from
+    /// `on_transaction_committed`, so the DB commit is the
+    /// atomic point for table + index together: a crash before
+    /// DB commit leaves the manifest at the old generation
+    /// (prepared file is an orphan cleaned at open), a crash
+    /// after DB commit but before/during publish leaves the
+    /// rowid-set rebuild check at next load to heal.
+    prepared: Mutex<Option<PreparedCommit>>,
 }
 
 impl std::fmt::Debug for Shared {
@@ -617,17 +640,25 @@ impl IndexMethodCursor for PbqVectorIndexMethodCursor {
         }
         let store = self.store.clone().expect("resolved");
         if store.has_staged() {
-            if self.stmt_delta_snapshot.is_none() {
-                self.stmt_delta_snapshot = Some(store.delta_snapshot());
-            }
+            // Record pre-statement state for savepoint/txn
+            // rollback, then PREPARE the next generation only.
+            // Publishing (manifest flip) is deferred to
+            // on_transaction_committed so the DB commit is the
+            // atomic point for table + index (see Shared doc).
+            let delta_before = self
+                .stmt_delta_snapshot
+                .clone()
+                .unwrap_or_else(|| store.delta_snapshot());
             let base = store
                 .base_rows_snapshot()
                 .expect("base loaded before stage");
             self.shared.stack.lock().unwrap().push(SavedState {
                 gen: store.committed_gen(),
                 base,
+                delta_before,
             });
-            store.commit().map_err(tx_err)?;
+            let prepared = store.prepare().map_err(tx_err)?;
+            *self.shared.prepared.lock().unwrap() = Some(prepared);
             self.stmt_delta_snapshot = None;
         }
         Ok(IOResult::Done(()))
@@ -645,11 +676,29 @@ impl IndexMethodCursor for PbqVectorIndexMethodCursor {
     fn on_statement_committed(&mut self, _context: &IndexMethodContext) {}
 
     fn on_transaction_committed(&mut self, _context: &IndexMethodContext) {
+        // The DB transaction is durable: flip the manifest so
+        // the prepared generation becomes visible atomically
+        // with it. IO here violates the infallible-hook
+        // preference (manifest write is the commit point for
+        // the external store); failure panics (crash over
+        // corrupt) and the load-time rebuild check heals any
+        // divergence after restart.
+        if let Some(prepared) = self.shared.prepared.lock().unwrap().take() {
+            if let Some(store) = self.store.clone() {
+                store
+                    .publish(prepared)
+                    .expect("pbq manifest publish at transaction commit");
+            }
+        }
         self.shared.stack.lock().unwrap().clear();
         self.stmt_delta_snapshot = None;
     }
 
     fn on_transaction_rolled_back(&mut self, _context: &IndexMethodContext) {
+        // Discard the unpublished prepared generation: its file
+        // is an orphan the next open/GC cleans; the manifest
+        // never moved, so readers still see the pre-txn gen.
+        let _ = self.shared.prepared.lock().unwrap().take();
         let saved = {
             let mut stack = self.shared.stack.lock().unwrap();
             if stack.is_empty() {
@@ -672,12 +721,23 @@ impl IndexMethodCursor for PbqVectorIndexMethodCursor {
     }
 
     fn on_savepoint_rolled_back(&mut self, _context: &IndexMethodContext) {
+        // Nothing was published yet in this model: discard the
+        // prepared generation, restore the delta to its
+        // pre-statement state (one stack level — see module
+        // docs for the multi-statement limitation), and
+        // re-prepare from the restored delta so a later commit
+        // publishes exactly the surviving changes.
+        let _ = self.shared.prepared.lock().unwrap().take();
         let saved = self.shared.stack.lock().unwrap().pop();
         self.stmt_delta_snapshot = None;
         if let (Some(store), Some(saved)) = (self.store.clone(), saved) {
-            store
-                .rollback_to_gen(saved.gen, saved.base)
-                .expect("pbq savepoint republish must succeed");
+            store.restore_delta(saved.delta_before);
+            if store.has_staged() {
+                let prepared = store
+                    .prepare()
+                    .expect("pbq savepoint re-prepare must succeed");
+                *self.shared.prepared.lock().unwrap() = Some(prepared);
+            }
         }
     }
 
