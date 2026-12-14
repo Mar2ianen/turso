@@ -259,6 +259,37 @@ the tier enabled in a real pager (simulator/crash), adaptive
 policy implementation (raw hot / fast warm / dense cold),
 persistent compressed pages (T24.5).
 
+**Zstd candidate + SQL differential (`705ba1a00b`, 2026-12-14).**
+Pure-Rust encoders evaluated: `zstdx` 0.8 (MIT, enc+dec) is
+rejected — MSRV 1.89 > pinned 1.88 (and ~60k lines from a
+single author, 428 downloads); `ruzstd` is decode-only/other
+candidates are tiny/unmaintained. Wired the maintained
+`zstd` crate 0.13.6 (gyscos, BSD-3-Clause, C library via
+zstd-safe/zstd-sys; license in `licenses/zstd-bsd-license.md`,
+NOTICE entry; `cargo tree` shows a single direct dep edge)
+behind feature `compressed-page-cache-zstd`, dispatch
+precedence zstd > lz4_flex > LZ77-baseline. Rust A/B on real
+Anatase page samples (300/category, seed 42;
+`raw/T24/codec-ab-anatase.log`): lz4_flex vs zstd-3 ratios —
+table-leaf 0.659 vs **0.485**, table-overflow 0.587 vs **0.386**,
+table-internal 0.990 vs 0.742, fts-overflow 0.747 vs **0.570**,
+fts-leaf 0.551 vs 0.458; encode 419–1235 vs 143–221 MB/s,
+decode 2473–7507 vs 648–934 MB/s. Matches the earlier C-binding
+Python numbers. Equal-RAM tier bench (synthetic patterned):
+zstd sweep 1727 ns/get vs lz4 545 ns/get — the density/latency
+tradeoff for the adaptive policy (lz4 warm, zstd cold).
+SQL-level differential: same tursodb binary (both codec
+features), `TURSO_COMPRESSED_CACHE_TOTAL` env on vs off over a
+workload with `PRAGMA cache_size=32` (forces evictions into
+the tier; allowance recomputed on retain after resize),
+updates/deletes, BEGIN/ROLLBACK and SAVEPOINT rollback:
+outputs **byte-identical** (`raw/T24/tier-sql-differential.log`).
+The env gate is test-only enablement; the tier is still not
+auto-enabled by default. Still open: adaptive policy
+implementation (per-tier codec assignment by measured benefit),
+real-DB equal-RAM traces with p95/p99/hit-rate, simulator
+crash runs with tier on.
+
 ## Upstream lag (checked 2026-12-13)
 
 integration vs upstream/main: **753 behind, 166 ahead**;

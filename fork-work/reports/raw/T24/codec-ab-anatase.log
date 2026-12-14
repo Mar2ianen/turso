@@ -1,0 +1,11 @@
+AB fts-leaf lz4_flex ratio=0.5511 enc=979MB/s dec=4436MB/s n=123
+AB fts-leaf zstd-3 ratio=0.4576 enc=182MB/s dec=691MB/s n=123
+AB fts-overflow lz4_flex ratio=0.7468 enc=887MB/s dec=3999MB/s n=300
+AB fts-overflow zstd-3 ratio=0.5697 enc=221MB/s dec=934MB/s n=300
+AB table-internal lz4_flex ratio=0.9903 enc=1235MB/s dec=7507MB/s n=130
+AB table-internal zstd-3 ratio=0.7421 enc=162MB/s dec=720MB/s n=130
+AB table-leaf lz4_flex ratio=0.6592 enc=419MB/s dec=2766MB/s n=300
+AB table-leaf zstd-3 ratio=0.4850 enc=143MB/s dec=648MB/s n=300
+AB table-overflow lz4_flex ratio=0.5873 enc=409MB/s dec=2473MB/s n=300
+AB table-overflow zstd-3 ratio=0.3862 enc=148MB/s dec=694MB/s n=300
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 2081 filtered out; finished in 0.08s
