@@ -171,7 +171,7 @@ fn crc32_finish(crc: u32) -> u32 {
     crc ^ 0xffff_ffff
 }
 
-fn crc32(data: &[u8]) -> u32 {
+pub(crate) fn crc32(data: &[u8]) -> u32 {
     crc32_finish(crc32_update(0xffff_ffff, data))
 }
 
