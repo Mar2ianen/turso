@@ -498,6 +498,66 @@ correct results. Crash re-run PASS both modes
 remains source of truth and default format selection is
 unchanged (feature+opt-in only).
 
+## Tier production-enablement evidence package + decision (`t24-tier-package`, 2026-12-15)
+
+Equal-total-RAM trace (new, `raw/T24/tier-equal-ram-trace.log`):
+20000-row table (~2.6 MB), 3359 measured statements (3000
+point reads, 300 updates, 60 range aggregates) in one paged
+CLI session per mode, per-line `--timer` totals. ON =
+`TURSO_COMPRESSED_CACHE_TOTAL=524288` (soft total incl. hot);
+OFF = `PRAGMA cache_size=-512` (512 KiB plain cache; on-mode
+session sets the same pragma so hot soft limits match).
+Outputs byte-identical after stripping timer blocks.
+p50 0.058/0.055 ms (parity), p95 54/54, p99 65/55, mean
+5.169/4.568 ms (on −13%), max 243/152 ms. Physical disk
+reads were 0 in both modes (OS page cache warm from setup;
+`read_bytes` polled from `/proc/<pid>/io`) — this trace does
+**not** evidence cold-HDD behaviour. Peak RSS (measured
+phase rerun): off 29.5 MiB, on 31.2 MiB (+1.7 MiB at 512 KiB
+budget: metadata + codec state + trained dict; soft budget
+is not a hard RSS cap, as documented). Unit bench
+(`compressed_tier_bench`): equal-budget configs both 100%
+hits on the fitting working set; tier hit path decompresses
+(~0.97 µs/get p50 vs 30 ns hot-only) — tier wins only when
+the working set exceeds hot RAM *and* pages compress;
+codec micro: patterned 4096 B lz4_flex 277 B vs hand-LZ77
+343 B, textlike 72 B vs 151 B.
+
+Correctness package re-run green: SQL on/off differential
+MATCH (`raw/T24/tier-package-sqldiff.log`); crash-sim PASS
+both modes (SIGKILL mid-mixed-workload, integrity ok,
+pattern invariants hold, `raw/T24/tier-package-crashsim.log`);
+unit suite 22/22 incl. invalidation/truncate/WAL-tag/
+total-budget tests and the 10M promote/demote metadata
+probe (`metadata_bounded_10m_cycles`, ignored-by-default,
+run explicitly PASS, `raw/T24/tier-package-long-tests.log`).
+
+Codec/dependency/MSRV audit (`raw/T24/tier-package-codec-audit.log`):
+lz4_flex =0.14.2 pure Rust, MIT, rust-version 1.81 (≤ pin
+1.88 ✓); zstd 0.13.6 + zstd-safe/zstd-sys, BSD-3-Clause,
+rust-version 1.64 ✓ (FFI to bundled C zstd — the only
+non-pure-Rust codec in the tier); lzma-rust2 0.26.1 pure
+Rust, Apache-2.0, rust-version 1.85 ✓ (evaluation-only
+feature, not in adaptive dispatch). Tree duplication:
+lz4_flex 0.13.0 also enters via tantivy (pre-existing, not
+tier-caused; unification needs a tantivy bump — out of
+scope here). Tier features remain non-default in
+`core/Cargo.toml`; enablement is runtime env-gated
+(`TURSO_COMPRESSED_CACHE_TOTAL`, unset = disabled).
+
+**Decision recorded for owner: do NOT enable by default yet
+— keep env-gated opt-in.** Correctness evidence is complete
+and the equal-RAM result is positive but modest and
+OS-cache-warm; the decisive cold/HDD mixed-workload trace
+at equal RAM is still missing, and the per-hit decompress
+cost (~1 µs) makes the tier a loss when the working set
+fits hot RAM. Criteria that would flip this: (1) cold-cache
+Anatase-scale trace at equal total RAM showing p50/p95 win
+on HDD reads, (2) hit-rate instrumentation in SQL traces
+(currently unit-bench only). No code change in this package
+(evidence only); enabling later is a one-line feature/env
+flip in `core/database.rs` + `core/Cargo.toml` defaults.
+
 ## Upstream lag (checked 2026-12-13)
 
 integration vs upstream/main: **753 behind, 166 ahead**;

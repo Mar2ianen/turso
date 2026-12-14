@@ -1,0 +1,81 @@
+warning: unexpected `cfg` condition name: `kani`
+   --> vector-simd/src/lib.rs:868:7
+    |
+868 | #[cfg(kani)]
+    |       ^^^^
+    |
+    = help: expected names are: `anodized_discard_specs`, `anodized_panic`, `anodized_print`, `antithesis`, `avx512_unstable`, `docsrs`, `feature`, `loom`, `nightly`, `shuttle`, and `test` and 31 more
+    = help: consider using a Cargo feature instead
+    = help: or consider adding in `Cargo.toml` the `check-cfg` lint config for the lint:
+             [lints.rust]
+             unexpected_cfgs = { level = "warn", check-cfg = ['cfg(kani)'] }
+    = help: or consider adding `println!("cargo::rustc-check-cfg=cfg(kani)");` to the top of the `build.rs`
+    = note: see <https://doc.rust-lang.org/nightly/rustc/check-cfg/cargo-specifics.html> for more information about checking conditional configuration
+    = note: requested on the command line with `-W unexpected-cfgs`
+
+warning: `turso_vector_simd` (lib) generated 1 warning
+warning: variable does not need to be mutable
+   --> core/embedding/mod.rs:566:13
+    |
+566 |         let mut provider = MockProvider::new("v1");
+    |             ----^^^^^^^^
+    |             |
+    |             help: remove this `mut`
+    |
+    = note: `#[warn(unused_mut)]` on by default
+
+warning: variable does not need to be mutable
+   --> core/embedding/mod.rs:587:13
+    |
+587 |         let mut provider = MockProvider::new("v1");
+    |             ----^^^^^^^^
+    |             |
+    |             help: remove this `mut`
+
+warning: variable does not need to be mutable
+   --> core/embedding/mod.rs:636:13
+    |
+636 |         let mut provider = MockProvider::new("v1");
+    |             ----^^^^^^^^
+    |             |
+    |             help: remove this `mut`
+
+warning: variable does not need to be mutable
+    --> core/storage/compressed_tier.rs:1096:17
+     |
+1096 |             let mut arms: Vec<(
+     |                 ----^^^^
+     |                 |
+     |                 help: remove this `mut`
+
+warning: unused variable: `store`
+    --> core/vector/blockwise_store.rs:2160:22
+     |
+2160 |         let evict = |store: &BlockwiseStore| {
+     |                      ^^^^^ help: if this is intentional, prefix it with an underscore: `_store`
+     |
+     = note: `#[warn(unused_variables)]` on by default
+
+warning: function `compress_zstd_dict` is never used
+   --> core/storage/compressed_tier.rs:239:8
+    |
+239 | pub fn compress_zstd_dict(input: &[u8], dict: &[u8]) -> Vec<u8> {
+    |        ^^^^^^^^^^^^^^^^^^
+    |
+    = note: `#[warn(dead_code)]` on by default
+
+warning: `turso_core` (lib test) generated 6 warnings (run `cargo fix --lib -p turso_core --tests` to apply 4 suggestions)
+    Finished `release` profile [optimized + debuginfo] target(s) in 11.23s
+     Running unittests lib.rs (/srv/storage/research/cargo-target/release/deps/turso_core-f43f089b24bcf846)
+
+running 2 tests
+BENCH codec patterned 4096B: lz77-baseline=343 lz4_flex=277 dispatch=271
+BENCH codec textlike 4096B: lz77-baseline=151 lz4_flex=72 dispatch=64
+BENCH hot-only cap=256: hits=10000/10000 (100.0%) p50=30ns p95=40ns p99=51ns (per-get Instant overhead included)
+BENCH hot=128 + tier(512KiB): hits=10000/10000 (100.0%) p50=972ns p95=1122ns p99=1774ns (per-get Instant overhead included)
+test storage::page_cache::tests::compressed_tier_bench ... ok
+10M cycles: bytes=1464 meta=4 scratch_peak=577 elapsed=9.326750292s
+test storage::compressed_tier::tests::metadata_bounded_10m_cycles ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 2089 filtered out; finished in 9.33s
+

@@ -1,0 +1,47 @@
+=== tier codec/dep audit 2026-12-15T00:08:25+03:00 ===
+name = "lz4_flex"
+version = "0.13.0"
+name = "lz4_flex"
+version = "0.14.2"
+name = "lzma-rust2"
+version = "0.26.1"
+name = "zstd"
+version = "0.13.6"
+name = "zstd-safe"
+version = "7.4.2"
+--- duplicates in tree ---
+lz4_flex v0.13.0
+└── tantivy v0.26.2
+    └── turso_core v0.9.0-pre.8 (/home/arch/turso-work/wt/t24-tier-package/core)
+        ├── core_tester v0.9.0-pre.8 (/home/arch/turso-work/wt/t24-tier-package/tests)
+        ├── differential-fuzzer v0.9.0-pre.8 (/home/arch/turso-work/wt/t24-tier-package/testing/differential-oracle/fuzzer)
+        ├── limbo_sim v0.9.0-pre.8 (/home/arch/turso-work/wt/t24-tier-package/testing/simulator)
+        ├── sql_generation v0.9.0-pre.8 (/home/arch/turso-work/wt/t24-tier-package/sql_generation)
+        │   ├── core_tester v0.9.0-pre.8 (/home/arch/turso-work/wt/t24-tier-package/tests)
+│   └── zstd-sys v2.2.0+zstd.1.6.0
+│       └── zstd-safe v7.4.2
+│           └── zstd v0.13.6
+--- upstream rust-version/license (registry Cargo.toml) ---
+lz4_flex-0.14.2: /home/arch/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/lz4_flex-0.14.2/Cargo.toml
+rust-version = "1.81"
+license = "MIT"
+zstd-0.13.6: /home/arch/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/zstd-0.13.6/Cargo.toml
+rust-version = "1.64"
+license = "BSD-3-Clause"
+lzma-rust2-0.26.1: /home/arch/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/lzma-rust2-0.26.1/Cargo.toml
+rust-version = "1.85"
+license = "Apache-2.0"
+--- workspace pins ---
+77:# Library LZ4 block codec for the compressed tier (lz4_flex, pure Rust).
+80:compressed-page-cache-lz4 = ["compressed-page-cache", "dep:lz4_flex"]
+86:compressed-page-cache-zstd = ["compressed-page-cache", "dep:zstd"]
+87:# Evaluation-only LZMA2 codec candidate (lzma-rust2, pure Rust,
+90:compressed-page-cache-lzma2 = ["compressed-page-cache", "dep:lzma-rust2"]
+185:lz4_flex = { version = "=0.14.2", optional = true, default-features = false, features = [
+--- feature default check (tier in default?) ---
+69:compressed-page-cache = []
+80:compressed-page-cache-lz4 = ["compressed-page-cache", "dep:lz4_flex"]
+86:compressed-page-cache-zstd = ["compressed-page-cache", "dep:zstd"]
+90:compressed-page-cache-lzma2 = ["compressed-page-cache", "dep:lzma-rust2"]
+1006:            // TURSO_COMPRESSED_CACHE_TOTAL env var (total soft
+1016:            if let Ok(total_s) = std::env::var("TURSO_COMPRESSED_CACHE_TOTAL") {

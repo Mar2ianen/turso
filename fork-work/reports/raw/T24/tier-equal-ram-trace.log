@@ -1,0 +1,6 @@
+off: n=3359 p50=0.058ms p95=54.000ms p99=65.000ms max=243.000ms mean=5.169ms read_bytes=0 db_after=2621440
+on: n=3359 p50=0.055ms p95=54.000ms p99=55.000ms max=152.000ms mean=4.568ms read_bytes=0 db_after=2621440
+outputs identical: True
+p50 on/off: 0.055/0.058 ms  ratio=1.05x
+read_bytes on/off: 0/0
+EQUALRAMTRACE: PASS
