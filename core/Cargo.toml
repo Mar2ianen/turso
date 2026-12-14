@@ -81,6 +81,10 @@ compressed-page-cache-lz4 = ["compressed-page-cache", "dep:lz4_flex"]
 # rustc 1.89 > pinned 1.88; others are unmaintained/tiny).
 # Takes dispatch precedence over lz4 when both are compiled.
 compressed-page-cache-zstd = ["compressed-page-cache", "dep:zstd"]
+# Evaluation-only LZMA2 codec candidate (lzma-rust2, pure Rust,
+# Apache-2.0): wired for A/B measurement behind this flag, NOT
+# part of tier dispatch unless it wins total cost (see T24).
+compressed-page-cache-lzma2 = ["compressed-page-cache", "dep:lzma-rust2"]
 avx512 = []
 # Experimental: safe SIMD backend via archmage+magetypes capability tokens
 # (alternative to the hand-written AVX2 kernels in vector::turboquant).
@@ -183,6 +187,10 @@ lz4_flex = { version = "=0.14.2", optional = true, default-features = false, fea
     "checked-decode",
 ] }
 zstd = { version = "=0.13.6", optional = true, default-features = false }
+lzma-rust2 = { version = "=0.26.1", optional = true, default-features = false, features = [
+    "std",
+    "encoder",
+] }
 magetypes = { version = "=0.9.33", optional = true }
 
 [target.'cfg(not(any(target_family = "wasm", all(target_os = "windows", target_arch = "aarch64"))))'.dependencies]
