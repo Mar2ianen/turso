@@ -4769,4 +4769,296 @@ mod tests {
             );
         }
     }
+
+    // ---- SIMD conformance residuals (slice 2) ----
+
+    fn oracle_dot_f64(a: &[f32], b: &[f32]) -> f64 {
+        a.iter()
+            .zip(b.iter())
+            .map(|(x, y)| *x as f64 * *y as f64)
+            .sum()
+    }
+
+    fn nan_aware_eq(a: f64, b: f64) -> bool {
+        a == b || (a.is_nan() && b.is_nan())
+    }
+
+    fn tol_for(expect: f64, sum_abs: f64) -> f64 {
+        1e-4 * sum_abs.max(expect.abs()).max(1.0)
+    }
+
+    #[cfg(feature = "simd")]
+    #[test]
+    fn simsimd_kernels_match_oracle() {
+        use simsimd::SpatialSimilarity;
+        let mut state = 0xC0FF_EE00_1234u64;
+        let mut next = move || {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            ((state >> 40) as f64 / (1u64 << 23) as f64 - 1.0) as f32
+        };
+        // Backing stores for misaligned slices.
+        let mut raw_a = vec![0.0f32; 1024];
+        let mut raw_b = vec![0.0f32; 1024];
+        for x in raw_a.iter_mut() {
+            *x = next();
+        }
+        for x in raw_b.iter_mut() {
+            *x = next();
+        }
+        // Extrema baked into the heads of the backing stores.
+        // 1e15 (not 1e30): f32 l2 squares intermediates, and
+        // (1e30)^2 overflows f32 to inf in the kernel while the
+        // f64 oracle stays finite — that overflow is inherent
+        // f32 kernel semantics, documented here by avoiding it.
+        for i in 0..8 {
+            raw_a[i] = if i % 2 == 0 { 1e15 } else { -1e15 };
+            raw_b[i] = 1.0;
+        }
+        for len in [
+            1usize, 2, 3, 4, 7, 8, 15, 16, 17, 31, 32, 63, 64, 100, 127, 128, 129, 255, 256, 300,
+            768,
+        ] {
+            for off in [0usize, 1, 3] {
+                let a = &raw_a[off..off + len];
+                let b = &raw_b[off..off + len];
+                let sum_abs: f64 = a
+                    .iter()
+                    .zip(b.iter())
+                    .map(|(x, y)| (*x as f64 * *y as f64).abs())
+                    .sum();
+                let expect_dot = oracle_dot_f64(a, b);
+                let got_dot = <f32 as SpatialSimilarity>::dot(a, b).unwrap_or(f64::NAN);
+                assert!(
+                    nan_aware_eq(got_dot, expect_dot)
+                        || (got_dot - expect_dot).abs() <= tol_for(expect_dot, sum_abs),
+                    "simsimd f32 dot len={len} off={off} got={got_dot} expect={expect_dot}"
+                );
+                let expect_l2: f64 = a
+                    .iter()
+                    .zip(b.iter())
+                    .map(|(x, y)| {
+                        let d = *x as f64 - *y as f64;
+                        d * d
+                    })
+                    .sum::<f64>()
+                    .sqrt();
+                let got_l2 = <f32 as SpatialSimilarity>::euclidean(a, b).unwrap_or(f64::NAN);
+                assert!(
+                    nan_aware_eq(got_l2, expect_l2)
+                        || (got_l2 - expect_l2).abs() <= 1e-4 * expect_l2.max(1.0),
+                    "simsimd f32 l2 len={len} off={off} got={got_l2} expect={expect_l2}"
+                );
+                let na: f64 = a
+                    .iter()
+                    .map(|x| (*x as f64) * (*x as f64))
+                    .sum::<f64>()
+                    .sqrt();
+                let nb: f64 = b
+                    .iter()
+                    .map(|x| (*x as f64) * (*x as f64))
+                    .sum::<f64>()
+                    .sqrt();
+                // simsimd cosine returns *distance* (1 - similarity):
+                // both-zero -> 0, one-zero -> 1 (production fallback matches).
+                let expect_cos = if na == 0.0 && nb == 0.0 {
+                    0.0
+                } else if na == 0.0 || nb == 0.0 {
+                    1.0
+                } else {
+                    1.0 - expect_dot / (na * nb)
+                };
+                let got_cos = <f32 as SpatialSimilarity>::cosine(a, b).unwrap_or(f64::NAN);
+                assert!(
+                    nan_aware_eq(got_cos, expect_cos)
+                        || (got_cos - expect_cos).abs() <= 1e-4 * expect_cos.abs().max(1.0),
+                    "simsimd f32 cos len={len} off={off} got={got_cos} expect={expect_cos}"
+                );
+                // f64 tier.
+                let a64: Vec<f64> = a.iter().map(|x| *x as f64).collect();
+                let b64: Vec<f64> = b.iter().map(|x| *x as f64).collect();
+                let got64 = <f64 as SpatialSimilarity>::dot(&a64, &b64).unwrap_or(f64::NAN);
+                assert!(
+                    nan_aware_eq(got64, expect_dot)
+                        || (got64 - expect_dot).abs() <= tol_for(expect_dot, sum_abs),
+                    "simsimd f64 dot len={len} off={off} got={got64} expect={expect_dot}"
+                );
+            }
+        }
+        // Nonfinite policy: NaN propagates; Inf*0 = NaN; cosine(0-vector)=NaN.
+        let with_nan = [1.0f32, f32::NAN, 2.0];
+        let ones = [1.0f32, 1.0, 1.0];
+        assert!(<f32 as SpatialSimilarity>::dot(&with_nan, &ones)
+            .unwrap_or(f64::NAN)
+            .is_nan());
+        let with_inf = [f32::INFINITY, 1.0];
+        let zeros2 = [0.0f32, 1.0];
+        assert!(<f32 as SpatialSimilarity>::dot(&with_inf, &zeros2)
+            .unwrap_or(f64::NAN)
+            .is_nan());
+        let zero3 = [0.0f32, 0.0, 0.0];
+        // simsimd convention: zero vector is maximally distant
+        // (cosine distance 1.0), two zero vectors identical (0.0).
+        assert_eq!(
+            <f32 as SpatialSimilarity>::cosine(&zero3, &ones).unwrap_or(f64::NAN),
+            1.0
+        );
+        assert_eq!(
+            <f32 as SpatialSimilarity>::cosine(&zero3, &zero3).unwrap_or(f64::NAN),
+            0.0
+        );
+    }
+
+    #[cfg(feature = "simd-lib")]
+    #[test]
+    fn archmage_backend_matches_oracle() {
+        use super::simd_lib_backend::{fp8_dot_int_lib, fp8_dot_lib};
+        let mut state = 0xABCD_1234u64;
+        let mut next = move || {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            state
+        };
+        for len in [0usize, 1, 16, 100, 128, 300, 768] {
+            let bytes: Vec<u8> = (0..len).map(|_| (next() & 0xff) as u8).collect();
+            let q: Vec<f32> = (0..len)
+                .map(|_| ((next() >> 40) as f64 / (1u64 << 23) as f64 - 1.0) as f32)
+                .collect();
+            let expect: f64 = bytes
+                .iter()
+                .zip(q.iter())
+                .map(|(b, x)| *b as f64 * *x as f64)
+                .sum();
+            let sum_abs: f64 = bytes
+                .iter()
+                .zip(q.iter())
+                .map(|(b, x)| (*b as f64 * *x as f64).abs())
+                .sum();
+            let got = fp8_dot_lib(&bytes, &q) as f64;
+            assert!(
+                (got - expect).abs() <= tol_for(expect, sum_abs),
+                "archmage fp8 len={len} got={got} expect={expect}"
+            );
+        }
+        // Integer maddubs path at exactly 128 with |q| <= 63: exact.
+        for _ in 0..200 {
+            let bytes: Vec<u8> = (0..128).map(|_| (next() & 0xff) as u8).collect();
+            let qi: Vec<i8> = (0..128).map(|_| ((next() % 127) as i8) - 63).collect();
+            let expect: i64 = bytes
+                .iter()
+                .zip(qi.iter())
+                .map(|(b, x)| *b as i64 * *x as i64)
+                .sum();
+            assert_eq!(fp8_dot_int_lib(&bytes, &qi) as i64, expect);
+        }
+        // Out-of-contract shapes fall back to the scalar semantics.
+        let bytes = vec![255u8; 128];
+        let qi = vec![127i8; 128];
+        let expect: i64 = bytes
+            .iter()
+            .zip(qi.iter())
+            .map(|(b, x)| *b as i64 * *x as i64)
+            .sum();
+        assert_eq!(fp8_dot_int_lib(&bytes, &qi) as i64, expect);
+    }
+
+    #[test]
+    fn harness_catches_lane_drop_mutation() {
+        // Mutation control: a kernel that drops half of each
+        // 16-lane group (the historical WASM lane-pairing bug
+        // shape) must be caught by the oracle comparison on
+        // this input class — proving the harness is sensitive.
+        let bytes: Vec<u8> = (0..128).map(|i| (i * 37 % 251) as u8).collect();
+        let q: Vec<f32> = (0..128).map(|i| (i as f32) * 0.01 - 0.5).collect();
+        let expect: f64 = bytes
+            .iter()
+            .zip(q.iter())
+            .map(|(b, x)| *b as f64 * *x as f64)
+            .sum();
+        let sum_abs: f64 = bytes
+            .iter()
+            .zip(q.iter())
+            .map(|(b, x)| (*b as f64 * *x as f64).abs())
+            .sum();
+        let broken: f64 = bytes
+            .iter()
+            .zip(q.iter())
+            .enumerate()
+            .filter(|(i, _)| i % 16 < 8)
+            .map(|(_, (b, x))| *b as f64 * *x as f64)
+            .sum();
+        assert!(
+            (broken - expect).abs() > tol_for(expect, sum_abs),
+            "mutation control ineffective: broken={broken} expect={expect}"
+        );
+        // And the real kernel agrees with the oracle on the same input.
+        let ba: &[u8; 128] = bytes.as_slice().try_into().unwrap();
+        let qa: &[f32; 128] = q.as_slice().try_into().unwrap();
+        let got = turso_vector_simd::fp8_dot_128(ba, qa) as f64;
+        assert!((got - expect).abs() <= tol_for(expect, sum_abs));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn guard_page_kernels_do_not_overread() {
+        // Place kernel inputs flush against PROT_NONE guard
+        // pages (both sides). Any out-of-bounds read by a SIMD
+        // kernel segfaults the test binary — a loud failure.
+        const PAGE: usize = 4096;
+        unsafe {
+            let base = libc::mmap(
+                std::ptr::null_mut(),
+                PAGE * 3,
+                libc::PROT_READ | libc::PROT_WRITE,
+                libc::MAP_PRIVATE | libc::MAP_ANONYMOUS,
+                -1,
+                0,
+            );
+            assert_ne!(base, libc::MAP_FAILED);
+            assert_eq!(libc::mprotect(base, PAGE, libc::PROT_NONE), 0);
+            assert_eq!(libc::mprotect(base.add(PAGE * 2), PAGE, libc::PROT_NONE), 0);
+            let mid = base.add(PAGE);
+            // End-aligned inputs flush against the top guard.
+            let bytes_end = mid.add(PAGE - 128) as *mut u8;
+            let q_end = mid.add(PAGE - 128 * 4) as *mut f32;
+            for i in 0..128 {
+                *bytes_end.add(i) = (i * 37 % 251) as u8;
+                *q_end.add(i) = i as f32 * 0.01 - 0.5;
+            }
+            // Start-aligned inputs flush against the bottom guard.
+            let bytes_start = mid as *mut u8;
+            let q_start = mid.add(512) as *mut f32;
+            for i in 0..128 {
+                *bytes_start.add(i) = 200;
+                *q_start.add(i) = 0.25;
+            }
+            let b_end: &[u8; 128] = &*(bytes_end as *const [u8; 128]);
+            let qe: &[f32; 128] = &*(q_end as *const [f32; 128]);
+            let b_start: &[u8; 128] = &*(bytes_start as *const [u8; 128]);
+            let qs: &[f32; 128] = &*(q_start as *const [f32; 128]);
+            let expect_end: f64 = b_end
+                .iter()
+                .zip(qe.iter())
+                .map(|(b, x)| *b as f64 * *x as f64)
+                .sum();
+            let got_end = turso_vector_simd::fp8_dot_128(b_end, qe) as f64;
+            let sum_abs: f64 = b_end
+                .iter()
+                .zip(qe.iter())
+                .map(|(b, x)| (*b as f64 * *x as f64).abs())
+                .sum();
+            assert!((got_end - expect_end).abs() <= tol_for(expect_end, sum_abs));
+            let _ = turso_vector_simd::fp8_dot(b_end, qe);
+            let got_start = turso_vector_simd::fp8_dot_128(b_start, qs) as f64;
+            assert!((got_start - 128.0 * 200.0 * 0.25).abs() <= 1e-3 * 6400.0);
+            // Integer kernel at both edges (bounded query).
+            let qi_arr = [63i8; 128];
+            let qq = turso_vector_simd::QuantizedQuery8::try_from_i8(qi_arr).unwrap();
+            let _ = turso_vector_simd::u8_i8_dot_128(b_end, &qq);
+            let _ = turso_vector_simd::u8_i8_dot_128(b_start, &qq);
+            assert_eq!(libc::munmap(base, PAGE * 3), 0);
+        }
+    }
 }
