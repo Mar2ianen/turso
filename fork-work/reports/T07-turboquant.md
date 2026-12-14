@@ -798,7 +798,24 @@ the table rolled back; rerank-by-table-scan makes them
 invisible and the load-time rebuild check heals the generation
 on next write. MIRACL gates re-run on final code: RU p50
 9.32 ms / NDCG 0.8447, EN p50 8.85 ms / NDCG 0.7377 —
-preserved. WAL/checkpoint integration proper (manifest tied
-to DB commit frames rather than statement staging) remains
-open beyond the rebuild-check healing.
+preserved.
+
+**WAL-tied publish (`1aed74184a`, 2026-12-14)** supersedes the
+stage-publish note above: `stage_statement_commit` now only
+*prepares* the next generation file (manifest untouched);
+the manifest flip happens solely in
+`on_transaction_committed`, so the DB commit is the atomic
+point for table + index. Rollback discards the prepared
+generation (orphan GC'd at open); savepoint rollback restores
+the pre-statement delta and re-prepares. This eliminates the
+stage-publish divergence entirely (no rolled-back rows in any
+published generation). SIGKILL test strengthened: manifest
+gen byte-identical across a killed transaction, orphan
+prepared generation gone after reopen
+(`raw/T07/pbq-sigkill-wal.log`, PASS). Integration tests 4/4
+under the new model. MIRACL re-verified: RU p50 9.63 ms /
+NDCG 0.8447, EN p50 9.23 ms / NDCG 0.7377
+(`raw/T07/pbq-wal-ru.log`, `pbq-wal-en.log`). Publish IO in
+the infallible commit hook is a documented deviation (panic
+on failure = crash over corrupt; rebuild check heals).
 

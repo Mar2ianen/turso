@@ -1,0 +1,10 @@
+setup done; pbq dir exists: True
+manifest exists: True
+manifest gen before killed txn: 5
+killed tursodb rc=-9 (expected -9)
+count after kill: ['├──────────┤', '│        5 │', '└──────────┘']
+indexed ids: [3, 4, 2, 5, 1]
+scanned ids: [3, 4, 2, 5, 1]
+manifest gen after kill+reopen: 5
+orphan gen files after reopen: []
+SIGKILLTEST: PASS
