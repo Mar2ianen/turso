@@ -416,6 +416,31 @@ Test: dict freezes after 16 patterned pages, mask-page cold
 admission lands as ZstdDict and promotes byte-equal. All
 feature combinations green (15–22 tests), clippy clean.
 
+**T24.5 persistent compressed pages prototype
+(`280386358b`, 2026-12-14; `raw/T24/persist-anatase-ab.log`).**
+Opt-in (`persistent-compressed-pages`) standalone page store,
+deliberately separate from the SQLite file format: immutable
+segment files (per-frame codec+CRC, directory footer read at
+open without payload scans, newest-wins page map with
+tombstones) published by tmp+fsync+rename segments plus a
+CRC manifest whose rename is the commit point. Recovery
+fails closed on torn manifest/segment directory, GCs orphan
+segments at open, per-frame CRC catches payload corruption
+at read while sibling pages stay readable. Codec per page by
+measured shrink (lz4 preferred, zstd fallback, raw when
+incompressible); auto-compaction above 8 live segments.
+Tests: roundtrip/overwrite/delete/reopen, orphan-segment
+crash recovery, corrupt-frame detection, compaction
+shrink+preservation, raw fallback — 5/5 pass.
+Anatase A/B vs RAM tier (1153 sample pages): persistent
+3,161,103 disk bytes (2741 B/page, all pages stored),
+put 19.6 MB/s, get 396 MB/s, all verified byte-equal;
+RAM tier admitted 883/1153 by ratio gates at 2451
+B/admitted-page charged. Honest scope: this is the
+format+protocol prototype with equal-RAM store-level
+comparison; pager/SQLite-format integration (page-map in the
+pager, WAL interplay) is the follow-up gate, not claimed.
+
 ## Upstream lag (checked 2026-12-13)
 
 integration vs upstream/main: **753 behind, 166 ahead**;
