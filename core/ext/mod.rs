@@ -358,6 +358,8 @@ impl Database {
             #[cfg(feature = "percentile")]
             crate::percentile::register_extension(&mut ext_api);
             crate::regexp::register_extension(&mut ext_api);
+            #[cfg(feature = "coverage-map")]
+            crate::storage::coverage_map::register_extension(&mut ext_api);
             unsafe { (*ctx).syms = syms };
             assert!(
                 builtins.vtab_modules.is_empty(),
