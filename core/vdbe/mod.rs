@@ -1160,6 +1160,10 @@ pub struct ProgramState {
     /// the progress handler's interval each time the check runs.
     check_interval: u64,
     pub io_completions: Option<IOCompletions>,
+    /// T25 finalize-time revalidation cache: coverage-map
+    /// generation last fully checked at AggFinal for this
+    /// execution (0 = never checked). Feature coverage-map.
+    pub(crate) coverage_finalize_gen: u64,
     pub(crate) extension_state: crate::native_ext::ExtensionState,
     pub pc: InsnReference,
     pub(crate) cursors: Vec<Option<Cursor>>,
@@ -1398,6 +1402,7 @@ impl ProgramState {
             unfinished_dispatches: 0,
             check_interval: MAX_CHECK_INTERVAL,
             io_completions: None,
+            coverage_finalize_gen: 0,
             extension_state: crate::native_ext::ExtensionState::None,
             pc: 0,
             cursors,
