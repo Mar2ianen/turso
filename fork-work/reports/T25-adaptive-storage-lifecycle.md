@@ -289,3 +289,30 @@ to revocation racing *within* a single vdbe step (between
 the step-entry check and AggFinal inside that call);
 custom-aggregate detection and automatic refresh
 invalidation remain open.
+
+## Custom aggregate registry (`ad16a2d84f`, 2026-12-14)
+
+`CoverageMap::register_aggregate_function` /
+`unregister_aggregate_function` (case-insensitive,
+generation-bumped so execution-time rechecks pick changes
+up) feed the guard walker via `is_aggregate_name` alongside
+the builtin set. SQL: `cov_register_aggregate(name)`
+(1=new, 0=already present) and `cov_unregister_aggregate`.
+Snapshot format v3 appends the registry; parser accepts
+v1/v2/v3. Previously undetected custom aggregates are now
+guarded once registered — registration is the explicit
+operator action (by design: the engine cannot distinguish
+custom aggregates from scalars syntactically).
+
+Evidence: integration
+`test_cov_custom_aggregate_registry` — unregistered name
+invisible to guard (engine error only); registered +
+holes → `incomplete coverage: holes=[(0, 1000)]`; complete
+→ guard passes (engine error only, proving rejection came
+from the guard); unregister → invisible again. Mutation
+control executed: disabling the registry lookup makes the
+test fail (`no such function` instead of incomplete).
+Unit `custom_aggregate_registry_persists` (v3 round-trip)
+PASS; suites integration 6/6, unit 10/10
+(`raw/T25/t25-customagg-*.log`). Remaining open: automatic
+refresh invalidation, within-step race (documented above).
