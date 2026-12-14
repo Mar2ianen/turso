@@ -32,8 +32,13 @@
 //!   prepared file is an orphan cleaned at open); a crash
 //!   between DB commit and publish is healed by the load-time
 //!   rebuild check. This hook performs manifest IO although
-//!   the trait prefers infallible hooks; failure panics
-//!   (crash over corrupt) because proceeding would diverge.
+//!   the trait prefers infallible hooks; failure no longer
+//!   panics: the prepared generation stays pending, the next
+//!   write retries the publish first (fail-closed error if IO
+//!   still fails), reads keep serving the committed rows via
+//!   the staged-delta overlay, and a restart heals via the
+//!   load-time rebuild check. Only rollback-republish failure
+//!   poisons the in-process store (fail-closed until reopen).
 //! - `on_transaction_rolled_back` discards the prepared
 //!   generation and restores pre-transaction state.
 //! - `on_savepoint_rolled_back` discards the prepared
@@ -122,6 +127,16 @@ pub(crate) struct Shared {
     /// after DB commit but before/during publish leaves the
     /// rowid-set rebuild check at next load to heal.
     prepared: Mutex<Option<PreparedCommit>>,
+    /// Set when the commit-hook publish failed (IO). Cleared
+    /// by a successful retry at the next write. While set,
+    /// write paths retry the publish before staging new work
+    /// and fail closed if IO still fails.
+    publish_failed: Mutex<bool>,
+    /// Irrecoverable in-process divergence (rollback
+    /// republish IO failure): all entry points fail closed
+    /// with this message until the store is reopened (the
+    /// load-time rebuild check then heals from the table).
+    poisoned: Mutex<Option<String>>,
 }
 
 impl std::fmt::Debug for Shared {
@@ -600,6 +615,10 @@ impl IndexMethodCursor for PbqVectorIndexMethodCursor {
         if self.stmt_delta_snapshot.is_none() {
             self.stmt_delta_snapshot = Some(store.delta_snapshot());
         }
+        self.check_poisoned().map_err(tx_err)?;
+        if *self.shared.publish_failed.lock().unwrap() {
+            self.retry_pending_publish().map_err(tx_err)?;
+        }
         if !store.has_base_rows() || self.load_step.is_some() || !self.pending_ops.is_empty() {
             if !self.op_inflight {
                 self.pending_ops
@@ -621,6 +640,10 @@ impl IndexMethodCursor for PbqVectorIndexMethodCursor {
         };
         if self.stmt_delta_snapshot.is_none() {
             self.stmt_delta_snapshot = Some(store.delta_snapshot());
+        }
+        self.check_poisoned().map_err(tx_err)?;
+        if *self.shared.publish_failed.lock().unwrap() {
+            self.retry_pending_publish().map_err(tx_err)?;
         }
         if !store.has_base_rows() || self.load_step.is_some() || !self.pending_ops.is_empty() {
             if !self.op_inflight {
@@ -649,6 +672,17 @@ impl IndexMethodCursor for PbqVectorIndexMethodCursor {
             return self.drive_load();
         }
         let store = self.store.clone().expect("resolved");
+        self.check_poisoned().map_err(tx_err)?;
+        // Publish retry is for write statements only: stage
+        // also runs when a read cursor closes, and reads must
+        // keep serving committed rows via the staged overlay
+        // while a publish is pending. A writer is a cursor
+        // that staged ops during this statement.
+        let this_cursor_wrote =
+            self.stmt_delta_snapshot.is_some() || self.op_inflight || !self.pending_ops.is_empty();
+        if this_cursor_wrote && *self.shared.publish_failed.lock().unwrap() {
+            self.retry_pending_publish().map_err(tx_err)?;
+        }
         if store.has_staged() {
             // Record pre-statement state for savepoint/txn
             // rollback, then PREPARE the next generation only.
@@ -690,15 +724,16 @@ impl IndexMethodCursor for PbqVectorIndexMethodCursor {
         // the prepared generation becomes visible atomically
         // with it. IO here violates the infallible-hook
         // preference (manifest write is the commit point for
-        // the external store); failure panics (crash over
-        // corrupt) and the load-time rebuild check heals any
-        // divergence after restart.
-        if let Some(prepared) = self.shared.prepared.lock().unwrap().take() {
-            if let Some(store) = self.store.clone() {
-                store
-                    .publish(prepared)
-                    .expect("pbq manifest publish at transaction commit");
-            }
+        // the external store). Failure must not panic (the DB
+        // already committed): keep the generation pending,
+        // log, and let the next write retry fail-closed;
+        // reads serve committed rows via the staged overlay
+        // (publish clears the delta only on success), and a
+        // restart heals via the load-time rebuild check.
+        if let Err(e) = self.retry_pending_publish() {
+            tracing::error!(
+                "pbq_vector: deferred manifest publish failed (will retry on next write): {e}"
+            );
         }
         self.shared.stack.lock().unwrap().clear();
         self.stmt_delta_snapshot = None;
@@ -722,9 +757,16 @@ impl IndexMethodCursor for PbqVectorIndexMethodCursor {
         self.pending_ops.clear();
         self.op_inflight = false;
         if let (Some(store), Some(saved)) = (self.store.clone(), saved) {
-            store
-                .rollback_to_gen(saved.gen, saved.base)
-                .expect("pbq rollback republish must succeed");
+            if let Err(e) = store.rollback_to_gen(saved.gen, saved.base) {
+                // Manifest could not be restored while the DB
+                // already rolled back: in-memory and on-disk
+                // generations diverge. Fail closed in-process
+                // (every entry point errors) until reopen,
+                // where the load-time rebuild check heals.
+                tracing::error!("pbq_vector: rollback republish failed, poisoning store: {e}");
+                *self.shared.poisoned.lock().unwrap() =
+                    Some(format!("pbq rollback republish failed: {e}"));
+            }
         } else if let Some(store) = self.store.clone() {
             store.rollback();
         }
@@ -743,10 +785,19 @@ impl IndexMethodCursor for PbqVectorIndexMethodCursor {
         if let (Some(store), Some(saved)) = (self.store.clone(), saved) {
             store.restore_delta(saved.delta_before);
             if store.has_staged() {
-                let prepared = store
-                    .prepare()
-                    .expect("pbq savepoint re-prepare must succeed");
-                *self.shared.prepared.lock().unwrap() = Some(prepared);
+                match store.prepare() {
+                    Ok(prepared) => {
+                        *self.shared.prepared.lock().unwrap() = Some(prepared);
+                    }
+                    Err(e) => {
+                        // No panic in hooks: the staged delta
+                        // is restored and the next write
+                        // statement re-prepares (stage path)
+                        // or fails closed there; a restart
+                        // heals via the rebuild check.
+                        tracing::error!("pbq_vector: savepoint re-prepare failed (deferred): {e}");
+                    }
+                }
             }
         }
     }
@@ -880,6 +931,40 @@ impl IndexMethodCursor for PbqVectorIndexMethodCursor {
 }
 
 impl PbqVectorIndexMethodCursor {
+    /// Retry publishing the pending prepared generation, if
+    /// any. Ok when nothing is pending or the publish landed.
+    /// On IO failure the prepared generation stays in the
+    /// shared slot (publish borrows it and is idempotent per
+    /// generation) and `publish_failed` is set.
+    fn retry_pending_publish(&self) -> std::result::Result<(), TxError> {
+        let Some(store) = self.store.clone() else {
+            return Ok(());
+        };
+        let mut slot = self.shared.prepared.lock().unwrap();
+        let Some(prepared) = slot.as_ref() else {
+            *self.shared.publish_failed.lock().unwrap() = false;
+            return Ok(());
+        };
+        match store.publish(prepared) {
+            Ok(_) => {
+                *slot = None;
+                *self.shared.publish_failed.lock().unwrap() = false;
+                Ok(())
+            }
+            Err(e) => {
+                *self.shared.publish_failed.lock().unwrap() = true;
+                Err(e)
+            }
+        }
+    }
+
+    fn check_poisoned(&self) -> std::result::Result<(), TxError> {
+        if let Some(msg) = self.shared.poisoned.lock().unwrap().as_ref() {
+            return Err(TxError::Io(std::io::Error::other(msg.clone())));
+        }
+        Ok(())
+    }
+
     fn drive_search(&mut self) -> IOResultOr<bool> {
         loop {
             let Some(search) = self.search_state.as_mut() else {

@@ -517,13 +517,20 @@ impl TxPbqStore {
 
     /// Publish a prepared generation: manifest rename (the
     /// commit point), then swap in-memory committed state and GC.
-    pub fn publish(&self, prepared: PreparedCommit) -> TxResult<u64> {
-        let PreparedCommit { gen, merged_rows } = prepared;
+    /// Publish a prepared generation (manifest flip is the
+    /// commit point). Borrows the prepared commit so callers
+    /// can retry after an IO failure: manifest rewrite for
+    /// the same generation is idempotent, and the in-memory
+    /// state update is only reached after the manifest is
+    /// durable. A gc() failure surfaces as Err even though
+    /// the publish itself landed — retrying is still safe.
+    pub fn publish(&self, prepared: &PreparedCommit) -> TxResult<u64> {
+        let gen = prepared.gen;
         write_manifest(&self.inner.dir, gen)?;
         {
             let mut st = self.inner.state.lock().unwrap();
             st.committed_gen = gen;
-            st.base_rows = Some(merged_rows);
+            st.base_rows = Some(prepared.merged_rows.clone());
             st.delta.clear();
             st.savepoints.clear();
         }
@@ -534,7 +541,7 @@ impl TxPbqStore {
     /// prepare + publish.
     pub fn commit(&self) -> TxResult<u64> {
         let prepared = self.prepare()?;
-        self.publish(prepared)
+        self.publish(&prepared)
     }
 
     /// Delete generation files that are neither committed nor
@@ -796,6 +803,38 @@ mod tests {
             TxPbqStore::open(&dir, dims),
             Err(TxError::CorruptManifest)
         ));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Publish is retry-safe: an IO failure at manifest write
+    /// (injected by blocking the manifest tmp path with a
+    /// directory) leaves the prepared generation publishable,
+    /// and retrying after clearing the obstacle lands the
+    /// same generation exactly once (idempotent re-publish).
+    #[cfg(unix)]
+    #[test]
+    fn publish_failure_is_retryable_and_idempotent() {
+        let dir = tmp_dir("pubretry");
+        let dims = 32usize;
+        let tx = TxPbqStore::create(&dir, dims).unwrap();
+        tx.insert(1, vec_at(1, dims)).unwrap();
+        tx.commit().unwrap();
+        tx.insert(2, vec_at(2, dims)).unwrap();
+        let prepared = tx.prepare().unwrap();
+        assert_eq!(prepared.gen, 2);
+        let blocker = dir.join(format!("manifest.tmp-{}", std::process::id()));
+        std::fs::create_dir(&blocker).unwrap();
+        assert!(tx.publish(&prepared).is_err(), "manifest write blocked");
+        assert_eq!(tx.committed_gen(), 1, "still on old generation");
+        assert_eq!(tx.snapshot().unwrap().rows(), 1);
+        // Clear obstacle: retry lands the same generation.
+        std::fs::remove_dir(&blocker).unwrap();
+        assert_eq!(tx.publish(&prepared).unwrap(), 2);
+        assert_eq!(tx.snapshot().unwrap().rows(), 2);
+        // Idempotent: publishing again is a no-op success.
+        assert_eq!(tx.publish(&prepared).unwrap(), 2);
+        assert_eq!(tx.snapshot().unwrap().rows(), 2);
+        drop(tx);
         let _ = std::fs::remove_dir_all(&dir);
     }
 
