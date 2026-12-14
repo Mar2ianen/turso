@@ -366,6 +366,36 @@ hit-rate evidence is cache-bench-level. Production
 enablement decision remains open (tier still env-gated
 only, no default); persistent compressed pages are T24.5.
 
+**LZMA2 evaluation + zstd dictionary arm (`5951fc79f9`,
+2026-12-14; `raw/T24/codec-ab-lzma.log`).** Pure-Rust candidate
+`lzma-rust2` 0.26.1 (Apache-2.0, MSRV 1.85, single direct dep
+edge) wired evaluation-only behind
+`compressed-page-cache-lzma2` (not in tier dispatch) and run
+on the same Anatase page samples (dict 64 KiB), plus a
+zstd-3 + 64 KiB raw-content dictionary arm (dict from the
+category's first 16 sample pages — in-sample, recorded):
+
+| Category | lz4 | zstd-3 | LZMA2-6 | zstd-dict64k |
+|---|---|---|---|---|
+| table-leaf | 0.659 | 0.485 | 0.424 | **0.373** |
+| table-overflow | 0.587 | 0.386 | 0.348 | **0.292** |
+| table-internal | 0.990 | 0.742 | **0.436** | 0.469 |
+| fts-overflow | 0.747 | 0.570 | 0.494 | 0.536 |
+| fts-leaf | 0.551 | 0.458 | 0.378 | **0.227** |
+
+Speeds: LZMA2 encode 5–10 MB/s, decode 54–79 MB/s (20–40×
+encode cost vs zstd-3, ~10× decode) — densest on internal
+pages but loses total cost everywhere measured; **not
+adopted**. Zstd-dict encode measured 22–44 MB/s with a fresh
+CCtx per page (context reuse would amortize dictionary
+loading; ratio evidence is the point), decode 517–965 MB/s
+close to plain zstd-3. Dictionary-zstd is the promising cold
+arm for the adaptive policy (per-category trained dicts are
+the follow-up; in-sample dicts overstate gains, recorded).
+Scratch: zstd bulk allocates compress_bound (4174 B avg cap
+for 4 KiB pages) per call — already accounted via
+shrink+capacity charging in the tier.
+
 ## Upstream lag (checked 2026-12-13)
 
 integration vs upstream/main: **753 behind, 166 ahead**;

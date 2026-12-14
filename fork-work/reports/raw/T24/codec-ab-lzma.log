@@ -1,0 +1,24 @@
+AB fts-leaf lz4_flex ratio=0.5511 enc=909MB/s dec=4546MB/s scratch_cap_avg=2257 n=123
+AB fts-leaf zstd-3 ratio=0.4576 enc=208MB/s dec=972MB/s scratch_cap_avg=4174 n=123
+AB fts-leaf lzma2-6-dict64k ratio=0.3775 enc=5MB/s dec=72MB/s scratch_cap_avg=3090 n=123
+AB fts-leaf zstd3-dict64k(insample) ratio=0.2265 enc=44MB/s dec=965MB/s scratch_cap_avg=4174 dict=65536 n=123
+AB fts-overflow lz4_flex ratio=0.7468 enc=1072MB/s dec=4512MB/s scratch_cap_avg=3058 n=300
+AB fts-overflow zstd-3 ratio=0.5697 enc=223MB/s dec=926MB/s scratch_cap_avg=4174 n=300
+AB fts-overflow lzma2-6-dict64k ratio=0.4943 enc=5MB/s dec=54MB/s scratch_cap_avg=4047 n=300
+AB fts-overflow zstd3-dict64k(insample) ratio=0.5357 enc=25MB/s dec=732MB/s scratch_cap_avg=4174 dict=65536 n=300
+AB table-internal lz4_flex ratio=0.9903 enc=1220MB/s dec=7696MB/s scratch_cap_avg=4056 n=130
+AB table-internal zstd-3 ratio=0.7421 enc=162MB/s dec=710MB/s scratch_cap_avg=4174 n=130
+AB table-internal lzma2-6-dict64k ratio=0.4357 enc=10MB/s dec=54MB/s scratch_cap_avg=3567 n=130
+AB table-internal zstd3-dict64k(insample) ratio=0.4690 enc=28MB/s dec=934MB/s scratch_cap_avg=4174 dict=65536 n=130
+AB table-leaf lz4_flex ratio=0.6592 enc=397MB/s dec=2674MB/s scratch_cap_avg=2700 n=300
+AB table-leaf zstd-3 ratio=0.4850 enc=146MB/s dec=665MB/s scratch_cap_avg=4174 n=300
+AB table-leaf lzma2-6-dict64k ratio=0.4239 enc=7MB/s dec=66MB/s scratch_cap_avg=3470 n=300
+AB table-leaf zstd3-dict64k(insample) ratio=0.3730 enc=22MB/s dec=517MB/s scratch_cap_avg=4174 dict=65536 n=300
+AB table-overflow lz4_flex ratio=0.5873 enc=406MB/s dec=2375MB/s scratch_cap_avg=2405 n=300
+AB table-overflow zstd-3 ratio=0.3862 enc=155MB/s dec=688MB/s scratch_cap_avg=4174 n=300
+AB table-overflow lzma2-6-dict64k ratio=0.3482 enc=7MB/s dec=79MB/s scratch_cap_avg=2850 n=300
+AB table-overflow zstd3-dict64k(insample) ratio=0.2923 enc=26MB/s dec=526MB/s scratch_cap_avg=4174 dict=65536 n=300
+test storage::compressed_tier::tests::codec_ab_anatase_pages ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 2088 filtered out; finished in 1.98s
+
