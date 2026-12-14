@@ -305,6 +305,216 @@ pub(crate) fn u8_i8_dot_128_with(b: Backend, bytes: &[u8; 128], q: &QuantizedQue
     }
 }
 
+/// Counters from a conformance run (see [`conformance_run`]).
+#[derive(Debug, Default, Clone, Copy)]
+pub struct ConformanceStats {
+    pub iterations: u64,
+    pub int_checks: u64,
+    pub fp_checks: u64,
+    pub exhaustive_checks: u64,
+    pub scalar_count: u64,
+    pub avx2_count: u64,
+    pub neon_count: u64,
+    pub wasm128_count: u64,
+}
+
+fn backend_slot(stats: &mut ConformanceStats, b: Backend) {
+    match b {
+        Backend::Scalar => stats.scalar_count += 1,
+        Backend::Avx2 => stats.avx2_count += 1,
+        Backend::Neon => stats.neon_count += 1,
+        Backend::Wasm128 => stats.wasm128_count += 1,
+    }
+}
+
+/// Backends available for forced dispatch on this target,
+/// detected the same way production dispatch detects them.
+pub fn conformance_backends() -> Vec<Backend> {
+    let mut v = vec![Backend::Scalar];
+    #[cfg(target_arch = "x86_64")]
+    {
+        if std::is_x86_feature_detected!("avx2") && std::is_x86_feature_detected!("fma") {
+            v.push(Backend::Avx2);
+        }
+    }
+    #[cfg(target_arch = "aarch64")]
+    {
+        if std::arch::is_aarch64_feature_detected!("neon") {
+            v.push(Backend::Neon);
+        }
+    }
+    #[cfg(all(target_arch = "wasm32", target_feature = "simd128"))]
+    {
+        v.push(Backend::Wasm128);
+    }
+    v
+}
+
+/// Deterministic differential conformance run against
+/// independent i64 (integer) and f64 (float) oracles.
+///
+/// - `iterations` randomized 128-lane checks per kernel with
+///   forced backend rotation (scalar + this target's SIMD
+///   tier), extrema patterns every 4096 iterations, and
+///   arbitrary-length/misaligned generic-dot checks every 997
+///   iterations.
+/// - When `exhaustive_pairs` is set, additionally runs the
+///   full maddubs pair space: all (u8×u8) × (i8×i8 bounded
+///   ±63) lane-0/1 pairs against every non-scalar backend
+///   (256² × 127² checks per backend), rest lanes zero.
+///
+/// Panics on the first mismatch with full context. The same
+/// code path backs the unit tests (native) and the
+/// `conformance` example (NEON under QEMU, WASM under Node).
+pub fn conformance_run(seed: u64, iterations: u64, exhaustive_pairs: bool) -> ConformanceStats {
+    let backends = conformance_backends();
+    let mut stats = ConformanceStats::default();
+    let mut state = seed | 1;
+    let mut next_u64 = move || {
+        state ^= state << 13;
+        state ^= state >> 7;
+        state ^= state << 17;
+        state
+    };
+    let mut bytes = [0u8; 128];
+    let mut qf = [0f32; 128];
+    let mut qi = [0i8; 128];
+    for it in 0..iterations {
+        // Fill arrays word-at-a-time from the PRNG stream.
+        for chunk in bytes.chunks_exact_mut(8) {
+            chunk.copy_from_slice(&next_u64().to_le_bytes());
+        }
+        for chunk in qf.chunks_exact_mut(16) {
+            for slot in chunk.iter_mut() {
+                let w = next_u64();
+                *slot = ((w >> 11) as f64 / (1u64 << 53) as f64) as f32 * 4.0 - 2.0;
+            }
+        }
+        for chunk in qi.chunks_exact_mut(8) {
+            let mut w = next_u64();
+            for slot in chunk.iter_mut() {
+                *slot = (w % 127) as i8 - 63;
+                w /= 127;
+            }
+        }
+        if it % 4096 == 4095 {
+            // Extrema pattern: saturating worst cases.
+            bytes = [255u8; 128];
+            for (i, v) in qi.iter_mut().enumerate() {
+                *v = if i % 2 == 0 { 63 } else { -63 };
+            }
+        }
+        let backend = backends[(it as usize) % backends.len()];
+        backend_slot(&mut stats, backend);
+        let expect_i: i64 = bytes
+            .iter()
+            .zip(qi.iter())
+            .map(|(b, x)| *b as i64 * *x as i64)
+            .sum();
+        let qq = QuantizedQuery8::try_from_i8(qi).expect("generated query is bounded");
+        let got_i = u8_i8_dot_128_with(backend, &bytes, &qq) as i64;
+        assert_eq!(
+            got_i, expect_i,
+            "int dot mismatch it={it} backend={backend:?}"
+        );
+        stats.int_checks += 1;
+        let mut expect_f: f64 = 0.0;
+        let mut sum_abs: f64 = 0.0;
+        for (b, x) in bytes.iter().zip(qf.iter()) {
+            let t = *b as f64 * *x as f64;
+            expect_f += t;
+            sum_abs += t.abs();
+        }
+        let got_f = fp8_dot_128_with(backend, &bytes, &qf) as f64;
+        // f32 sequential/FMA error scales with Σ|terms| under
+        // cancellation, not with |Σ terms|; lane bugs produce
+        // errors on the Σ|terms| scale too. 1e-4·Σ|t| is ~10×
+        // above the f32 error bound (~128·2^-24·Σ|t|) yet far
+        // below any real lane/sign/tail defect.
+        let tol = 1e-4 * sum_abs.max(1.0);
+        assert!(
+            (got_f - expect_f).abs() <= tol,
+            "fp dot mismatch it={it} backend={backend:?} got={got_f} expect={expect_f}"
+        );
+        stats.fp_checks += 1;
+        if it % 997 == 0 {
+            // Arbitrary length + misalignment vs wide oracle.
+            let len = [0usize, 1, 17, 63, 127, 129, 255, 256][((it / 997) as usize) % 8];
+            let off = [0usize, 1, 3, 7][((it / 997) as usize) % 4];
+            let mut raw_b = [0u8; 264];
+            let mut raw_q = [0f32; 264];
+            let mut raw_qi = [0i8; 264];
+            for (i, slot) in raw_b.iter_mut().enumerate() {
+                *slot = bytes[i % 128];
+            }
+            for (i, slot) in raw_q.iter_mut().enumerate() {
+                *slot = qf[i % 128];
+            }
+            for (i, slot) in raw_qi.iter_mut().enumerate() {
+                *slot = qi[i % 128];
+            }
+            let b = &raw_b[off..off + len];
+            let q = &raw_q[off..off + len];
+            let mut expect: f64 = 0.0;
+            let mut sum_abs2: f64 = 0.0;
+            for (x, y) in b.iter().zip(q.iter()) {
+                let t = *x as f64 * *y as f64;
+                expect += t;
+                sum_abs2 += t.abs();
+            }
+            let got = fp8_dot(b, q) as f64;
+            assert!(
+                (got - expect).abs() <= 1e-4 * sum_abs2.max(1.0),
+                "fp8_dot len={len} off={off} got={got} expect={expect}"
+            );
+            let expect_i2: i64 = b
+                .iter()
+                .zip(raw_qi[off..off + len].iter())
+                .map(|(x, y)| *x as i64 * *y as i64)
+                .sum();
+            assert_eq!(
+                u8_i8_dot(b, &raw_qi[off..off + len]) as i64,
+                expect_i2,
+                "u8_i8_dot len={len} off={off}"
+            );
+            stats.int_checks += 1;
+            stats.fp_checks += 1;
+        }
+        stats.iterations += 1;
+    }
+    if exhaustive_pairs {
+        for backend in backends.iter().copied() {
+            if backend == Backend::Scalar {
+                continue;
+            }
+            let mut a_bytes = [0u8; 128];
+            let mut a_q = [0i8; 128];
+            for b0 in -63i32..=63 {
+                for b1 in -63i32..=63 {
+                    a_q[0] = b0 as i8;
+                    a_q[1] = b1 as i8;
+                    let qq = QuantizedQuery8::try_from_i8(a_q).expect("bounded pair");
+                    for a0 in 0u32..=255 {
+                        a_bytes[0] = a0 as u8;
+                        for a1 in 0u32..=255 {
+                            a_bytes[1] = a1 as u8;
+                            let expect = a0 as i32 * b0 + a1 as i32 * b1;
+                            let got = u8_i8_dot_128_with(backend, &a_bytes, &qq);
+                            assert_eq!(
+                                got, expect,
+                                "maddubs pair a=({a0},{a1}) b=({b0},{b1}) backend={backend:?}"
+                            );
+                            stats.exhaustive_checks += 1;
+                        }
+                    }
+                }
+            }
+            backend_slot(&mut stats, backend);
+        }
+    }
+    stats
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -540,5 +750,68 @@ mod tests {
         {
             assert_eq!(b, Backend::Scalar);
         }
+    }
+
+    #[test]
+    fn conformance_fuzz_scaled() {
+        let stats = conformance_run(0xC0FF_EE12_3456_789A, 50_000, false);
+        assert_eq!(stats.iterations, 50_000);
+        assert!(stats.int_checks >= 50_000);
+        assert!(stats.fp_checks >= 50_000);
+    }
+
+    #[test]
+    #[ignore = "long-running: 10M-iteration differential fuzz vs i64/f64 oracles"]
+    fn conformance_fuzz_10m() {
+        let stats = conformance_run(0x5EED_0010_0000_0001, 10_000_000, false);
+        eprintln!(
+            "CONFORMANCE fuzz10m stats={stats:?} backend={:?}",
+            backend()
+        );
+    }
+
+    #[test]
+    #[ignore = "long-running: exhaustive maddubs pairs 256^2 x 127^2 per SIMD backend"]
+    fn conformance_exhaustive_maddubs() {
+        let mut stats = conformance_run(1, 0, true);
+        stats.iterations = 0;
+        eprintln!(
+            "CONFORMANCE exhaustive stats={stats:?} backend={:?}",
+            backend()
+        );
+    }
+
+    #[test]
+    fn nonfinite_policy_matches_f64_oracle() {
+        // IEEE semantics must agree with the f64 oracle:
+        // NaN lane -> NaN result; Inf * 0 byte -> NaN;
+        // Inf * positive byte -> signed Inf.
+        let mut bytes = [1u8; 128];
+        let mut q = [0.5f32; 128];
+        q[3] = f32::NAN;
+        for b in forced_backends() {
+            let got = fp8_dot_128_with(b, &bytes, &q);
+            assert!(got.is_nan(), "{b:?} NaN lane must propagate");
+        }
+        q[3] = f32::INFINITY;
+        bytes[3] = 0;
+        for b in forced_backends() {
+            let got = fp8_dot_128_with(b, &bytes, &q);
+            assert!(got.is_nan(), "{b:?} Inf*0 must be NaN");
+        }
+        bytes[3] = 2;
+        q[3] = f32::NEG_INFINITY;
+        for b in forced_backends() {
+            let got = fp8_dot_128_with(b, &bytes, &q);
+            assert_eq!(got, f32::NEG_INFINITY, "{b:?} -Inf*2 must be -Inf");
+        }
+        // quantize_i8_63 nonfinite policy: NaN->0, ±Inf->∓63 bound.
+        let (quant, _) =
+            QuantizedQuery8::quantize_i8_63(&[f32::NAN, f32::INFINITY, f32::NEG_INFINITY, 1.0])
+                .unwrap();
+        let v = quant.as_slice();
+        assert_eq!(v[0], 0);
+        assert_eq!(v[1], 63);
+        assert_eq!(v[2], -63);
     }
 }
