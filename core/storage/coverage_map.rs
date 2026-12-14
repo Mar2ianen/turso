@@ -1,0 +1,1140 @@
+//! T25 recoverable-range coverage map (prototype, feature
+//! `coverage-map`).
+//!
+//! The engine-level version of Telegram's `messages_holes`: the
+//! map remembers which key ranges are known-complete, which are
+//! recoverable-cache ranges with explicit holes, and answers
+//! three-state lookups so callers can distinguish "definitely
+//! absent" from "might exist upstream":
+//! - `Hit(value)` — item present (and not expired).
+//! - `Absent` — a durable range, or a hole-free part of a
+//!   recoverable range, proves the key is not present.
+//! - `NotCached` — the key may exist in a recoverable range
+//!   (inside a hole) or outside every declared range.
+//!
+//! Semantics (design constraints from the T25 report):
+//! - Durable by default: `Durable` items are never auto-evicted;
+//!   only `Recoverable` items participate in budget eviction.
+//! - Eviction is transactional: `evict_plan` computes a plan,
+//!   `commit_evict` applies it (re-checking pins/classes at
+//!   commit), dropping the plan changes nothing. Evicted
+//!   recoverable items re-open holes.
+//! - `ensure_complete(start, end)` is the SQL completeness
+//!   guard: it errors with the exact hole ranges instead of
+//!   letting aggregates silently compute over missing data.
+//!   Uncovered subranges count as incomplete (conservative).
+//! - Fetch coalescing: concurrent `fetch_many` calls for the
+//!   same missing keys issue one provider call per key
+//!   (in-flight registry + condvar); every caller then reads
+//!   the filled cache.
+//! - Persistence is a CRC-checked snapshot published by
+//!   tmp+fsync+rename (same protocol as the PBQ tx store): a
+//!   crash leaves the old snapshot or an ignored tmp, never a
+//!   torn file; a corrupt snapshot fails closed at recover.
+//!   Keys are logical `u64` rowids; values are opaque bytes.
+//!   TTL/budget use a caller-supplied logical tick — no wall
+//!   clock, so replay is deterministic.
+
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::path::Path;
+use std::sync::{Condvar, Mutex};
+
+use crate::alloc::Vec;
+
+const MAGIC: [u8; 8] = *b"COVMAP1\0";
+const FORMAT_VERSION: u32 = 1;
+const HEADER_LEN: usize = 32;
+const ITEM_OVERHEAD_BYTES: usize = 64;
+
+/// Per-item durability class.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ItemClass {
+    /// Never auto-evicted; removal only via explicit `delete`.
+    Durable,
+    /// Evictable cache entry; `restore_cost` ranks eviction
+    /// (cheap-to-restore evicted first).
+    Recoverable { restore_cost: u32 },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RangeKind {
+    Durable,
+    Recoverable,
+}
+
+/// Three-state lookup result.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Lookup {
+    Hit(Vec<u8>),
+    Absent,
+    NotCached,
+}
+
+/// Source of recoverable items (mock in tests; a network/IO
+/// provider in production wiring).
+pub trait Provider: Send + Sync {
+    /// Fetch values for `keys` (sorted, deduplicated by the
+    /// caller). `None` means definitively absent upstream.
+    fn fetch(&self, keys: &[u64]) -> Vec<(u64, Option<Vec<u8>>)>;
+}
+
+#[derive(Debug)]
+pub enum CovError {
+    Io(std::io::Error),
+    Corrupt,
+    BudgetExceeded,
+    NoRange(u64),
+    OverlappingRange,
+    Incomplete(Vec<(u64, u64)>),
+}
+
+impl std::fmt::Display for CovError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Io(e) => write!(f, "coverage map io: {e}"),
+            Self::Corrupt => write!(f, "coverage map snapshot corrupt"),
+            Self::BudgetExceeded => write!(f, "coverage map budget exceeded"),
+            Self::NoRange(k) => write!(f, "coverage map: no range covers key {k}"),
+            Self::OverlappingRange => write!(f, "coverage map: overlapping range"),
+            Self::Incomplete(holes) => {
+                write!(f, "coverage map: incomplete range, holes={holes:?}")
+            }
+        }
+    }
+}
+
+impl From<std::io::Error> for CovError {
+    fn from(e: std::io::Error) -> Self {
+        Self::Io(e)
+    }
+}
+
+pub type CovResult<T> = Result<T, CovError>;
+
+#[derive(Clone, Debug)]
+struct Range {
+    end: u64,
+    kind: RangeKind,
+    version: u64,
+    /// Sorted disjoint hole intervals (recoverable ranges only;
+    /// durable ranges have none — coverage is authoritative).
+    holes: Vec<(u64, u64)>,
+}
+
+#[derive(Clone, Debug)]
+struct Item {
+    value: Vec<u8>,
+    class: ItemClass,
+    /// Expiry tick (0 = never). Expired items are misses and
+    /// are removed lazily on access.
+    expires_at: u64,
+    pinned: bool,
+    last_access: u64,
+}
+
+impl Item {
+    fn charge(&self) -> usize {
+        self.value.len() + ITEM_OVERHEAD_BYTES
+    }
+    fn expired(&self, tick: u64) -> bool {
+        self.expires_at != 0 && tick >= self.expires_at
+    }
+}
+
+#[derive(Default)]
+struct State {
+    ranges: BTreeMap<u64, Range>,
+    items: BTreeMap<u64, Item>,
+    total_bytes: usize,
+    inflight: HashSet<u64>,
+}
+
+/// A computed eviction plan; dropping it aborts the eviction.
+#[derive(Debug)]
+pub struct EvictionPlan {
+    keys: Vec<u64>,
+    freed_bytes: usize,
+}
+
+impl EvictionPlan {
+    pub fn len(&self) -> usize {
+        self.keys.len()
+    }
+    pub fn is_empty(&self) -> bool {
+        self.keys.is_empty()
+    }
+    pub fn freed_bytes(&self) -> usize {
+        self.freed_bytes
+    }
+    pub fn keys(&self) -> &[u64] {
+        &self.keys
+    }
+}
+
+/// Thread-safe coverage map (interior locking; fetch coalescing
+/// via in-flight registry + condvar).
+pub struct CoverageMap {
+    budget_bytes: usize,
+    state: Mutex<State>,
+    ready: Condvar,
+}
+
+fn holes_subtract(holes: &mut Vec<(u64, u64)>, start: u64, end: u64) {
+    let mut out: Vec<(u64, u64)> = Vec::with_capacity(holes.len() + 1);
+    for &(s, e) in holes.iter() {
+        if e <= start || s >= end {
+            out.push((s, e));
+            continue;
+        }
+        if s < start {
+            out.push((s, start));
+        }
+        if e > end {
+            out.push((end, e));
+        }
+    }
+    *holes = out;
+}
+
+fn holes_add(holes: &mut Vec<(u64, u64)>, start: u64, end: u64) {
+    let mut out: Vec<(u64, u64)> = Vec::with_capacity(holes.len() + 1);
+    let (mut ns, mut ne) = (start, end);
+    let mut inserted = false;
+    for &(s, e) in holes.iter() {
+        if e < ns {
+            out.push((s, e));
+        } else if ne < s {
+            if !inserted {
+                out.push((ns, ne));
+                inserted = true;
+            }
+            out.push((s, e));
+        } else {
+            ns = ns.min(s);
+            ne = ne.max(e);
+        }
+    }
+    if !inserted {
+        out.push((ns, ne));
+    }
+    *holes = out;
+}
+
+/// (range start, kind, version, holes snapshot)
+type CoveringInfo = (u64, RangeKind, u64, Vec<(u64, u64)>);
+
+fn in_holes(holes: &[(u64, u64)], key: u64) -> bool {
+    holes.iter().any(|&(s, e)| key >= s && key < e)
+}
+
+impl CoverageMap {
+    pub fn new(budget_bytes: usize) -> Self {
+        Self {
+            budget_bytes,
+            state: Mutex::new(State::default()),
+            ready: Condvar::new(),
+        }
+    }
+
+    pub fn budget_bytes(&self) -> usize {
+        self.budget_bytes
+    }
+
+    pub fn total_bytes(&self) -> usize {
+        self.state.lock().unwrap().total_bytes
+    }
+
+    pub fn len(&self) -> usize {
+        self.state.lock().unwrap().items.len()
+    }
+
+    /// Declare a key range. Ranges must not overlap. Returns the
+    /// range version (bumped on every structural change).
+    pub fn declare_range(&self, start: u64, end: u64, kind: RangeKind) -> CovResult<u64> {
+        if end <= start {
+            return Err(CovError::OverlappingRange);
+        }
+        let mut st = self.state.lock().unwrap();
+        for (&s, r) in st.ranges.iter() {
+            if start < r.end && s < end {
+                return Err(CovError::OverlappingRange);
+            }
+        }
+        let holes = match kind {
+            RangeKind::Recoverable => vec![(start, end)],
+            RangeKind::Durable => Vec::new(),
+        };
+        st.ranges.insert(
+            start,
+            Range {
+                end,
+                kind,
+                version: 1,
+                holes,
+            },
+        );
+        Ok(1)
+    }
+
+    fn covering_range(st: &State, key: u64) -> Option<CoveringInfo> {
+        let (&start, r) = st.ranges.range(..=key).next_back()?;
+        if key < r.end {
+            Some((start, r.kind, r.version, r.holes.clone()))
+        } else {
+            None
+        }
+    }
+
+    /// Apply `f` to the covering range's holes and bump its
+    /// version (structural-change bookkeeping in one place).
+    fn mutate_covering(st: &mut State, key: u64, f: impl FnOnce(&mut Vec<(u64, u64)>)) {
+        if let Some((rs, _, ver, _)) = Self::covering_range(st, key) {
+            if let Some(r) = st.ranges.get_mut(&rs) {
+                f(&mut r.holes);
+                r.version = ver + 1;
+            }
+        }
+    }
+
+    /// Insert/replace an item. `ttl_ticks` 0 = never expires.
+    /// Fails with `BudgetExceeded` when the charge would exceed
+    /// the budget (evict first via a committed plan).
+    pub fn put(
+        &self,
+        key: u64,
+        value: Vec<u8>,
+        class: ItemClass,
+        ttl_ticks: u64,
+        tick: u64,
+    ) -> CovResult<()> {
+        let mut st = self.state.lock().unwrap();
+        let (rstart, _kind, version, _) =
+            Self::covering_range(&st, key).ok_or(CovError::NoRange(key))?;
+        let charge = value.len() + ITEM_OVERHEAD_BYTES;
+        let old_charge = st.items.get(&key).map(|i| i.charge()).unwrap_or(0);
+        if st.total_bytes - old_charge + charge > self.budget_bytes {
+            return Err(CovError::BudgetExceeded);
+        }
+        let expires_at = if ttl_ticks == 0 {
+            0
+        } else {
+            tick.saturating_add(ttl_ticks)
+        };
+        let pinned = st.items.get(&key).map(|i| i.pinned).unwrap_or(false);
+        st.items.insert(
+            key,
+            Item {
+                value,
+                class,
+                expires_at,
+                pinned,
+                last_access: tick,
+            },
+        );
+        st.total_bytes = st.total_bytes - old_charge + charge;
+        if let Some(r) = st.ranges.get_mut(&rstart) {
+            holes_subtract(&mut r.holes, key, key.saturating_add(1));
+            r.version = version + 1;
+        }
+        Ok(())
+    }
+
+    /// Remove an item (explicit delete; holes re-open for
+    /// recoverable ranges). Returns true if an item existed.
+    pub fn delete(&self, key: u64) -> bool {
+        let mut st = self.state.lock().unwrap();
+        let Some(item) = st.items.remove(&key) else {
+            return false;
+        };
+        st.total_bytes -= item.charge();
+        Self::mutate_covering(&mut st, key, |h| holes_add(h, key, key.saturating_add(1)));
+        true
+    }
+
+    /// Lazily expire `key`'s item if expired at `tick`
+    /// (re-opening its hole). Caller holds the lock.
+    fn expire_locked(st: &mut State, key: u64, tick: u64) {
+        let expired = st.items.get(&key).map(|i| i.expired(tick)).unwrap_or(false);
+        if !expired {
+            return;
+        }
+        if let Some(item) = st.items.remove(&key) {
+            st.total_bytes -= item.charge();
+        }
+        Self::mutate_covering(st, key, |h| holes_add(h, key, key.saturating_add(1)));
+    }
+
+    fn lookup_locked(st: &mut State, key: u64, tick: u64) -> Lookup {
+        Self::expire_locked(st, key, tick);
+        if let Some(item) = st.items.get_mut(&key) {
+            item.last_access = tick;
+            return Lookup::Hit(item.value.clone());
+        }
+        match Self::covering_range(st, key) {
+            Some((_, RangeKind::Durable, _, _)) => Lookup::Absent,
+            Some((_, RangeKind::Recoverable, _, holes)) => {
+                if in_holes(&holes, key) {
+                    Lookup::NotCached
+                } else {
+                    Lookup::Absent
+                }
+            }
+            None => Lookup::NotCached,
+        }
+    }
+
+    pub fn get(&self, key: u64, tick: u64) -> Lookup {
+        let mut st = self.state.lock().unwrap();
+        Self::lookup_locked(&mut st, key, tick)
+    }
+
+    /// Provider-confirmed absence: shrink holes over
+    /// `[start, end)` (coverage becomes complete there).
+    pub fn mark_absent(&self, start: u64, end: u64) {
+        let mut st = self.state.lock().unwrap();
+        for (&rs, r) in st.ranges.range_mut(..) {
+            if rs >= end {
+                break;
+            }
+            if r.end <= start {
+                continue;
+            }
+            let v = r.version;
+            holes_subtract(&mut r.holes, start.max(rs), end.min(r.end));
+            r.version = v + 1;
+        }
+    }
+
+    /// Holes intersecting `[start, end)` (uncovered subranges
+    /// are reported as holes too — conservative completeness).
+    pub fn holes_in(&self, start: u64, end: u64) -> Vec<(u64, u64)> {
+        let st = self.state.lock().unwrap();
+        let mut out = Vec::new();
+        let mut cur = start;
+        for (&rs, r) in st.ranges.range(..end) {
+            if r.end <= cur {
+                continue;
+            }
+            if rs > cur {
+                out.push((cur, rs.min(end)));
+                cur = rs.min(end);
+            }
+            if r.kind == RangeKind::Recoverable {
+                for &(hs, he) in &r.holes {
+                    let (s, e) = (hs.max(cur).max(start), he.min(end));
+                    if s < e {
+                        out.push((s, e));
+                    }
+                }
+            }
+            cur = cur.max(r.end.min(end));
+            if cur >= end {
+                break;
+            }
+        }
+        if cur < end {
+            out.push((cur, end));
+        }
+        out
+    }
+
+    /// SQL completeness guard: Ok only when coverage over
+    /// `[start, end)` is proven complete (no holes, no
+    /// uncovered subranges). Incomplete aggregates must check
+    /// this before computing.
+    pub fn ensure_complete(&self, start: u64, end: u64) -> Result<(), CovError> {
+        let holes = self.holes_in(start, end);
+        if holes.is_empty() {
+            Ok(())
+        } else {
+            Err(CovError::Incomplete(holes))
+        }
+    }
+
+    pub fn pin(&self, key: u64) -> bool {
+        let mut st = self.state.lock().unwrap();
+        match st.items.get_mut(&key) {
+            Some(i) => {
+                i.pinned = true;
+                true
+            }
+            None => false,
+        }
+    }
+
+    pub fn unpin(&self, key: u64) {
+        let mut st = self.state.lock().unwrap();
+        if let Some(i) = st.items.get_mut(&key) {
+            i.pinned = false;
+        }
+    }
+
+    /// Compute an eviction plan bringing total bytes to at most
+    /// `target_bytes`: expired recoverable items first, then by
+    /// (restore_cost asc, last_access asc). Durable and pinned
+    /// items are never planned.
+    pub fn evict_plan(&self, target_bytes: usize, tick: u64) -> EvictionPlan {
+        let st = self.state.lock().unwrap();
+        let mut cands: Vec<(u64, u32, u64, usize, bool)> = Vec::new();
+        for (&k, i) in st.items.iter() {
+            if let ItemClass::Recoverable { restore_cost } = i.class {
+                if i.pinned {
+                    continue;
+                }
+                cands.push((k, restore_cost, i.last_access, i.charge(), i.expired(tick)));
+            }
+        }
+        cands.sort_by(|a, b| {
+            b.4.cmp(&a.4)
+                .then_with(|| a.1.cmp(&b.1))
+                .then_with(|| a.2.cmp(&b.2))
+                .then_with(|| a.0.cmp(&b.0))
+        });
+        let mut freed = 0usize;
+        let mut keys = Vec::new();
+        for (k, _, _, charge, _) in cands {
+            if st.total_bytes - freed <= target_bytes {
+                break;
+            }
+            freed += charge;
+            keys.push(k);
+        }
+        EvictionPlan {
+            keys,
+            freed_bytes: freed,
+        }
+    }
+
+    /// Apply a plan, re-checking eligibility at commit time
+    /// (pinned or reclassified items are skipped). Returns the
+    /// number of items actually evicted.
+    pub fn commit_evict(&self, plan: &EvictionPlan, tick: u64) -> usize {
+        let mut evicted = 0;
+        for &k in &plan.keys {
+            let eligible = {
+                let st = self.state.lock().unwrap();
+                st.items
+                    .get(&k)
+                    .map(|i| matches!(i.class, ItemClass::Recoverable { .. }) && !i.pinned)
+            };
+            if eligible == Some(true) {
+                // delete() re-opens the hole and bumps version.
+                let _ = tick;
+                if self.delete(k) {
+                    evicted += 1;
+                }
+            }
+        }
+        evicted
+    }
+
+    /// Plan + commit in one call.
+    pub fn evict_to_budget(&self, target_bytes: usize, tick: u64) -> usize {
+        let plan = self.evict_plan(target_bytes, tick);
+        self.commit_evict(&plan, tick)
+    }
+
+    /// Coalesced fetch: missing keys are fetched exactly once
+    /// across concurrent callers (in-flight registry); found
+    /// values are cached as recoverable items, upstream-absent
+    /// keys shrink holes. Returns one Lookup per input key, in
+    /// input order.
+    pub fn fetch_many<P: Provider>(&self, keys: &[u64], tick: u64, provider: &P) -> Vec<Lookup> {
+        let unique: Vec<u64> = {
+            let mut seen = HashSet::new();
+            keys.iter().copied().filter(|k| seen.insert(*k)).collect()
+        };
+        loop {
+            let mut missing: Vec<u64> = Vec::new();
+            let mut wait_needed = false;
+            {
+                let mut st = self.state.lock().unwrap();
+                for &k in &unique {
+                    if matches!(Self::lookup_locked(&mut st, k, tick), Lookup::NotCached) {
+                        if st.inflight.contains(&k) {
+                            wait_needed = true;
+                        } else {
+                            st.inflight.insert(k);
+                            missing.push(k);
+                        }
+                    }
+                }
+                if missing.is_empty() {
+                    if wait_needed {
+                        let guard = self.ready.wait(st).unwrap();
+                        drop(guard);
+                        continue;
+                    }
+                    return unique
+                        .iter()
+                        .map(|&k| Self::lookup_locked(&mut st, k, tick))
+                        .collect();
+                }
+            }
+            missing.sort_unstable();
+            let fetched = provider.fetch(&missing);
+            let by_key: HashMap<u64, Option<Vec<u8>>> = fetched.into_iter().collect();
+            {
+                let mut st = self.state.lock().unwrap();
+                for &k in &missing {
+                    st.inflight.remove(&k);
+                    match by_key.get(&k).cloned().flatten() {
+                        Some(v) => {
+                            let charge = v.len() + ITEM_OVERHEAD_BYTES;
+                            let old = st.items.get(&k).map(|i| i.charge()).unwrap_or(0);
+                            st.total_bytes = st.total_bytes - old + charge;
+                            st.items.insert(
+                                k,
+                                Item {
+                                    value: v,
+                                    class: ItemClass::Recoverable { restore_cost: 1 },
+                                    expires_at: 0,
+                                    pinned: false,
+                                    last_access: tick,
+                                },
+                            );
+                            Self::mutate_covering(&mut st, k, |h| {
+                                holes_subtract(h, k, k.saturating_add(1))
+                            });
+                        }
+                        None => {
+                            // Upstream-absent: shrink the hole.
+                            Self::mutate_covering(&mut st, k, |h| {
+                                holes_subtract(h, k, k.saturating_add(1))
+                            });
+                        }
+                    }
+                }
+            }
+            self.ready.notify_all();
+            // Loop to collect hits (and any keys other callers
+            // are still fetching).
+        }
+    }
+
+    /// Deterministic textual snapshot for replay-equality tests.
+    pub fn snapshot_state(&self) -> String {
+        let st = self.state.lock().unwrap();
+        let mut out = String::new();
+        for (&s, r) in &st.ranges {
+            out.push_str(&format!(
+                "R {s}..{} {:?} v{} holes={:?}\n",
+                r.end, r.kind, r.version, r.holes
+            ));
+        }
+        for (&k, i) in &st.items {
+            out.push_str(&format!(
+                "I {k} {:?} exp{} pin{} acc{} len{}\n",
+                i.class,
+                i.expires_at,
+                i.pinned as u8,
+                i.last_access,
+                i.value.len()
+            ));
+        }
+        out.push_str(&format!("T {}", st.total_bytes));
+        out
+    }
+
+    fn serialize_locked(st: &State) -> Vec<u8> {
+        let mut out: Vec<u8> = Vec::new();
+        out.extend_from_slice(&MAGIC);
+        out.extend_from_slice(&FORMAT_VERSION.to_le_bytes());
+        out.extend_from_slice(&(st.ranges.len() as u32).to_le_bytes());
+        out.extend_from_slice(&(st.items.len() as u32).to_le_bytes());
+        out.extend_from_slice(&(st.total_bytes as u64).to_le_bytes());
+        // header pad to HEADER_LEN (zeros between fields above:
+        // 8+4+4+4+8 = 28, pad 4 -> crc at 28..32 computed below)
+        out.resize(HEADER_LEN - 4, 0);
+        for (&s, r) in &st.ranges {
+            out.extend_from_slice(&s.to_le_bytes());
+            out.extend_from_slice(&r.end.to_le_bytes());
+            out.push(match r.kind {
+                RangeKind::Durable => 0,
+                RangeKind::Recoverable => 1,
+            });
+            out.extend_from_slice(&r.version.to_le_bytes());
+            out.extend_from_slice(&(r.holes.len() as u32).to_le_bytes());
+            for &(hs, he) in &r.holes {
+                out.extend_from_slice(&hs.to_le_bytes());
+                out.extend_from_slice(&he.to_le_bytes());
+            }
+        }
+        for (&k, i) in &st.items {
+            out.extend_from_slice(&k.to_le_bytes());
+            match i.class {
+                ItemClass::Durable => {
+                    out.push(0);
+                    out.extend_from_slice(&0u32.to_le_bytes());
+                }
+                ItemClass::Recoverable { restore_cost } => {
+                    out.push(1);
+                    out.extend_from_slice(&restore_cost.to_le_bytes());
+                }
+            }
+            out.extend_from_slice(&i.expires_at.to_le_bytes());
+            out.push(i.pinned as u8);
+            out.extend_from_slice(&i.last_access.to_le_bytes());
+            out.extend_from_slice(&(i.value.len() as u32).to_le_bytes());
+            out.extend_from_slice(&i.value);
+        }
+        let crc = crate::vector::blockwise_store::crc32(&out);
+        out.extend_from_slice(&crc.to_le_bytes());
+        out
+    }
+
+    /// Publish a CRC-checked snapshot (tmp+fsync+rename+dirsync).
+    pub fn persist(&self, path: &Path) -> CovResult<()> {
+        let bytes = {
+            let st = self.state.lock().unwrap();
+            Self::serialize_locked(&st)
+        };
+        let tmp = path.with_extension("tmp");
+        {
+            use std::io::Write;
+            let mut f = std::fs::File::create(&tmp)?;
+            f.write_all(&bytes)?;
+            f.sync_all()?;
+        }
+        std::fs::rename(&tmp, path)?;
+        if let Some(parent) = path.parent() {
+            if !parent.as_os_str().is_empty() {
+                std::fs::File::open(parent)?.sync_all()?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Recover from a persisted snapshot. Corrupt/torn files
+    /// fail closed (`Corrupt`); stray tmps are ignored.
+    pub fn recover(path: &Path, budget_bytes: usize) -> CovResult<Self> {
+        let data = std::fs::read(path)?;
+        let map = Self::parse_snapshot(&data, budget_bytes)?;
+        Ok(map)
+    }
+
+    fn parse_snapshot(data: &[u8], budget_bytes: usize) -> CovResult<Self> {
+        if data.len() < HEADER_LEN + 4 || data[0..8] != MAGIC {
+            return Err(CovError::Corrupt);
+        }
+        let stored = u32::from_le_bytes(
+            data[data.len() - 4..]
+                .try_into()
+                .map_err(|_| CovError::Corrupt)?,
+        );
+        if stored != crate::vector::blockwise_store::crc32(&data[..data.len() - 4]) {
+            return Err(CovError::Corrupt);
+        }
+        let body = &data[..data.len() - 4];
+        let mut pos = 8usize;
+        let mut take = |n: usize| -> CovResult<&[u8]> {
+            let s = body.get(pos..pos + n).ok_or(CovError::Corrupt)?;
+            pos += n;
+            Ok(s)
+        };
+        let version = u32::from_le_bytes(take(4)?.try_into().unwrap());
+        if version != FORMAT_VERSION {
+            return Err(CovError::Corrupt);
+        }
+        let nranges = u32::from_le_bytes(take(4)?.try_into().unwrap()) as usize;
+        let nitems = u32::from_le_bytes(take(4)?.try_into().unwrap()) as usize;
+        let total = u64::from_le_bytes(take(8)?.try_into().unwrap()) as usize;
+        // pos == 28 here, which is exactly where the first range
+        // record starts (header fields end at offset 28).
+        let mut st = State {
+            total_bytes: total,
+            ..State::default()
+        };
+        for _ in 0..nranges {
+            let start = u64::from_le_bytes(take(8)?.try_into().unwrap());
+            let end = u64::from_le_bytes(take(8)?.try_into().unwrap());
+            let kind = match take(1)?[0] {
+                0 => RangeKind::Durable,
+                1 => RangeKind::Recoverable,
+                _ => return Err(CovError::Corrupt),
+            };
+            let version = u64::from_le_bytes(take(8)?.try_into().unwrap());
+            let nholes = u32::from_le_bytes(take(4)?.try_into().unwrap()) as usize;
+            let mut holes = Vec::with_capacity(nholes);
+            for _ in 0..nholes {
+                let hs = u64::from_le_bytes(take(8)?.try_into().unwrap());
+                let he = u64::from_le_bytes(take(8)?.try_into().unwrap());
+                holes.push((hs, he));
+            }
+            st.ranges.insert(
+                start,
+                Range {
+                    end,
+                    kind,
+                    version,
+                    holes,
+                },
+            );
+        }
+        for _ in 0..nitems {
+            let key = u64::from_le_bytes(take(8)?.try_into().unwrap());
+            let class = match take(1)?[0] {
+                0 => {
+                    let _ = take(4)?;
+                    ItemClass::Durable
+                }
+                1 => ItemClass::Recoverable {
+                    restore_cost: u32::from_le_bytes(take(4)?.try_into().unwrap()),
+                },
+                _ => return Err(CovError::Corrupt),
+            };
+            let expires_at = u64::from_le_bytes(take(8)?.try_into().unwrap());
+            let pinned = take(1)?[0] != 0;
+            let last_access = u64::from_le_bytes(take(8)?.try_into().unwrap());
+            let vlen = u32::from_le_bytes(take(4)?.try_into().unwrap()) as usize;
+            let value = take(vlen)?.to_vec();
+            st.items.insert(
+                key,
+                Item {
+                    value,
+                    class,
+                    expires_at,
+                    pinned,
+                    last_access,
+                },
+            );
+        }
+        if pos != body.len() {
+            return Err(CovError::Corrupt);
+        }
+        Ok(Self {
+            budget_bytes,
+            state: Mutex::new(st),
+            ready: Condvar::new(),
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::Arc;
+
+    fn tmp_path(tag: &str) -> std::path::PathBuf {
+        std::env::temp_dir().join(format!(
+            "covmap-{tag}-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ))
+    }
+
+    #[derive(Default)]
+    struct MockProvider {
+        data: std::collections::BTreeMap<u64, Vec<u8>>,
+        calls: Mutex<Vec<Vec<u64>>>,
+        delay_ms: u64,
+    }
+
+    impl Provider for MockProvider {
+        fn fetch(&self, keys: &[u64]) -> Vec<(u64, Option<Vec<u8>>)> {
+            self.calls.lock().unwrap().push(keys.to_vec());
+            if self.delay_ms > 0 {
+                std::thread::sleep(std::time::Duration::from_millis(self.delay_ms));
+            }
+            keys.iter()
+                .map(|&k| (k, self.data.get(&k).cloned()))
+                .collect()
+        }
+    }
+
+    #[test]
+    fn trichotomy_and_ttl() {
+        let m = CoverageMap::new(1 << 20);
+        m.declare_range(0, 100, RangeKind::Durable).unwrap();
+        m.declare_range(100, 200, RangeKind::Recoverable).unwrap();
+        assert_eq!(m.get(50, 1), Lookup::Absent, "durable miss is Absent");
+        assert_eq!(m.get(150, 1), Lookup::NotCached, "hole miss is NotCached");
+        assert_eq!(
+            m.get(500, 1),
+            Lookup::NotCached,
+            "outside ranges is NotCached"
+        );
+        m.put(
+            150,
+            b"v".to_vec(),
+            ItemClass::Recoverable { restore_cost: 1 },
+            10,
+            1,
+        )
+        .unwrap();
+        assert!(matches!(m.get(150, 5), Lookup::Hit(_)));
+        // TTL expiry at tick >= 1+10: miss again, hole re-opened.
+        assert_eq!(m.get(150, 11), Lookup::NotCached);
+        // Provider-confirmed absence shrinks the hole -> Absent.
+        m.mark_absent(150, 151);
+        assert_eq!(m.get(150, 12), Lookup::Absent);
+        // Durable item visible; delete re-opens nothing (durable).
+        m.put(50, b"d".to_vec(), ItemClass::Durable, 0, 1).unwrap();
+        assert!(matches!(m.get(50, 2), Lookup::Hit(_)));
+        assert!(m.delete(50));
+        assert_eq!(m.get(50, 3), Lookup::Absent);
+    }
+
+    #[test]
+    fn completeness_guard() {
+        let m = CoverageMap::new(1 << 20);
+        m.declare_range(0, 100, RangeKind::Durable).unwrap();
+        m.declare_range(100, 200, RangeKind::Recoverable).unwrap();
+        assert!(m.ensure_complete(0, 100).is_ok());
+        let err = m.ensure_complete(50, 150).unwrap_err();
+        match err {
+            CovError::Incomplete(holes) => assert_eq!(holes, vec![(100, 150)]),
+            other => panic!("unexpected error: {other}"),
+        }
+        // Uncovered subrange is incomplete (conservative).
+        assert!(matches!(
+            m.ensure_complete(150, 300),
+            Err(CovError::Incomplete(_))
+        ));
+        m.mark_absent(100, 200);
+        assert!(m.ensure_complete(100, 200).is_ok());
+        // Eviction re-opens a hole and the guard fails again.
+        m.put(
+            150,
+            b"x".to_vec(),
+            ItemClass::Recoverable { restore_cost: 1 },
+            0,
+            1,
+        )
+        .unwrap();
+        assert!(m.ensure_complete(100, 200).is_ok());
+        m.evict_to_budget(0, 2);
+        assert!(m.ensure_complete(100, 200).is_err());
+    }
+
+    #[test]
+    fn transactional_eviction_cost_order_and_pins() {
+        let m = CoverageMap::new(1 << 20);
+        m.declare_range(0, 1000, RangeKind::Recoverable).unwrap();
+        m.put(1, vec![0u8; 100], ItemClass::Durable, 0, 1).unwrap();
+        m.put(
+            2,
+            vec![0u8; 100],
+            ItemClass::Recoverable { restore_cost: 9 },
+            0,
+            1,
+        )
+        .unwrap();
+        m.put(
+            3,
+            vec![0u8; 100],
+            ItemClass::Recoverable { restore_cost: 1 },
+            0,
+            2,
+        )
+        .unwrap();
+        m.put(
+            4,
+            vec![0u8; 100],
+            ItemClass::Recoverable { restore_cost: 1 },
+            0,
+            1,
+        )
+        .unwrap();
+        // Plan: cheap restore first, then older last-access.
+        let plan = m.evict_plan(0, 10);
+        assert_eq!(
+            plan.keys(),
+            &[4, 3, 2],
+            "cost then LRU order, durable excluded"
+        );
+        // Aborted plan (dropped) changes nothing.
+        drop(plan);
+        assert!(matches!(m.get(3, 10), Lookup::Hit(_)));
+        // Pinning between plan and commit protects the item.
+        let plan = m.evict_plan(0, 10);
+        m.pin(3);
+        assert_eq!(m.commit_evict(&plan, 10), 2);
+        assert!(
+            matches!(m.get(3, 11), Lookup::Hit(_)),
+            "pinned survives commit"
+        );
+        assert_eq!(m.get(4, 11), Lookup::NotCached);
+        assert!(
+            matches!(m.get(1, 11), Lookup::Hit(_)),
+            "durable never evicted"
+        );
+    }
+
+    #[test]
+    fn budget_enforced_on_put() {
+        let m = CoverageMap::new(200);
+        m.declare_range(0, 100, RangeKind::Recoverable).unwrap();
+        m.put(
+            1,
+            vec![0u8; 100],
+            ItemClass::Recoverable { restore_cost: 1 },
+            0,
+            1,
+        )
+        .unwrap();
+        assert!(matches!(
+            m.put(
+                2,
+                vec![0u8; 100],
+                ItemClass::Recoverable { restore_cost: 1 },
+                0,
+                1
+            ),
+            Err(CovError::BudgetExceeded)
+        ));
+        m.evict_to_budget(0, 2);
+        m.put(
+            2,
+            vec![0u8; 100],
+            ItemClass::Recoverable { restore_cost: 1 },
+            0,
+            2,
+        )
+        .unwrap();
+    }
+
+    #[test]
+    fn coalesced_fetch_concurrent_single_provider_call_per_key() {
+        let m = Arc::new(CoverageMap::new(1 << 20));
+        m.declare_range(0, 1000, RangeKind::Recoverable).unwrap();
+        let provider = Arc::new(MockProvider {
+            data: (0..50u64).map(|k| (k, vec![k as u8; 16])).collect(),
+            calls: Mutex::new(Vec::new()),
+            delay_ms: 30,
+        });
+        let keys: Vec<u64> = (0..50).collect();
+        let mut handles = Vec::new();
+        for _ in 0..8 {
+            let (m, p, keys) = (m.clone(), provider.clone(), keys.clone());
+            handles.push(std::thread::spawn(move || {
+                let r = m.fetch_many(&keys, 5, &*p);
+                assert!(r.iter().all(|l| matches!(l, Lookup::Hit(_))));
+                r
+            }));
+        }
+        for h in handles {
+            h.join().unwrap();
+        }
+        let calls = provider.calls.lock().unwrap();
+        let fetched: HashSet<u64> = calls.iter().flatten().copied().collect();
+        let total: usize = calls.iter().map(|c| c.len()).sum();
+        assert_eq!(fetched.len(), 50);
+        assert_eq!(total, 50, "each key fetched exactly once across threads");
+    }
+
+    #[derive(Clone, Debug)]
+    enum Op {
+        Declare(u64, u64, RangeKind),
+        Put(u64, u32, u64), // key, value_len_seed, ttl
+        Delete(u64),
+        MarkAbsent(u64, u64),
+        Evict(u64),
+        Get(u64),
+    }
+
+    fn apply(m: &CoverageMap, op: &Op, tick: u64) {
+        match op {
+            Op::Declare(s, e, k) => {
+                let _ = m.declare_range(*s, *e, *k);
+            }
+            Op::Put(k, seed, ttl) => {
+                let class = if k % 3 == 0 {
+                    ItemClass::Durable
+                } else {
+                    ItemClass::Recoverable {
+                        restore_cost: (*seed % 5) + 1,
+                    }
+                };
+                let _ = m.put(*k, vec![*seed as u8; 32], class, *ttl, tick);
+            }
+            Op::Delete(k) => {
+                m.delete(*k);
+            }
+            Op::MarkAbsent(s, e) => m.mark_absent(*s, *e),
+            Op::Evict(target) => {
+                m.evict_to_budget(*target as usize, tick);
+            }
+            Op::Get(k) => {
+                let _ = m.get(*k, tick);
+            }
+        }
+    }
+
+    #[test]
+    fn replay_determinism() {
+        let mut state = 0x1234_5678u64;
+        let mut next = move || {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            state
+        };
+        let mut ops: Vec<Op> = Vec::new();
+        ops.push(Op::Declare(0, 200, RangeKind::Durable));
+        ops.push(Op::Declare(200, 600, RangeKind::Recoverable));
+        for _ in 0..500 {
+            let k = next() % 600;
+            ops.push(match next() % 5 {
+                0 => Op::Put(
+                    k,
+                    (next() % 256) as u32,
+                    if next() % 4 == 0 { 10 } else { 0 },
+                ),
+                1 => Op::Delete(k),
+                2 => Op::MarkAbsent(k, k + 3),
+                3 => Op::Evict(next() % 4096),
+                _ => Op::Get(k),
+            });
+        }
+        let a = CoverageMap::new(1 << 20);
+        for (i, op) in ops.iter().enumerate() {
+            apply(&a, op, i as u64);
+        }
+        let b = CoverageMap::new(1 << 20);
+        for (i, op) in ops.iter().enumerate() {
+            apply(&b, op, i as u64);
+        }
+        assert_eq!(a.snapshot_state(), b.snapshot_state());
+    }
+
+    #[test]
+    fn persistence_roundtrip_and_torn_rejected() {
+        let path = tmp_path("persist");
+        let m = CoverageMap::new(1 << 20);
+        m.declare_range(0, 100, RangeKind::Durable).unwrap();
+        m.declare_range(100, 300, RangeKind::Recoverable).unwrap();
+        m.put(
+            150,
+            b"hello".to_vec(),
+            ItemClass::Recoverable { restore_cost: 2 },
+            0,
+            3,
+        )
+        .unwrap();
+        m.pin(150);
+        m.mark_absent(200, 260);
+        m.persist(&path).unwrap();
+        let r = CoverageMap::recover(&path, 1 << 20).unwrap();
+        assert_eq!(r.snapshot_state(), m.snapshot_state());
+        // Torn snapshot fails closed.
+        let bytes = std::fs::read(&path).unwrap();
+        std::fs::write(&path, &bytes[..bytes.len() / 2]).unwrap();
+        assert!(matches!(
+            CoverageMap::recover(&path, 1 << 20),
+            Err(CovError::Corrupt)
+        ));
+        // Stray tmp from a crashed persist does not affect recovery
+        // of the last good snapshot: rewrite good, add garbage tmp.
+        m.persist(&path).unwrap();
+        let mut tmp = path.clone();
+        tmp.set_extension("tmp");
+        std::fs::write(&tmp, b"garbage").unwrap();
+        assert!(CoverageMap::recover(&path, 1 << 20).is_ok());
+        let _ = std::fs::remove_file(&path);
+        let _ = std::fs::remove_file(&tmp);
+    }
+}

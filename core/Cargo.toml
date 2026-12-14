@@ -69,6 +69,8 @@ simd = ["dep:simsimd"]
 compressed-page-cache = []
 # Experimental PBQ vector index method (external transactional store).
 pbq-index = []
+# Experimental T25 recoverable-range coverage map prototype.
+coverage-map = []
 # Library LZ4 block codec for the compressed tier (lz4_flex, pure Rust).
 # Without this feature the tier uses the in-tree LZ77 baseline codec,
 # which is retained only as an A/B reference, not as a production codec.
