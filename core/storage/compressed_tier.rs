@@ -182,6 +182,9 @@ pub fn decompress_zstd(input: &[u8], expected: usize) -> Option<Vec<u8>> {
 /// Compress with the configured codec: `zstd` when feature
 /// `compressed-page-cache-zstd` is on, else `lz4_flex` when
 /// `compressed-page-cache-lz4` is on, else the LZ77 baseline.
+/// Used by benches/tests; `retain` uses explicit per-codec
+/// calls under the adaptive policy.
+#[allow(dead_code)]
 pub fn compress(input: &[u8]) -> Vec<u8> {
     #[cfg(feature = "compressed-page-cache-zstd")]
     {
@@ -233,6 +236,7 @@ pub type PromotedPage = (Vec<u8>, Option<WalTag>);
 
 /// Per-entry codec tag (values are the `CODEC_*` consts).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[allow(dead_code)] // Baseline variant is constructed only in no-library-codec builds
 pub(crate) enum EntryCodec {
     Baseline,
     Lz4,
@@ -312,9 +316,8 @@ const WARM_BUDGET_DIV: usize = 4;
 const RECODE_WINDOW_RETAINS: u32 = 1024;
 const MAX_COLD_RECODES_PER_WINDOW: u32 = 64;
 
-/// Retain threshold for a page's first demotion.
+/// Retain threshold for a page's first demotion (percent).
 const RETAIN_RATIO_NUM: usize = 85;
-const RETAIN_RATIO_DEN: usize = 100;
 /// Stricter threshold for re-demotion after a recent promotion
 /// (hysteresis against promote/demote thrash).
 const REDEEMOTE_RATIO_NUM: usize = 70;
@@ -522,7 +525,7 @@ impl CompressedTier {
         };
         self.scratch_peak = self.scratch_peak.max(compressed.capacity());
         compressed.shrink_to_fit();
-        let mut charge = compressed.capacity() + ENTRY_OVERHEAD_BYTES;
+        let charge = compressed.capacity() + ENTRY_OVERHEAD_BYTES;
         let ratio_num = if recently {
             REDEEMOTE_RATIO_NUM
         } else {
