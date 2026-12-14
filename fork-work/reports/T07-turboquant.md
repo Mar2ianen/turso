@@ -661,6 +661,35 @@ Still open in slice 2: Archmage/SimSIMD kernel conformance
 (not this crate), ASan/guard-page runs, Kani/Lean contracts,
 mutation testing, Miri on the new conformance paths.
 
+**Slice-2 residuals (`cb859ff277`, 2026-12-14;
+`raw/T07/simd-residuals.log`).** Same i64/f64-oracle harness
+extended to the other production kernels:
+- **SimSIMD** (f32/f64 `dot`/`euclidean`/`cosine` behind the
+  production distance wrappers): 21 lengths × misalignments ×
+  extrema vs f64 oracle — PASS on pinned 1.88. Findings pinned
+  as semantics: simsimd cosine returns *distance* (1−sim;
+  both-zero→0, one-zero→1, matching the Rust fallback);
+  f32 euclidean at 1e30 legitimately overflows to inf in f32
+  intermediates (oracle stays finite — f32 kernel semantics,
+  test uses 1e15 extrema). NaN/Inf policies match IEEE oracle.
+- **Archmage/magetypes backend** (`fp8_dot_lib`,
+  `fp8_dot_int_lib` incl. out-of-contract scalar fallback):
+  PASS vs oracle — executed on rustc **1.95** (simd-lib needs
+  ≥1.89; pinned 1.88 cannot build it, so this is recorded as a
+  1.95 run, not an MSRV-1.88 PASS).
+- **Guard pages**: kernel inputs flush against PROT_NONE
+  pages on both sides (mmap+mprotect) for fp8/int dot128 and
+  arbitrary-length dot — PASS (any over-read would segfault).
+- **Mutation control**: lane-dropping broken kernel (the
+  historical WASM bug shape) is caught by the same oracle
+  comparison — harness sensitivity proven, real kernel agrees.
+- **ASan**: nightly-2026-11-16, `RUSTFLAGS="-Zsanitizer=address"`
+  (cargo `-Zsanitizer` flag no longer exists there), turso_vector_simd
+  8/8 tests PASS, 438 asan symbols verified in the binary.
+  Guard-page + ASan scaled fuzz (50k) run; exhaustive 1.057B
+  under ASan not run (debug+ASan cost) — recorded honestly.
+- **Kani**: not installed — NOT run, recorded open (not a PASS).
+
 A/B vs hand-written (same machine): micro float 9.6 vs 11.3 ns,
 int (prepared) 2.1 vs 2.6 ns; end-to-end scan 4.6 ms — gate
 (≤5% vs hand 4.4 ms) met, quality identical. Hand kernels

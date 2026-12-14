@@ -1,0 +1,11 @@
+=== pinned 1.88: simsimd/guard/mutation ===
+test vector::turboquant::tests::harness_catches_lane_drop_mutation ... ok
+test vector::turboquant::tests::guard_page_kernels_do_not_overread ... ok
+test vector::turboquant::tests::simsimd_kernels_match_oracle ... ok
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 2061 filtered out; finished in 0.00s
+=== rustc 1.95: archmage ===
+test vector::turboquant::tests::archmage_backend_matches_oracle ... ok
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 2066 filtered out; finished in 0.00s
+=== nightly ASan: turso_vector_simd ===
+test result: ok. 8 passed; 0 failed; 2 ignored; 0 measured; 0 filtered out; finished in 0.64s
+asan symbols: 438
