@@ -451,6 +451,22 @@ impl CoverageMap {
         }
     }
 
+    /// Number of live (unexpired) items with keys in
+    /// `[start, end)`. Callers must `ensure_complete` first if
+    /// the count must be exact over a recoverable range.
+    pub fn count_in_range(&self, start: u64, end: u64, tick: u64) -> usize {
+        let mut st = self.state.lock().unwrap();
+        let keys: Vec<u64> = st.items.range(start..end).map(|(k, _)| *k).collect();
+        let mut n = 0;
+        for k in keys {
+            Self::expire_locked(&mut st, k, tick);
+            if st.items.contains_key(&k) {
+                n += 1;
+            }
+        }
+        n
+    }
+
     pub fn pin(&self, key: u64) -> bool {
         let mut st = self.state.lock().unwrap();
         match st.items.get_mut(&key) {
@@ -1137,4 +1153,242 @@ mod tests {
         let _ = std::fs::remove_file(&path);
         let _ = std::fs::remove_file(&tmp);
     }
+}
+
+// ---- SQL aggregate path (feature `coverage-map`) ----
+//
+// One global map backs the cov_* functions. `cov_count` is the
+// guarded aggregate: it refuses to answer over incomplete
+// coverage (returns an Incomplete error naming the holes)
+// instead of silently counting a partial range. Differential
+// on/off comes from the feature gate itself: without
+// `coverage-map` the functions do not exist.
+
+use crate::ext::register_scalar_function;
+use turso_ext::{scalar, ExtensionApi, Value as ExtValue};
+
+const COV_BUDGET_BYTES: usize = 16 * 1024 * 1024;
+
+static COV_MAP: std::sync::OnceLock<Mutex<CoverageMap>> = std::sync::OnceLock::new();
+static COV_MOCK: std::sync::OnceLock<Mutex<BTreeMap<u64, Vec<u8>>>> = std::sync::OnceLock::new();
+
+fn cov_map() -> &'static Mutex<CoverageMap> {
+    COV_MAP.get_or_init(|| Mutex::new(CoverageMap::new(COV_BUDGET_BYTES)))
+}
+
+fn cov_mock() -> &'static Mutex<BTreeMap<u64, Vec<u8>>> {
+    COV_MOCK.get_or_init(|| Mutex::new(BTreeMap::new()))
+}
+
+struct MockGlobalProvider;
+
+impl Provider for MockGlobalProvider {
+    fn fetch(&self, keys: &[u64]) -> Vec<(u64, Option<Vec<u8>>)> {
+        let data = cov_mock().lock().unwrap();
+        keys.iter().map(|&k| (k, data.get(&k).cloned())).collect()
+    }
+}
+
+fn err(msg: String) -> ExtValue {
+    ExtValue::error_with_message(msg)
+}
+
+fn int_arg(args: &[ExtValue], i: usize) -> Option<i64> {
+    args.get(i).and_then(|v| v.to_integer())
+}
+
+pub fn register_extension(ext_api: &mut ExtensionApi) {
+    unsafe {
+        register_scalar_function(
+            ext_api.ctx,
+            c"cov_declare_range".as_ptr(),
+            cov_declare_range,
+            None,
+        );
+        register_scalar_function(ext_api.ctx, c"cov_put".as_ptr(), cov_put, None);
+        register_scalar_function(ext_api.ctx, c"cov_get".as_ptr(), cov_get, None);
+        register_scalar_function(ext_api.ctx, c"cov_state".as_ptr(), cov_state, None);
+        register_scalar_function(
+            ext_api.ctx,
+            c"cov_mark_absent".as_ptr(),
+            cov_mark_absent,
+            None,
+        );
+        register_scalar_function(ext_api.ctx, c"cov_evict_to".as_ptr(), cov_evict_to, None);
+        register_scalar_function(ext_api.ctx, c"cov_ensure".as_ptr(), cov_ensure, None);
+        register_scalar_function(ext_api.ctx, c"cov_count".as_ptr(), cov_count, None);
+        register_scalar_function(ext_api.ctx, c"cov_fetch".as_ptr(), cov_fetch, None);
+        register_scalar_function(ext_api.ctx, c"cov_mock_set".as_ptr(), cov_mock_set, None);
+        register_scalar_function(ext_api.ctx, c"cov_reset".as_ptr(), cov_reset, None);
+    }
+}
+
+#[scalar(name = "cov_declare_range")]
+fn cov_declare_range(args: &[ExtValue]) -> ExtValue {
+    let (Some(start), Some(end), Some(kind)) =
+        (int_arg(args, 0), int_arg(args, 1), int_arg(args, 2))
+    else {
+        return err("cov_declare_range(start,end,kind) expects 3 integers".into());
+    };
+    let kind = match kind {
+        0 => RangeKind::Durable,
+        1 => RangeKind::Recoverable,
+        _ => return err("cov_declare_range kind must be 0 (durable) or 1 (recoverable)".into()),
+    };
+    match cov_map()
+        .lock()
+        .unwrap()
+        .declare_range(start as u64, end as u64, kind)
+    {
+        Ok(version) => ExtValue::from_integer(version as i64),
+        Err(e) => err(format!("cov_declare_range: {e}")),
+    }
+}
+
+#[scalar(name = "cov_put")]
+fn cov_put(args: &[ExtValue]) -> ExtValue {
+    let (Some(id), Some(cls), Some(cost), Some(ttl), Some(tick)) = (
+        int_arg(args, 0),
+        int_arg(args, 2),
+        int_arg(args, 3),
+        int_arg(args, 4),
+        int_arg(args, 5),
+    ) else {
+        return err("cov_put(id, value, class, cost, ttl, tick)".into());
+    };
+    let Some(value) = args.get(1).and_then(|v| v.to_blob()) else {
+        return err("cov_put value must be a blob".into());
+    };
+    let class = match cls {
+        0 => ItemClass::Durable,
+        1 => ItemClass::Recoverable {
+            restore_cost: cost.max(0) as u32,
+        },
+        _ => return err("cov_put class must be 0 (durable) or 1 (recoverable)".into()),
+    };
+    match cov_map().lock().unwrap().put(
+        id as u64,
+        value,
+        class,
+        ttl.max(0) as u64,
+        tick.max(0) as u64,
+    ) {
+        Ok(()) => ExtValue::from_integer(1),
+        Err(e) => err(format!("cov_put: {e}")),
+    }
+}
+
+#[scalar(name = "cov_get")]
+fn cov_get(args: &[ExtValue]) -> ExtValue {
+    let (Some(id), Some(tick)) = (int_arg(args, 0), int_arg(args, 1)) else {
+        return err("cov_get(id, tick)".into());
+    };
+    match cov_map().lock().unwrap().get(id as u64, tick.max(0) as u64) {
+        Lookup::Hit(v) => ExtValue::from_blob(v),
+        _ => ExtValue::null(),
+    }
+}
+
+#[scalar(name = "cov_state")]
+fn cov_state(args: &[ExtValue]) -> ExtValue {
+    let (Some(id), Some(tick)) = (int_arg(args, 0), int_arg(args, 1)) else {
+        return err("cov_state(id, tick)".into());
+    };
+    let code = match cov_map().lock().unwrap().get(id as u64, tick.max(0) as u64) {
+        Lookup::Hit(_) => 0,
+        Lookup::Absent => 1,
+        Lookup::NotCached => 2,
+    };
+    ExtValue::from_integer(code)
+}
+
+#[scalar(name = "cov_mark_absent")]
+fn cov_mark_absent(args: &[ExtValue]) -> ExtValue {
+    let (Some(start), Some(end)) = (int_arg(args, 0), int_arg(args, 1)) else {
+        return err("cov_mark_absent(start, end)".into());
+    };
+    cov_map()
+        .lock()
+        .unwrap()
+        .mark_absent(start as u64, end as u64);
+    ExtValue::from_integer(1)
+}
+
+#[scalar(name = "cov_evict_to")]
+fn cov_evict_to(args: &[ExtValue]) -> ExtValue {
+    let (Some(target), Some(tick)) = (int_arg(args, 0), int_arg(args, 1)) else {
+        return err("cov_evict_to(target_bytes, tick)".into());
+    };
+    let n = cov_map()
+        .lock()
+        .unwrap()
+        .evict_to_budget(target.max(0) as usize, tick.max(0) as u64);
+    ExtValue::from_integer(n as i64)
+}
+
+#[scalar(name = "cov_ensure")]
+fn cov_ensure(args: &[ExtValue]) -> ExtValue {
+    let (Some(start), Some(end)) = (int_arg(args, 0), int_arg(args, 1)) else {
+        return err("cov_ensure(start, end)".into());
+    };
+    match cov_map()
+        .lock()
+        .unwrap()
+        .ensure_complete(start as u64, end as u64)
+    {
+        Ok(()) => ExtValue::from_integer(1),
+        Err(CovError::Incomplete(holes)) => err(format!("incomplete coverage: holes={holes:?}")),
+        Err(e) => err(format!("cov_ensure: {e}")),
+    }
+}
+
+/// Guarded aggregate: exact count over [start,end) or an
+/// Incomplete error naming the holes — never a partial count.
+#[scalar(name = "cov_count")]
+fn cov_count(args: &[ExtValue]) -> ExtValue {
+    let (Some(start), Some(end), Some(tick)) =
+        (int_arg(args, 0), int_arg(args, 1), int_arg(args, 2))
+    else {
+        return err("cov_count(start, end, tick)".into());
+    };
+    let map = cov_map().lock().unwrap();
+    if let Err(CovError::Incomplete(holes)) = map.ensure_complete(start as u64, end as u64) {
+        return err(format!("incomplete coverage: holes={holes:?}"));
+    }
+    ExtValue::from_integer(map.count_in_range(start as u64, end as u64, tick.max(0) as u64) as i64)
+}
+
+#[scalar(name = "cov_fetch")]
+fn cov_fetch(args: &[ExtValue]) -> ExtValue {
+    let (Some(id), Some(tick)) = (int_arg(args, 0), int_arg(args, 1)) else {
+        return err("cov_fetch(id, tick)".into());
+    };
+    let results =
+        cov_map()
+            .lock()
+            .unwrap()
+            .fetch_many(&[id as u64], tick.max(0) as u64, &MockGlobalProvider);
+    match &results[0] {
+        Lookup::Hit(v) => ExtValue::from_blob(v.clone()),
+        _ => ExtValue::null(),
+    }
+}
+
+#[scalar(name = "cov_mock_set")]
+fn cov_mock_set(args: &[ExtValue]) -> ExtValue {
+    let Some(id) = int_arg(args, 0) else {
+        return err("cov_mock_set(id, value)".into());
+    };
+    let Some(value) = args.get(1).and_then(|v| v.to_blob()) else {
+        return err("cov_mock_set value must be a blob".into());
+    };
+    cov_mock().lock().unwrap().insert(id as u64, value);
+    ExtValue::from_integer(1)
+}
+
+#[scalar(name = "cov_reset")]
+fn cov_reset(_args: &[ExtValue]) -> ExtValue {
+    *cov_map().lock().unwrap() = CoverageMap::new(COV_BUDGET_BYTES);
+    cov_mock().lock().unwrap().clear();
+    ExtValue::from_integer(1)
 }

@@ -8632,3 +8632,69 @@ fn test_pbq_vector_persists_across_reopen(tmp_db: TempDatabase) {
     );
     assert_eq!(indexed, scanned, "post-reopen write path stays consistent");
 }
+
+// ---- T25 coverage-map SQL aggregate path (feature `coverage-map`) ----
+
+#[cfg(feature = "coverage-map")]
+#[turso_macros::test]
+fn test_cov_sql_guard_fetch_and_count(tmp_db: TempDatabase) {
+    let conn = tmp_db.connect_limbo();
+    let q1 = |sql: &str| limbo_exec_rows(&conn, &format!("SELECT {sql}"));
+    let qf = |sql: &str| limbo_exec_rows_fallible(&tmp_db, &conn, &format!("SELECT {sql}"));
+
+    q1("cov_reset()");
+    q1("cov_declare_range(0, 1000, 1)"); // recoverable range [0,1000)
+                                         // Partial count must ERROR with holes, never a partial number.
+    let err = qf("cov_count(0, 1000, 1)").unwrap_err().to_string();
+    assert!(
+        err.contains("incomplete coverage"),
+        "expected incomplete error, got: {err}"
+    );
+    // Seed the mock provider for ids 0..100 and put() three items.
+    for id in 0..100i64 {
+        q1(&format!("cov_mock_set({id}, X'AB')"));
+    }
+    q1("cov_put(5, X'01', 1, 1, 0, 1)");
+    q1("cov_put(6, X'02', 1, 1, 0, 1)");
+    assert!(matches!(
+        q1("cov_state(5, 2)")[0][0],
+        rusqlite::types::Value::Integer(0)
+    ));
+    assert!(matches!(
+        q1("cov_state(7, 2)")[0][0],
+        rusqlite::types::Value::Integer(2)
+    ));
+    // Refill every id through the coalesced provider path:
+    // present ids hit, absent ids shrink their holes.
+    for id in 0..1000i64 {
+        q1(&format!("cov_fetch({id}, 3)"));
+    }
+    // Guard now passes; exact count over the completed range.
+    assert_eq!(
+        q1("cov_count(0, 1000, 4)")[0][0],
+        rusqlite::types::Value::Integer(100)
+    );
+    assert_eq!(
+        q1("cov_ensure(0, 1000)")[0][0],
+        rusqlite::types::Value::Integer(1)
+    );
+    // Evict everything recoverable: guard fails again with holes.
+    q1("cov_evict_to(0, 5)");
+    let err = qf("cov_count(0, 1000, 6)").unwrap_err().to_string();
+    assert!(
+        err.contains("incomplete coverage"),
+        "post-evict count must error, got: {err}"
+    );
+    // Durable range: miss is Absent (state 1), count exact.
+    q1("cov_declare_range(2000, 3000, 0)");
+    q1("cov_put(2500, X'FF', 0, 0, 0, 6)");
+    assert!(matches!(
+        q1("cov_state(2501, 6)")[0][0],
+        rusqlite::types::Value::Integer(1)
+    ));
+    assert_eq!(
+        q1("cov_count(2000, 3000, 6)")[0][0],
+        rusqlite::types::Value::Integer(1)
+    );
+    q1("cov_reset()");
+}
