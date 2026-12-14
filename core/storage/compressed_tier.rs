@@ -17,8 +17,10 @@
 //! malformed stream. RAM-only: compressed bytes never reach
 //! disk, so there is no cross-version format constraint.
 
-use crate::alloc::{Vec, VecDeque};
+use crate::alloc::Vec;
 use rustc_hash::FxHashMap as HashMap;
+
+use crate::storage::page_cache::PageCacheKey;
 
 /// Pages are at most 64 KiB in SQLite's format; the 16-bit match
 /// offset covers any single page with room to spare. The baseline
@@ -164,35 +166,61 @@ pub fn decompress(input: &[u8], expected: usize) -> Option<Vec<u8>> {
     }
 }
 
+/// WAL identity `(frame, checkpoint_epoch)` of a source page.
+pub type WalTag = (u64, u32);
+/// Result of a promotion: raw page image plus its WAL identity.
+pub type PromotedPage = (Vec<u8>, Option<WalTag>);
+
 struct TierEntry {
     data: Vec<u8>,
     raw_len: usize,
+    /// Intrusive FIFO links (oldest at head, newest at tail).
+    /// Removal unlinks in O(1), so there are no stale queue
+    /// slots and queue metadata is proportional to live entries.
+    prev: Option<PageCacheKey>,
+    next: Option<PageCacheKey>,
+    /// WAL identity of the source page at retain time
+    /// `(frame, checkpoint_epoch)`, restored on promotion so
+    /// the promoted page keeps its normal WAL-tag semantics.
+    wal_tag: Option<WalTag>,
 }
 
-/// Per-entry accounting overhead (HashMap slot + allocator
-/// rounding) charged against the budget on top of the buffer
-/// capacity, so `bytes()` is an honest memory figure.
-const ENTRY_OVERHEAD_BYTES: usize = 64;
+/// Per-entry accounting overhead (HashMap slot, intrusive
+/// links, generation/tag fields, allocator rounding) charged
+/// against the budget on top of the buffer capacity, so
+/// `bytes()` is an honest memory figure.
+const ENTRY_OVERHEAD_BYTES: usize = 96;
+/// Charged per `recently_promoted` record (key + tick + count
+/// plus HashMap slot), included in `bytes()`.
+const RECENT_OVERHEAD_BYTES: usize = 48;
+/// Hard bound on promotion-recency records; oldest half is
+/// pruned when exceeded, so metadata cannot grow without bound.
+const MAX_RECENTS: usize = 1024;
 
-fn charged(data: &Vec<u8>) -> usize {
-    data.capacity() + ENTRY_OVERHEAD_BYTES
+fn charged(entry: &TierEntry) -> usize {
+    entry.data.capacity() + ENTRY_OVERHEAD_BYTES
 }
 
-/// Bounded compressed-page store. `bytes` tracks the sum of
-/// compressed entry sizes against `budget`.
+/// Bounded compressed-page store. `bytes` tracks entry
+/// charges (buffer capacity + overhead) plus recency-record
+/// charges against `budget`. This is a soft accounting bound
+/// for the tier's own allocations, not a hard RSS cap: the
+/// pager's page-cache limit is itself soft (over-capacity
+/// inserts exist), and transient compression scratch is
+/// reported separately via `metadata()` (`scratch_peak`).
 pub struct CompressedTier {
     budget: usize,
     bytes: usize,
-    entries: HashMap<crate::storage::page_cache::PageCacheKey, TierEntry>,
-    /// FIFO insertion order for budget eviction (front = oldest
-    /// retain; promotions remove their entry). Stale slots (keys
-    /// since invalidated/promoted) are skipped lazily.
-    order: VecDeque<crate::storage::page_cache::PageCacheKey>,
+    entries: HashMap<PageCacheKey, TierEntry>,
+    head: Option<PageCacheKey>,
+    tail: Option<PageCacheKey>,
     tick: u64,
+    scratch_peak: usize,
+    recents_bytes: usize,
     /// (tick, count) of recent promotions per key, for demotion
     /// hysteresis: a page promoted recently must compress better
     /// (ratio < 0.70) to be retained again.
-    recently_promoted: HashMap<crate::storage::page_cache::PageCacheKey, (u64, u32)>,
+    recently_promoted: HashMap<PageCacheKey, (u64, u32)>,
 }
 
 /// Retain threshold for a page's first demotion.
@@ -208,8 +236,11 @@ impl CompressedTier {
             budget,
             bytes: 0,
             entries: HashMap::default(),
-            order: VecDeque::new(),
+            head: None,
+            tail: None,
             tick: 0,
+            scratch_peak: 0,
+            recents_bytes: 0,
             recently_promoted: HashMap::default(),
         }
     }
@@ -222,27 +253,106 @@ impl CompressedTier {
         self.entries.len()
     }
 
+    /// (entries, recents, scratch_peak_bytes): metadata sizes
+    /// for accounting checks. `bytes()` already includes entry
+    /// and recents charges; scratch is transient peak capacity
+    /// of the compression output buffer before shrinking.
+    #[cfg(test)]
+    pub fn metadata(&self) -> (usize, usize, usize) {
+        (
+            self.entries.len(),
+            self.recently_promoted.len(),
+            self.scratch_peak,
+        )
+    }
+
+    /// Resize the byte budget, evicting oldest-retained
+    /// entries (FIFO head) until accounting fits.
+    pub fn set_budget(&mut self, budget: usize) {
+        self.budget = budget;
+        while self.bytes > self.budget {
+            let Some(victim) = self.head else { break };
+            self.detach(victim);
+        }
+    }
+
     fn next_tick(&mut self) -> u64 {
         self.tick += 1;
         self.tick
     }
 
+    /// Remove `key`'s entry, unlink it from the FIFO, and
+    /// refund its charge. Returns the entry if present.
+    fn detach(&mut self, key: PageCacheKey) -> Option<TierEntry> {
+        let entry = self.entries.remove(&key)?;
+        self.bytes -= charged(&entry);
+        match entry.prev {
+            Some(prev) => {
+                if let Some(p) = self.entries.get_mut(&prev) {
+                    p.next = entry.next;
+                }
+            }
+            None => self.head = entry.next,
+        }
+        match entry.next {
+            Some(next) => {
+                if let Some(n) = self.entries.get_mut(&next) {
+                    n.prev = entry.prev;
+                }
+            }
+            None => self.tail = entry.prev,
+        }
+        Some(entry)
+    }
+
+    fn drop_recent(&mut self, key: PageCacheKey) {
+        if self.recently_promoted.remove(&key).is_some() {
+            self.recents_bytes -= RECENT_OVERHEAD_BYTES;
+            self.bytes -= RECENT_OVERHEAD_BYTES;
+        }
+    }
+
+    fn record_recent(&mut self, key: PageCacheKey, tick: u64) {
+        if let Some(rec) = self.recently_promoted.get_mut(&key) {
+            rec.0 = tick;
+            rec.1 += 1;
+            return;
+        }
+        self.recently_promoted.insert(key, (tick, 1));
+        self.recents_bytes += RECENT_OVERHEAD_BYTES;
+        self.bytes += RECENT_OVERHEAD_BYTES;
+        if self.recently_promoted.len() > MAX_RECENTS {
+            // Prune the oldest half by tick (rare, O(n log n)
+            // on a bounded map), keeping metadata bounded.
+            let mut by_tick: Vec<(u64, PageCacheKey)> = self
+                .recently_promoted
+                .iter()
+                .map(|(k, (t, _))| (*t, *k))
+                .collect();
+            by_tick.sort_unstable_by_key(|(t, _)| *t);
+            let drop_n = by_tick.len() - MAX_RECENTS / 2;
+            for (_, k) in by_tick.into_iter().take(drop_n) {
+                self.drop_recent(k);
+            }
+        }
+    }
+
     /// Try to retain `raw` (a full page image) under `key`.
     /// Returns true iff retained. Applies the benefit ratio
     /// gate (with hysteresis) and budget enforcement (FIFO
-    /// eviction of oldest-retained entries). Budget accounting
-    /// charges each entry's post-shrink buffer capacity plus a
-    /// fixed overhead, never the logical length alone.
-    pub fn retain(&mut self, key: crate::storage::page_cache::PageCacheKey, raw: &[u8]) -> bool {
+    /// eviction of oldest-retained entries). `wal_tag` is the
+    /// source page's WAL identity, restored on promotion.
+    pub fn retain(&mut self, key: PageCacheKey, raw: &[u8], wal_tag: Option<WalTag>) -> bool {
         if raw.is_empty() || self.budget == 0 {
             return false;
         }
         let tick = self.next_tick();
         let mut compressed = compress(raw);
+        self.scratch_peak = self.scratch_peak.max(compressed.capacity());
         // Honest accounting: shrink first, then charge the true
         // buffer capacity (plus per-entry overhead), never len.
         compressed.shrink_to_fit();
-        let charge = charged(&compressed);
+        let charge = compressed.capacity() + ENTRY_OVERHEAD_BYTES;
         let (ratio_num, _den) = match self.recently_promoted.get(&key) {
             Some((ptick, _)) if tick.saturating_sub(*ptick) < 1024 => {
                 (REDEEMOTE_RATIO_NUM, RETAIN_RATIO_DEN)
@@ -256,59 +366,60 @@ impl CompressedTier {
         if charge > self.budget {
             return false;
         }
-        if let Some(old) = self.entries.remove(&key) {
-            self.bytes -= charged(&old.data);
-        }
-        // Evict oldest-retained entries (FIFO) until the new one fits.
+        // Supersede any older retain of this key (unlinks its
+        // FIFO slot; the new generation goes to the tail).
+        self.detach(key);
+        // Evict oldest-retained entries (FIFO head) until fit.
         while self.bytes + charge > self.budget {
-            let Some(victim) = self.order.pop_front() else {
-                break;
-            };
-            if let Some(ev) = self.entries.remove(&victim) {
-                self.bytes -= charged(&ev.data);
-            }
+            let Some(victim) = self.head else { break };
+            self.detach(victim);
         }
         if self.bytes + charge > self.budget {
             return false;
         }
-        self.bytes += charge;
-        self.order.push_back(key);
+        let prev = self.tail;
         self.entries.insert(
             key,
             TierEntry {
                 data: compressed,
                 raw_len: raw.len(),
+                prev,
+                next: None,
+                wal_tag,
             },
         );
+        match prev {
+            Some(p) => {
+                if let Some(old_tail) = self.entries.get_mut(&p) {
+                    old_tail.next = Some(key);
+                }
+            }
+            None => self.head = Some(key),
+        }
+        self.tail = Some(key);
+        self.bytes += charge;
+        // A successful (re)demotion consumes the hysteresis record.
+        self.drop_recent(key);
         true
     }
 
     /// Remove and decompress the entry for `key`, if present and
-    /// well-formed. Records the promotion for hysteresis.
-    pub fn promote(&mut self, key: crate::storage::page_cache::PageCacheKey) -> Option<Vec<u8>> {
-        let entry = self.entries.remove(&key)?;
-        self.bytes -= charged(&entry.data);
+    /// well-formed. Records the promotion for hysteresis and
+    /// returns the raw image plus its retained WAL identity.
+    pub fn promote(&mut self, key: PageCacheKey) -> Option<PromotedPage> {
+        let entry = self.detach(key)?;
         let raw = decompress(&entry.data, entry.raw_len)?;
         let tick = self.next_tick();
-        let recents = self.recently_promoted.entry(key).or_insert((tick, 0));
-        recents.0 = tick;
-        recents.1 += 1;
-        if self.recently_promoted.len() > 8192 {
-            self.recently_promoted.clear();
-        }
-        Some(raw)
+        self.record_recent(key, tick);
+        Some((raw, entry.wal_tag))
     }
 
-    pub fn invalidate(&mut self, key: crate::storage::page_cache::PageCacheKey) {
-        if let Some(old) = self.entries.remove(&key) {
-            self.bytes -= charged(&old.data);
-        }
+    pub fn invalidate(&mut self, key: PageCacheKey) {
+        self.detach(key);
+        self.drop_recent(key);
     }
 
-    pub fn invalidate_where<F: Fn(&crate::storage::page_cache::PageCacheKey) -> bool>(
-        &mut self,
-        pred: F,
-    ) {
+    pub fn invalidate_where<F: Fn(&PageCacheKey) -> bool>(&mut self, pred: F) {
         let keys: Vec<_> = self.entries.keys().copied().filter(|k| pred(k)).collect();
         for k in keys {
             self.invalidate(k);
@@ -317,7 +428,10 @@ impl CompressedTier {
 
     pub fn clear_all(&mut self) {
         self.entries.clear();
-        self.order.clear();
+        self.head = None;
+        self.tail = None;
+        self.recently_promoted.clear();
+        self.recents_bytes = 0;
         self.bytes = 0;
     }
 }
@@ -446,5 +560,99 @@ mod tests {
             "patterned page should compress below retain threshold: {}",
             comp.len()
         );
+    }
+
+    fn pat_page(seed: u8, len: usize) -> Vec<u8> {
+        (0..len)
+            .map(|i| seed.wrapping_add((i % 251) as u8))
+            .collect()
+    }
+
+    fn key(id: usize) -> PageCacheKey {
+        PageCacheKey::new(id)
+    }
+
+    #[test]
+    fn fifo_stale_generation_does_not_evict_newer_retain() {
+        // Regression: with a key-only FIFO deque, promoting A
+        // leaves a stale slot; re-retaining A then filling the
+        // budget would evict the NEW A via the stale slot.
+        // Intrusive links must evict B (oldest live) instead.
+        let mut tier = CompressedTier::new(900);
+        let (a, b, c) = (key(2), key(3), key(4));
+        let (pa, pb, pc) = (pat_page(10, 4096), pat_page(20, 4096), pat_page(30, 4096));
+        assert!(tier.retain(a, &pa, None));
+        assert!(tier.retain(b, &pb, None));
+        assert!(tier.promote(a).is_some());
+        assert!(tier.retain(a, &pa, None)); // new generation, tail
+        assert!(tier.retain(c, &pc, None)); // forces one eviction
+        assert!(tier.promote(b).is_none(), "oldest live entry B evicted");
+        assert_eq!(tier.promote(a).unwrap().0, pa, "newer A survives");
+        assert_eq!(tier.promote(c).unwrap().0, pc);
+    }
+
+    #[test]
+    fn wal_tag_roundtrip_through_tier() {
+        let mut tier = CompressedTier::new(1 << 20);
+        let raw = pat_page(7, 4096);
+        assert!(tier.retain(key(9), &raw, Some((42, 3))));
+        let (back, tag) = tier.promote(key(9)).unwrap();
+        assert_eq!(back, raw);
+        assert_eq!(tag, Some((42, 3)));
+    }
+
+    #[test]
+    fn set_budget_evicts_oldest_first() {
+        let mut tier = CompressedTier::new(1 << 20);
+        let (a, b) = (key(2), key(3));
+        assert!(tier.retain(a, &pat_page(10, 4096), None));
+        assert!(tier.retain(b, &pat_page(20, 4096), None));
+        tier.set_budget(500);
+        assert!(tier.bytes() <= 500);
+        assert!(tier.promote(a).is_none(), "oldest evicted first");
+        assert!(tier.promote(b).is_some());
+    }
+
+    fn run_cycles(n: u64) -> (usize, usize, usize) {
+        let budget = 64 * 1024;
+        let mut tier = CompressedTier::new(budget);
+        let pages: Vec<Vec<u8>> = (0..8u8).map(|s| pat_page(10 + s, 512)).collect();
+        for i in 0..n {
+            let k = key(2 + (i % 8) as usize);
+            let raw = &pages[(i % 8) as usize];
+            if i % 2 == 0 {
+                tier.retain(k, raw, None);
+            } else {
+                let _ = tier.promote(k);
+            }
+            if i % 10_000 == 9_999 {
+                assert!(tier.bytes() <= budget, "bytes {} > budget", tier.bytes());
+                let (entries, recents, _) = tier.metadata();
+                assert!(entries <= 8, "entries {entries}");
+                assert!(recents <= MAX_RECENTS, "recents {recents}");
+            }
+        }
+        let (entries, recents, scratch) = tier.metadata();
+        (tier.bytes(), entries + recents, scratch)
+    }
+
+    #[test]
+    fn metadata_bounded_over_promote_demote_cycles() {
+        let (bytes, meta_entries, scratch) = run_cycles(200_000);
+        assert!(bytes <= 64 * 1024);
+        assert!(meta_entries <= 8 + MAX_RECENTS);
+        assert!(scratch > 0, "scratch peak must be tracked");
+    }
+
+    #[test]
+    #[ignore = "long-running: 10M promote/demote metadata-bound probe"]
+    fn metadata_bounded_10m_cycles() {
+        let t0 = std::time::Instant::now();
+        let (bytes, meta_entries, scratch) = run_cycles(10_000_000);
+        eprintln!(
+            "10M cycles: bytes={bytes} meta={meta_entries} scratch_peak={scratch} elapsed={:?}",
+            t0.elapsed()
+        );
+        assert!(bytes <= 64 * 1024);
     }
 }
