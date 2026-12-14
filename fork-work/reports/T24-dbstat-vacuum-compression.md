@@ -475,10 +475,28 @@ rollback leaves manifest generation unchanged, standalone
 SIGKILL CLI test (`raw/T24/persist-pager-crash.log`): killed
 transaction → manifest gen unchanged (227), orphan prepared
 segment tail retained only, DB integrity ok, killed rows
-absent in both on/off modes. Honest scope: write-through
-mirror only — the pager read path still reads the SQLite
-file (source of truth unchanged, default format selection
-untouched); read-through from the mirror is the follow-up.
+absent in both on/off modes.
+
+**Read-through (`6d8c0531a0`, 2026-12-14) closes the read
+side.** `read_page_into` now consults the mirror on cache
+miss: CRC-verified compressed copy served and
+cache-inserted (pending-read dedup like the disk path),
+disk fallback on miss/error, hit/miss counters via
+`persistent_mirror_stats`. Guards: lazy one-time resync
+against DB contents before first mirror use (mirror reads
+suppressed while resync in flight); dirty pages are
+cache-resident so never reach the mirror branch; mirror is
+written only by this pager's commits (single-writer
+assumption under WAL locking, documented). The SIGKILL
+reopen test caught a real panic in this path (resync
+populated the cache between miss-check and mirror insert →
+second-Page assertion in `PageCache::_insert`), fixed with
+a cache re-check + pending dedup; integration test now
+shrinks cache to 1 page and asserts mirror hits > 0 with
+correct results. Crash re-run PASS both modes
+(`raw/T24/persist-readthrough-crash.log`). SQLite file
+remains source of truth and default format selection is
+unchanged (feature+opt-in only).
 
 ## Upstream lag (checked 2026-12-13)
 
