@@ -1,0 +1,15 @@
+=== feature ON (last lines) ===
+┌───────────────────────────────┐
+│ cov_put(5, X'01', 1, 1, 0, 1) │
+├───────────────────────────────┤
+│                             1 │
+└───────────────────────────────┘
+Runtime error: Extension error: incomplete coverage: holes=[(0, 5), (6, 1000)]
+=== feature OFF (last lines) ===
+
+  × no such function: cov_declare_range
+
+  × no such function: cov_put
+
+  × no such function: cov_count
+COVDIFF: PASS
