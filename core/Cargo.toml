@@ -73,6 +73,12 @@ pbq-index = []
 # Without this feature the tier uses the in-tree LZ77 baseline codec,
 # which is retained only as an A/B reference, not as a production codec.
 compressed-page-cache-lz4 = ["compressed-page-cache", "dep:lz4_flex"]
+# Dense-cold tier codec: maintained `zstd` crate (C library via
+# zstd-safe/zstd-sys, BSD-3-Clause). Pure-Rust encoders were
+# evaluated and rejected for the pinned toolchain (zstdx needs
+# rustc 1.89 > pinned 1.88; others are unmaintained/tiny).
+# Takes dispatch precedence over lz4 when both are compiled.
+compressed-page-cache-zstd = ["compressed-page-cache", "dep:zstd"]
 avx512 = []
 # Experimental: safe SIMD backend via archmage+magetypes capability tokens
 # (alternative to the hand-written AVX2 kernels in vector::turboquant).
@@ -173,6 +179,7 @@ lz4_flex = { version = "=0.14.2", optional = true, default-features = false, fea
     "safe-decode",
     "checked-decode",
 ] }
+zstd = { version = "=0.13.6", optional = true, default-features = false }
 magetypes = { version = "=0.9.33", optional = true }
 
 [target.'cfg(not(any(target_family = "wasm", all(target_os = "windows", target_arch = "aarch64"))))'.dependencies]

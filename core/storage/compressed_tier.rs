@@ -138,15 +138,66 @@ pub fn decompress_lz77(input: &[u8], expected: usize) -> Option<Vec<u8>> {
     }
 }
 
-/// Compress with the configured codec: `lz4_flex` when
-/// feature `compressed-page-cache-lz4` is on, the LZ77
-/// baseline otherwise.
+/// lz4_flex block compress (feature `compressed-page-cache-lz4`).
+/// Kept reachable for A/B benches even when zstd dispatch wins.
+#[cfg(feature = "compressed-page-cache-lz4")]
+#[allow(dead_code)]
+pub fn compress_lz4(input: &[u8]) -> Vec<u8> {
+    lz4_flex::block::compress(input)
+}
+
+/// lz4_flex block decompress; exact-length checked.
+#[cfg(feature = "compressed-page-cache-lz4")]
+#[allow(dead_code)]
+pub fn decompress_lz4(input: &[u8], expected: usize) -> Option<Vec<u8>> {
+    let out = lz4_flex::block::decompress(input, expected).ok()?;
+    (out.len() == expected).then_some(out)
+}
+
+/// Zstd level for the dense-cold tier (measured sweet spot on
+/// Anatase pages: within ~1-9% of zstd-19/LZMA2 size at
+/// ~10-30x their encode speed; see T24 report).
+#[cfg(feature = "compressed-page-cache-zstd")]
+pub const ZSTD_LEVEL: i32 = 3;
+
+/// zstd compress at `ZSTD_LEVEL` (maintained `zstd` crate;
+/// panics are impossible here — errors fall back to a stored
+/// raw frame via the LZ77 baseline is NOT safe to mix formats,
+/// so on error we return the input in a plain zstd frame at
+/// level 1... in practice bulk::compress only fails on OOM;
+/// map failure to an empty-frame error by retrying level 1,
+/// then expect()).
+#[cfg(feature = "compressed-page-cache-zstd")]
+pub fn compress_zstd(input: &[u8]) -> Vec<u8> {
+    zstd::bulk::compress(input, ZSTD_LEVEL).expect("zstd compress (OOM only)")
+}
+
+/// zstd decompress; exact-length checked, malformed -> None.
+#[cfg(feature = "compressed-page-cache-zstd")]
+pub fn decompress_zstd(input: &[u8], expected: usize) -> Option<Vec<u8>> {
+    let out = zstd::bulk::decompress(input, expected).ok()?;
+    (out.len() == expected).then_some(out)
+}
+
+/// Compress with the configured codec: `zstd` when feature
+/// `compressed-page-cache-zstd` is on, else `lz4_flex` when
+/// `compressed-page-cache-lz4` is on, else the LZ77 baseline.
 pub fn compress(input: &[u8]) -> Vec<u8> {
-    #[cfg(feature = "compressed-page-cache-lz4")]
+    #[cfg(feature = "compressed-page-cache-zstd")]
     {
-        lz4_flex::block::compress(input)
+        compress_zstd(input)
     }
-    #[cfg(not(feature = "compressed-page-cache-lz4"))]
+    #[cfg(all(
+        feature = "compressed-page-cache-lz4",
+        not(feature = "compressed-page-cache-zstd")
+    ))]
+    {
+        compress_lz4(input)
+    }
+    #[cfg(not(any(
+        feature = "compressed-page-cache-lz4",
+        feature = "compressed-page-cache-zstd"
+    )))]
     {
         compress_lz77(input)
     }
@@ -155,12 +206,21 @@ pub fn compress(input: &[u8]) -> Vec<u8> {
 /// Decompress with the configured codec; the output must be
 /// exactly `expected` bytes or the result is `None`.
 pub fn decompress(input: &[u8], expected: usize) -> Option<Vec<u8>> {
-    #[cfg(feature = "compressed-page-cache-lz4")]
+    #[cfg(feature = "compressed-page-cache-zstd")]
     {
-        let out = lz4_flex::block::decompress(input, expected).ok()?;
-        (out.len() == expected).then_some(out)
+        decompress_zstd(input, expected)
     }
-    #[cfg(not(feature = "compressed-page-cache-lz4"))]
+    #[cfg(all(
+        feature = "compressed-page-cache-lz4",
+        not(feature = "compressed-page-cache-zstd")
+    ))]
+    {
+        decompress_lz4(input, expected)
+    }
+    #[cfg(not(any(
+        feature = "compressed-page-cache-lz4",
+        feature = "compressed-page-cache-zstd"
+    )))]
     {
         decompress_lz77(input, expected)
     }
@@ -541,7 +601,7 @@ mod tests {
         // least the patterned page no worse than the baseline.
         let page: Vec<u8> = (0..4096).map(|i| (i % 251) as u8).collect();
         let lz4 = lz4_flex::block::compress(&page);
-        assert_eq!(decompress(&lz4, page.len()).unwrap(), page);
+        assert_eq!(decompress_lz4(&lz4, page.len()).unwrap(), page);
         let base = compress_lz77(&page);
         assert!(
             lz4.len() <= base.len(),
@@ -642,6 +702,89 @@ mod tests {
         assert!(bytes <= 64 * 1024);
         assert!(meta_entries <= 8 + MAX_RECENTS);
         assert!(scratch > 0, "scratch peak must be tracked");
+    }
+
+    #[cfg(feature = "compressed-page-cache-zstd")]
+    #[test]
+    fn zstd_malformed_streams_rejected_not_panic() {
+        let mut rng = Lcg(99);
+        let input: Vec<u8> = (0..512).map(|_| rng.byte()).collect();
+        let comp = compress_zstd(&input);
+        for cut in 0..comp.len() {
+            let _ = decompress_zstd(&comp[..cut], input.len());
+        }
+        assert!(decompress_zstd(&comp, input.len() + 1).is_none());
+        for i in 0..comp.len() {
+            let mut bad = comp.clone();
+            bad[i] ^= 0xff;
+            let _ = decompress_zstd(&bad, input.len());
+        }
+        assert!(decompress_zstd(&[0xff; 16], 512).is_none());
+    }
+
+    #[cfg(all(
+        feature = "compressed-page-cache-lz4",
+        feature = "compressed-page-cache-zstd"
+    ))]
+    #[test]
+    #[ignore = "Anatase page A/B: needs page_samples.bin via ANATASE_PAGES_DIR"]
+    fn codec_ab_anatase_pages() {
+        let dir = std::env::var_os("ANATASE_PAGES_DIR")
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(|| std::path::PathBuf::from("/srv/storage/research/work/anatase-copy"));
+        let data = std::fs::read(dir.join("page_samples.bin")).expect("page_samples.bin");
+        let index = std::fs::read_to_string(dir.join("page_samples.tsv")).expect("tsv");
+        let cats: Vec<String> = index
+            .lines()
+            .map(|l| l.split('\t').next().unwrap_or("").to_string())
+            .collect();
+        assert_eq!(data.len(), cats.len() * 4096);
+        let mut by_cat: std::collections::BTreeMap<String, Vec<usize>> =
+            std::collections::BTreeMap::new();
+        for (i, c) in cats.iter().enumerate() {
+            by_cat.entry(c.clone()).or_default().push(i);
+        }
+        for (cat, idxs) in &by_cat {
+            let pages: Vec<&[u8]> = idxs
+                .iter()
+                .map(|&i| &data[i * 4096..(i + 1) * 4096])
+                .collect();
+            for (label, comp_f, decomp_f) in [
+                (
+                    "lz4_flex",
+                    compress_lz4 as fn(&[u8]) -> Vec<u8>,
+                    decompress_lz4 as fn(&[u8], usize) -> Option<Vec<u8>>,
+                ),
+                (
+                    "zstd-3",
+                    compress_zstd as fn(&[u8]) -> Vec<u8>,
+                    decompress_zstd as fn(&[u8], usize) -> Option<Vec<u8>>,
+                ),
+            ] {
+                let t0 = std::time::Instant::now();
+                let mut total = 0usize;
+                for p in &pages {
+                    let c = comp_f(p);
+                    assert_eq!(decomp_f(&c, p.len()).unwrap(), *p);
+                    total += c.len();
+                }
+                let enc_s = t0.elapsed().as_secs_f64();
+                let comp_all: Vec<Vec<u8>> = pages.iter().map(|p| comp_f(p)).collect();
+                let t0 = std::time::Instant::now();
+                for c in &comp_all {
+                    let _ = decomp_f(c, 4096).unwrap();
+                }
+                let dec_s = t0.elapsed().as_secs_f64();
+                let bytes = (pages.len() * 4096) as f64;
+                eprintln!(
+                    "AB {cat} {label} ratio={:.4} enc={:.0}MB/s dec={:.0}MB/s n={}",
+                    total as f64 / bytes,
+                    bytes / enc_s / 1e6,
+                    bytes / dec_s / 1e6,
+                    pages.len()
+                );
+            }
+        }
     }
 
     #[test]

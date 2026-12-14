@@ -196,3 +196,11 @@ This project depends on lz4_flex, distributed by Pascal Seitz
 
 * License: licenses/lz4-flex-mit-license.md (MIT License)
 * Homepage: https://github.com/PSeitz/lz4_flex
+
+This project depends on zstd, distributed by Alexandre Bury
+(optional `compressed-page-cache-zstd` feature of turso_core;
+transitively zstd-safe and zstd-sys with the vendored C zstd
+library, all BSD-3-Clause):
+
+* License: licenses/zstd-bsd-license.md (BSD 3-Clause License)
+* Homepage: https://github.com/gyscos/zstd-rs
