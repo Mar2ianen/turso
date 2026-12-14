@@ -36,7 +36,10 @@
 //! over 261k rows, tails read only for the shortlist).
 
 use crate::alloc::Vec;
+use crate::io::{Buffer, Completion, File as IoFile, OpenFlags, IO};
+use crate::sync::Arc;
 use std::path::Path;
+use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
 
 use super::turboquant::{
     dot_mode, extract, fp8_dot, fp8_dot_int_prepared, prepare_int_query, QjlKind, RotationKind,
@@ -97,6 +100,7 @@ pub enum StoreError {
     UnsupportedBlock(u32),
     DimensionMismatch,
     NonFiniteInput,
+    Cancelled,
 }
 
 impl std::fmt::Display for StoreError {
@@ -117,6 +121,7 @@ impl std::fmt::Display for StoreError {
             Self::UnsupportedBlock(k) => {
                 write!(f, "blockwise store block kind {k} unsupported")
             }
+            Self::Cancelled => write!(f, "blockwise store scan cancelled"),
             Self::DimensionMismatch => write!(f, "blockwise store dimension mismatch"),
             Self::NonFiniteInput => write!(f, "blockwise store query must be finite"),
         }
@@ -474,7 +479,7 @@ pub fn write_blockwise_with_ids(
 
 /// Backing storage: owned buffer (`from_bytes`, tests, non-unix
 /// fallback) or a plain file read via `pread` (unix). Reads are
-/// batched/streamed by the scanner (8192-row blocks, 64 KiB tail
+/// batched/streamed by the scanner (8192-row blocks, 32 KiB tail
 /// windows) with bounded buffers — RSS stays O(block), never
 /// O(corpus) or O(file). Cold scans are device-bandwidth bound
 /// (measured: HDD ~62 MB/s sequential; mmap fault-driven scans
@@ -483,6 +488,19 @@ enum Storage {
     Memory(Vec<u8>),
     #[cfg(unix)]
     File(std::fs::File),
+    /// Pager-IO backed file: reads go through the async
+    /// `core::io` completion machinery (batchable, cancellable)
+    /// instead of synchronous `pread`. The `Arc<dyn File>`
+    /// pins the opened generation exactly like an open fd:
+    /// a later atomic rename over the path does not affect us.
+    AsyncFile {
+        io: Arc<dyn IO>,
+        file: Arc<dyn IoFile>,
+    },
+}
+
+fn limbo_to_store(e: crate::LimboError) -> StoreError {
+    StoreError::Io(std::io::Error::other(e.to_string()))
 }
 
 impl Storage {
@@ -491,31 +509,122 @@ impl Storage {
             Storage::Memory(v) => Ok(v.len()),
             #[cfg(unix)]
             Storage::File(f) => Ok(f.metadata()?.len() as usize),
+            Storage::AsyncFile { file, .. } => Ok(file.size().map_err(limbo_to_store)? as usize),
         }
     }
 
     fn read_at(&self, offset: u64, buf: &mut [u8]) -> StoreResult<()> {
+        self.read_at_batch(&mut [(offset, buf)])
+    }
+
+    /// Batched reads: all requests are submitted before any
+    /// wait on the async backend (one completion drain), while
+    /// memory/std-file backends serve them inline. Buffers are
+    /// caller-owned slices (bounded by the scanner's block
+    /// sizes); the async path adds one temporary buffer per
+    /// request of the same bounded size.
+    fn read_at_batch(&self, reqs: &mut [(u64, &mut [u8])]) -> StoreResult<()> {
         match self {
             Storage::Memory(v) => {
-                let start = offset as usize;
-                let end = start.checked_add(buf.len()).ok_or(StoreError::Truncated)?;
-                if end > v.len() {
-                    return Err(StoreError::Truncated);
+                for (offset, buf) in reqs.iter_mut() {
+                    let start = *offset as usize;
+                    let end = start.checked_add(buf.len()).ok_or(StoreError::Truncated)?;
+                    if end > v.len() {
+                        return Err(StoreError::Truncated);
+                    }
+                    buf.copy_from_slice(&v[start..end]);
                 }
-                buf.copy_from_slice(&v[start..end]);
                 Ok(())
             }
             #[cfg(unix)]
             Storage::File(f) => {
                 use std::os::unix::fs::FileExt;
-                f.read_exact_at(buf, offset).map_err(|e| {
-                    if e.kind() == std::io::ErrorKind::UnexpectedEof {
-                        StoreError::Truncated
-                    } else {
-                        StoreError::Io(e)
-                    }
-                })
+                for (offset, buf) in reqs.iter_mut() {
+                    f.read_exact_at(buf, *offset).map_err(|e| {
+                        if e.kind() == std::io::ErrorKind::UnexpectedEof {
+                            StoreError::Truncated
+                        } else {
+                            StoreError::Io(e)
+                        }
+                    })?;
+                }
+                Ok(())
             }
+            Storage::AsyncFile { io, file } => {
+                let mut bufs: Vec<Arc<Buffer>> = Vec::with_capacity(reqs.len());
+                let mut got: Vec<Arc<AtomicI32>> = Vec::with_capacity(reqs.len());
+                let mut completions: Vec<Completion> = Vec::with_capacity(reqs.len());
+                for (offset, buf) in reqs.iter() {
+                    // Not zeroed: the got==len check below gates
+                    // the copy, so stale cached buffer contents
+                    // can never leak into a result; zeroing the
+                    // 1 MiB stage-0 codes buffer per block cost
+                    // ~2 ms/scan in measurement.
+                    let tmp = Arc::new(Buffer::new_temporary(buf.len()));
+                    let got_one = Arc::new(AtomicI32::new(-1));
+                    let got_cb = got_one.clone();
+                    let c = Completion::new_read(tmp.clone(), move |res| {
+                        if let Ok((_, n)) = res {
+                            got_cb.store(n, Ordering::SeqCst);
+                        }
+                        None
+                    });
+                    match file.pread(*offset, c) {
+                        Ok(c) => {
+                            bufs.push(tmp);
+                            got.push(got_one);
+                            completions.push(c);
+                        }
+                        Err(e) => {
+                            // Cancel whatever is already in flight
+                            // and drain so buffers are released
+                            // before returning to the caller.
+                            let _ = io.cancel(&completions);
+                            let _ = io.drain_completions(&completions);
+                            return Err(limbo_to_store(e));
+                        }
+                    }
+                }
+                for c in &completions {
+                    io.wait_for_completion(c.clone()).map_err(limbo_to_store)?;
+                }
+                for (i, (_, buf)) in reqs.iter_mut().enumerate() {
+                    if got[i].load(Ordering::SeqCst) != buf.len() as i32 {
+                        return Err(StoreError::Truncated);
+                    }
+                    buf.copy_from_slice(bufs[i].as_slice());
+                }
+                Ok(())
+            }
+        }
+    }
+}
+
+impl Storage {
+    /// Async-backend fast path for window fills: submit one
+    /// pread and return the filled buffer itself (no staging
+    /// copy into caller memory). `Ok(None)` for other backends,
+    /// which fill caller slices via `read_at`.
+    fn try_read_at_arc(&self, offset: u64, len: usize) -> StoreResult<Option<Arc<Buffer>>> {
+        match self {
+            Storage::AsyncFile { io, file } => {
+                let tmp = Arc::new(Buffer::new_temporary(len));
+                let got = Arc::new(AtomicI32::new(-1));
+                let got_cb = got.clone();
+                let c = Completion::new_read(tmp.clone(), move |res| {
+                    if let Ok((_, n)) = res {
+                        got_cb.store(n, Ordering::SeqCst);
+                    }
+                    None
+                });
+                let c = file.pread(offset, c).map_err(limbo_to_store)?;
+                io.wait_for_completion(c).map_err(limbo_to_store)?;
+                if got.load(Ordering::SeqCst) != len as i32 {
+                    return Err(StoreError::Truncated);
+                }
+                Ok(Some(tmp))
+            }
+            _ => Ok(None),
         }
     }
 }
@@ -547,6 +656,19 @@ impl BlockwiseStore {
 
     pub fn from_bytes(data: Vec<u8>) -> StoreResult<Self> {
         Self::from_storage(Storage::Memory(data))
+    }
+
+    /// Open through the pager async IO backend (`core::io`):
+    /// reads are submitted as completions and can be batched
+    /// and cancelled (see `scan_topk_with_cancel`). The opened
+    /// file is pinned for the store's lifetime: an atomic
+    /// rename over `path` publishes a new generation without
+    /// disturbing this reader.
+    pub fn open_async(io: Arc<dyn IO>, path: &str) -> StoreResult<Self> {
+        let file = io
+            .open_file(path, OpenFlags::ReadOnly, false)
+            .map_err(limbo_to_store)?;
+        Self::from_storage(Storage::AsyncFile { io, file })
     }
 
     fn from_storage(storage: Storage) -> StoreResult<Self> {
@@ -800,9 +922,32 @@ impl BlockwiseStore {
     /// Funnel scan: FP8-head blocked int-dot stage (bounded
     /// memory, streamed block reads), then packed-ADC MSE stages
     /// with prefix-cosine scoring; tail rows are read in id order
-    /// through 64 KiB windows. Returns up to `k` rowids (explicit
+    /// through 32 KiB windows. Returns up to `k` rowids (explicit
     /// ids section when present, else positional indices).
     pub fn scan_topk(&self, query: &[f32], k: usize) -> StoreResult<Vec<u64>> {
+        self.scan_topk_with_cancel(query, k, None)
+    }
+
+    /// Like `scan_topk`, but polls `cancel` between read batches
+    /// and stages: when set, outstanding async reads are
+    /// cancelled/drained and `Err(StoreError::Cancelled)` is
+    /// returned promptly instead of blocking the caller for the
+    /// rest of the scan. Cancellation never observes partial
+    /// results (the scan is all-or-nothing).
+    pub fn scan_topk_with_cancel(
+        &self,
+        query: &[f32],
+        k: usize,
+        cancel: Option<&AtomicBool>,
+    ) -> StoreResult<Vec<u64>> {
+        let cancelled = |cancel: Option<&AtomicBool>| -> StoreResult<()> {
+            if cancel.is_some_and(|c| c.load(Ordering::Relaxed)) {
+                Err(StoreError::Cancelled)
+            } else {
+                Ok(())
+            }
+        };
+        cancelled(cancel)?;
         if query.len() != self.dims {
             return Err(StoreError::DimensionMismatch);
         }
@@ -844,20 +989,33 @@ impl BlockwiseStore {
         let mut shift_buf = vec![0u8; BLOCKED_TOPK * 4];
         let mut normsq_buf = vec![0u8; BLOCKED_TOPK * 4];
         for start in (0..rows).step_by(BLOCKED_TOPK) {
+            cancelled(cancel)?;
             let end = (start + BLOCKED_TOPK).min(rows);
             let cnt = end - start;
-            self.data
-                .read_at(codes_off + (start * hc) as u64, &mut codes_buf[..cnt * hc])?;
-            self.data
-                .read_at(alpha_off + (start * 4) as u64, &mut meta_buf[..cnt * 4])?;
-            self.data
-                .read_at(shift_off + (start * 4) as u64, &mut shift_buf[..cnt * 4])?;
-            self.data
-                .read_at(normsq_off + (start * 4) as u64, &mut normsq_buf[..cnt * 4])?;
+            // Stage-0 block reads: codes (1 MiB) take the
+            // zero-copy arc path on the async backend (a staging
+            // copy measured ~1-2 ms/scan); alpha/shift/normsq go
+            // as one batched submission. Buffers stay bounded.
+            let codes_arc = self
+                .data
+                .try_read_at_arc(codes_off + (start * hc) as u64, cnt * hc)?;
+            if codes_arc.is_none() {
+                self.data
+                    .read_at(codes_off + (start * hc) as u64, &mut codes_buf[..cnt * hc])?;
+            }
+            self.data.read_at_batch(&mut [
+                (alpha_off + (start * 4) as u64, &mut meta_buf[..cnt * 4]),
+                (shift_off + (start * 4) as u64, &mut shift_buf[..cnt * 4]),
+                (normsq_off + (start * 4) as u64, &mut normsq_buf[..cnt * 4]),
+            ])?;
+            let codes_data: &[u8] = match &codes_arc {
+                Some(b) => b.as_slice(),
+                None => &codes_buf[..cnt * hc],
+            };
             blk.clear();
             for li in 0..cnt {
                 let i = start + li;
-                let bytes = &codes_buf[li * hc..(li + 1) * hc];
+                let bytes = &codes_data[li * hc..(li + 1) * hc];
                 let alpha = get_f32(&meta_buf, li * 4);
                 let shift = get_f32(&shift_buf, li * 4);
                 let nsq = get_f32(&normsq_buf, li * 4);
@@ -913,6 +1071,7 @@ impl BlockwiseStore {
         let n_tq = tq_blocks.len();
         let mut seg_start = hc;
         for (ti, &(bidx, desc)) in tq_blocks.iter().enumerate() {
+            cancelled(cancel)?;
             let codec = self.codecs[bidx].as_ref().expect("tq codec built at open");
             let coords = desc.coords as usize;
             let prepared = codec
@@ -932,7 +1091,7 @@ impl BlockwiseStore {
             let nscale = 1.0f32 / (codec.padded_dims() as f32).sqrt();
             let is_last = ti + 1 == n_tq;
             let cut = if is_last { k } else { CUT1.max(k) };
-            // Touch rows in id order through 64 KiB windows:
+            // Touch rows in id order through 32 KiB windows:
             // sequential-ish IO for cold scans instead of random
             // faults (measured cold decomposition in T07).
             let mut order: Vec<usize> = (0..cand.len()).collect();
@@ -990,17 +1149,23 @@ impl BlockwiseStore {
     }
 }
 
-/// 64 KiB windowed reader over the store file: sequential-ish
+/// 32 KiB windowed reader over the store file: sequential-ish
 /// access pattern for sorted candidate rows, bounded memory.
+/// On the async backend the window is held as the filled
+/// `Arc<Buffer>` itself (no 32 KiB staging copy per fill —
+/// measured regression otherwise); other backends fill the
+/// owned Vec directly. Window size measured: 32 KiB beat both
+/// 64 KiB (async p50 10.06 ms) and 256 KiB (10.95 ms) on RU.
 struct WindowReader<'a> {
     store: &'a BlockwiseStore,
     win_start: u64,
     buf: Vec<u8>,
+    arc_buf: Option<Arc<Buffer>>,
     win_len: usize,
     valid: bool,
 }
 
-const WINDOW: usize = 64 * 1024;
+const WINDOW: usize = 32 * 1024;
 
 impl<'a> WindowReader<'a> {
     fn new(store: &'a BlockwiseStore) -> Self {
@@ -1008,6 +1173,7 @@ impl<'a> WindowReader<'a> {
             store,
             win_start: 0,
             buf: vec![0u8; WINDOW],
+            arc_buf: None,
             win_len: 0,
             valid: false,
         }
@@ -1023,9 +1189,19 @@ impl<'a> WindowReader<'a> {
         if !in_win {
             self.win_start = off & !(WINDOW as u64 - 1);
             let want = (WINDOW as u64).min(self.store.len as u64 - self.win_start);
-            self.store
+            match self
+                .store
                 .data
-                .read_at(self.win_start, &mut self.buf[..want as usize])?;
+                .try_read_at_arc(self.win_start, want as usize)?
+            {
+                Some(b) => self.arc_buf = Some(b),
+                None => {
+                    self.arc_buf = None;
+                    self.store
+                        .data
+                        .read_at(self.win_start, &mut self.buf[..want as usize])?;
+                }
+            }
             self.win_len = want as usize;
             self.valid = true;
         }
@@ -1035,7 +1211,11 @@ impl<'a> WindowReader<'a> {
             // tail): read it directly, still bounded by validation.
             return self.store.data.read_at(off, out);
         }
-        out.copy_from_slice(&self.buf[s..s + out.len()]);
+        let data: &[u8] = match &self.arc_buf {
+            Some(b) => &b.as_slice()[..self.win_len],
+            None => &self.buf[..self.win_len],
+        };
+        out.copy_from_slice(&data[s..s + out.len()]);
         Ok(())
     }
 }
@@ -1232,6 +1412,98 @@ mod tests {
             write_blockwise_with_ids(&path, &corpus_b, dims, [4, 3, 3], Some(&ids[..10])),
             Err(StoreError::DimensionMismatch)
         ));
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[cfg(all(unix, feature = "fs"))]
+    #[test]
+    fn async_open_scan_matches_and_pins_generation() {
+        use std::sync::atomic::AtomicBool;
+        let dims = 768usize;
+        let rows = 200usize;
+        let corpus_a = synth(rows, dims, 100);
+        let corpus_b = synth(rows, dims, 200);
+        let ids: Vec<u64> = (0..rows as u64).map(|i| 1_000_000 + i * 7).collect();
+        let path = tmp_path("asyncgen");
+        let path_s = path.to_str().unwrap().to_string();
+        write_blockwise_with_ids(&path, &corpus_a, dims, [4, 3, 3], Some(&ids)).unwrap();
+        let io = crate::sync::Arc::new(crate::io::UnixIO::new().unwrap());
+        let reader = BlockwiseStore::open_async(io.clone(), &path_s).unwrap();
+        let sync_reader = BlockwiseStore::open(&path).unwrap();
+        let q: Vec<f32> = synth(1, dims, 55);
+        let top_async = reader.scan_topk(&q, 10).unwrap();
+        assert_eq!(top_async, sync_reader.scan_topk(&q, 10).unwrap());
+        // Cancellation before start: prompt Cancelled, no partials.
+        let flag = AtomicBool::new(true);
+        assert!(matches!(
+            reader.scan_topk_with_cancel(&q, 10, Some(&flag)),
+            Err(StoreError::Cancelled)
+        ));
+        let flag_off = AtomicBool::new(false);
+        assert_eq!(
+            reader
+                .scan_topk_with_cancel(&q, 10, Some(&flag_off))
+                .unwrap(),
+            top_async
+        );
+        // Gen 2 publishes over the path; the async reader (holding
+        // the opened Arc<dyn File>) stays pinned to generation 1.
+        write_blockwise_with_ids(&path, &corpus_b, dims, [4, 3, 3], Some(&ids)).unwrap();
+        assert_eq!(
+            reader.scan_topk(&q, 10).unwrap(),
+            top_async,
+            "async reader pinned to generation 1"
+        );
+        let reader2 = BlockwiseStore::open_async(io, &path_s).unwrap();
+        assert_ne!(reader2.scan_topk(&q, 10).unwrap().len(), 0);
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn torn_write_rejected_and_stray_tmp_ignored() {
+        // Crash-atomicity at the store level: the write protocol
+        // publishes by rename, so a torn file at the target path
+        // (non-atomic overwrite) must be rejected at open — never
+        // a panic or a silent partial scan — and a stray tmp file
+        // next to a good published generation must not affect it.
+        let dims = 768usize;
+        let rows = 50usize;
+        let corpus = synth(rows, dims, 300);
+        let path = tmp_path("torn");
+        write_blockwise(&path, &corpus, dims, [4, 3, 3]).unwrap();
+        let q: Vec<f32> = synth(1, dims, 55);
+        let good = BlockwiseStore::open(&path)
+            .unwrap()
+            .scan_topk(&q, 5)
+            .unwrap();
+        // Stray tmp from a crashed writer: ignored by readers.
+        let mut tmp_name = path.clone().into_os_string();
+        tmp_name.push(".tmp-99999-0");
+        std::fs::write(&tmp_name, b"partial").unwrap();
+        assert_eq!(
+            BlockwiseStore::open(&path)
+                .unwrap()
+                .scan_topk(&q, 5)
+                .unwrap(),
+            good
+        );
+        // Torn published file: half the bytes -> open errors.
+        let bytes = std::fs::read(&path).unwrap();
+        std::fs::write(&path, &bytes[..bytes.len() / 2]).unwrap();
+        assert!(
+            BlockwiseStore::open(&path).is_err(),
+            "torn file must be rejected at open"
+        );
+        // Corrupted payload byte -> CRC rejects at open.
+        write_blockwise(&path, &corpus, dims, [4, 3, 3]).unwrap();
+        let mut bytes = std::fs::read(&path).unwrap();
+        let mid = bytes.len() / 2;
+        bytes[mid] ^= 0xff;
+        std::fs::write(&path, &bytes).unwrap();
+        assert!(
+            BlockwiseStore::open(&path).is_err(),
+            "corrupt file must be rejected at open"
+        );
         let _ = std::fs::remove_file(&path);
     }
 
@@ -1489,7 +1761,21 @@ mod tests {
         let t0 = std::time::Instant::now();
         let size = write_blockwise(&store_path, &corpus, dims, [4, 3, 3]).unwrap();
         let build_s = t0.elapsed().as_secs_f64();
-        let store = BlockwiseStore::open(&store_path).unwrap();
+        // PBQ_ASYNC=1 measures the pager-IO async read path
+        // (batched completions) instead of the std-file pread.
+        let store = if std::env::var_os("PBQ_ASYNC").is_some_and(|v| v != "0") {
+            #[cfg(all(unix, feature = "fs"))]
+            {
+                let io = crate::sync::Arc::new(crate::io::UnixIO::new().unwrap());
+                BlockwiseStore::open_async(io, store_path.to_str().unwrap()).unwrap()
+            }
+            #[cfg(not(all(unix, feature = "fs")))]
+            {
+                BlockwiseStore::open(&store_path).unwrap()
+            }
+        } else {
+            BlockwiseStore::open(&store_path).unwrap()
+        };
         assert_eq!(store.rows(), rows);
 
         // Cold-cache probe (unix): evict the file's pages from
