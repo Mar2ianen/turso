@@ -883,3 +883,29 @@ p50 ≤ 10 ms both hold. Residual unchanged: WAL-tied publish
 still performs manifest IO in the infallible
 `on_transaction_committed` hook (documented deviation).
 
+**Archmage MSRV-1.88 waiver (`t07-archmage-msrv`, 2026-12-14).**
+Executed probe of the pinned-toolchain question:
+`cargo check -F simd-lib` on rustc 1.88.0 fails at resolve
+time (`archmage@0.9.33 requires rustc 1.89`, same for
+archmage-macros/magetypes), and a version sweep via
+`cargo update --precise` across 0.9.33 → 0.9.0, 0.8.9,
+0.8.0, 0.7.0, 0.5.1, 0.4.0, 0.3.0 shows **every published
+archmage/magetypes release declares `rust-version = "1.89"`**
+in its upstream `Cargo.toml` (magetypes does not exist at
+0.6.1). There is no 1.88-compatible version to pin; lowering
+the declared MSRV by vendoring would be a dishonest claim
+about upstream-tested range. Waiver recorded: `simd-lib`
+stays opt-in/experimental, builds only on ≥1.89 toolchains,
+production default remains the hand-written/`turso_vector_simd`
+path on the pinned 1.88. Re-verified with the waiver:
+production path on 1.88 (`turso_vector_simd` tests +
+turboquant suite, PASS, `raw/T07/archmage-msrv-simd188.log`)
+and the archmage backend itself on rustc 1.95
+(`-F simd-lib` turboquant suite 21/21 PASS incl.
+lib-backend differential tests,
+`raw/T07/archmage-msrv-simd195.log`); probe log
+`raw/T07/archmage-msrv188-waiver.log`. Revisit only if
+upstream lowers MSRV or the workspace toolchain pin bumps
+(owner decision). No code change (worktree experiments
+reverted; pins/lockfile untouched).
+

@@ -1,0 +1,16 @@
+=== archmage MSRV probe 2026-12-14T20:50:29+03:00 ===
+--- pinned 1.88 build attempt ---
+error: rustc 1.88.0 is not supported by the following packages:
+  archmage@0.9.33 requires rustc 1.89
+  archmage-macros@0.9.33 requires rustc 1.89
+  magetypes@0.9.33 requires rustc 1.89
+Either upgrade rustc or select compatible dependency versions with
+`cargo update <name>@<current-ver> --precise <compatible-ver>`
+where `<compatible-ver>` is the latest version supporting rustc 1.88.0
+
+--- version sweep (cargo update --precise, rust-version reported by resolver) ---
+archmage/magetypes 0.9.33..0.9.0, 0.8.9, 0.8.0, 0.7.0, 0.5.1, 0.4.0, 0.3.0: every version reports '(requires Rust 1.89)'
+0.6.1: magetypes does not exist at that version
+--- upstream Cargo.toml (registry src 0.9.33) ---
+/home/arch/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/archmage-0.9.33/Cargo.toml:rust-version = "1.89"
+/home/arch/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/magetypes-0.9.33/Cargo.toml:rust-version = "1.89"
