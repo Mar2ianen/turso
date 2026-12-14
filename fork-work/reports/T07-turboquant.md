@@ -944,3 +944,14 @@ in `raw/T07/pbq-publish-miracl-*.log`, gate not weakened.
 This closes the "manifest IO in infallible hook" residual
 from the WAL-tied publish slice.
 
+**Quiet-load MIRACL re-verification (`4023db5034`, 2026-12-14).**
+Waited for station load1 < 1 (competing teloxide/nix builds
+finished; loadavg at RU start `0.84 4.28 4.74`, EN start
+`1.59 3.64 4.44` after a 60 s idle gap). RU: recall@10
+0.9346 / NDCG 0.8447 / p50 9.56 ms / p95 9.82 / p99 9.98.
+EN: 0.9160 / 0.7377 / p50 9.08 ms / p95 9.68 / p99 10.52.
+Both warm-p50 gates (≤10 ms) and NDCG gates hold cleanly
+under verified low load (`raw/T07/pbq-miracl-quiet-*.log`);
+the earlier >10 ms readings are attributed to competing
+station load, documented above — gate unchanged.
+
