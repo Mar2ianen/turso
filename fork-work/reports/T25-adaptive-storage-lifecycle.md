@@ -205,3 +205,33 @@ PASS (`raw/T25/cov-planner-differential.log`). Limitations
 aggregates undetected), process-global map (cross-process
 sharing still open), guard checks coverage at prepare time
 (no intra-statement TOCTOU tracking).
+
+## Cross-process sharing (`308c70a07a`, 2026-12-14)
+
+File-backed snapshot sharing with `open_shared` /
+`persist_shared` / `refresh_shared`: flock on `<path>.lock`
+held only during open/persist/refresh critical sections;
+publish via per-pid tmp + fsync + atomic rename + dirsync.
+Model is explicit-sync, last-writer-wins (no merge) —
+documented, not transactional multi-writer. Recovery is
+fail-closed: corrupt/torn snapshots error (`Corrupt`) and
+leave in-memory state untouched, never silently empty.
+Snapshot format v2 appends `table_guards` so bindings
+survive sharing; parser accepts v1. SQL surface:
+`cov_share_init(path)` (absorb snapshot into the global
+slot), `cov_share_sync()`, `cov_share_refresh()`. The
+planner guard then enforces completeness in any process
+that initialized from the shared snapshot.
+
+Evidence: unit 9/9 incl. two-map roundtrip (binding
+preserved, refresh visibility, corrupt fail-closed) and
+4-thread concurrent persisters always leaving a parseable
+snapshot (`raw/T25/t25-xproc-unit.log`); cov integration
+3/3; two-process CLI differential PASS
+(`raw/T25/cov-xproc-differential.log`): incomplete synced
+state → fresh process aggregate rejected with named holes;
+peer completes + syncs → fresh process exact count/sum;
+garbage snapshot fails closed at init. Remaining T25
+limitations: no automatic invalidation (refresh is
+explicit), builtin-aggregate detection only, prepare-time
+guard (intra-statement TOCTOU still open).

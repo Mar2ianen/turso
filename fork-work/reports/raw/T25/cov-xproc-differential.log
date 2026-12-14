@@ -1,0 +1,6 @@
+A bind+sync incomplete persisted: PASS
+B cross-process guard rejects incomplete: PASS
+B2 cross-process complete -> exact count 3: PASS
+B2 sum exact 6: PASS
+C corrupt shared fails closed: PASS
+COVXPROCDIFF: PASS
