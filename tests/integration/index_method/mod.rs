@@ -8825,6 +8825,18 @@ fn test_persistent_mirror_writes_and_resyncs(tmp_db: TempDatabase) {
     assert_eq!(pp.generation(), gen_before);
     drop(pp);
 
+    // Read-through: shrink the hot cache to 1 page so reads
+    // miss cache and must consult the mirror (or disk).
+    conn.pragma_update("cache_size", "1").unwrap();
+    let rows = limbo_exec_rows(
+        &conn,
+        "SELECT id, v FROM t WHERE id IN (1, 10, 50, 100, 200) ORDER BY id",
+    );
+    assert_eq!(rows.len(), 5);
+    assert_eq!(rows[1][1], rusqlite::types::Value::Text("updated".into()));
+    let (hits, _misses) = pager.persistent_mirror_stats();
+    assert!(hits > 0, "expected mirror read-through hits, got {hits}");
+
     drop(conn);
     let _ = std::fs::remove_dir_all(&mirror_dir);
     let _ = tmp2;

@@ -1753,6 +1753,12 @@ pub struct Pager {
     persistent_mirror: Mutex<Option<Arc<Mutex<crate::storage::persistent_pages::PersistentPages>>>>,
     #[cfg(feature = "persistent-compressed-pages")]
     persistent_mirror_resynced: AtomicBool,
+    #[cfg(feature = "persistent-compressed-pages")]
+    persistent_mirror_resyncing: AtomicBool,
+    #[cfg(feature = "persistent-compressed-pages")]
+    mirror_hits: AtomicU64,
+    #[cfg(feature = "persistent-compressed-pages")]
+    mirror_misses: AtomicU64,
     /// Counts every `add_dirty` call, monotonically: the dirty-page set
     /// itself cannot tell whether a page was dirtied in a time window,
     /// because spills shrink it.
@@ -2070,6 +2076,12 @@ impl Pager {
             persistent_mirror: Mutex::new(None),
             #[cfg(feature = "persistent-compressed-pages")]
             persistent_mirror_resynced: AtomicBool::new(false),
+            #[cfg(feature = "persistent-compressed-pages")]
+            persistent_mirror_resyncing: AtomicBool::new(false),
+            #[cfg(feature = "persistent-compressed-pages")]
+            mirror_hits: AtomicU64::new(0),
+            #[cfg(feature = "persistent-compressed-pages")]
+            mirror_misses: AtomicU64::new(0),
             pages_dirtied_count: AtomicU64::new(0),
             subjournal: RwLock::new(None),
             savepoints: Arc::new(RwLock::new(Vec::new())),
@@ -3655,6 +3667,74 @@ impl Pager {
         }
     }
 
+    /// Run the one-time mirror resync if it has not run yet.
+    /// While a resync is in flight (by this or another
+    /// thread), mirror reads are suppressed (disk fallback)
+    /// so stale mirror copies can never be served mid-resync.
+    #[cfg(feature = "persistent-compressed-pages")]
+    fn ensure_mirror_resynced(
+        &self,
+        mirror: &Arc<Mutex<crate::storage::persistent_pages::PersistentPages>>,
+    ) {
+        if self.persistent_mirror_resynced.load(Ordering::SeqCst) {
+            return;
+        }
+        if self
+            .persistent_mirror_resyncing
+            .swap(true, Ordering::SeqCst)
+        {
+            return;
+        }
+        self.resync_persistent_mirror(mirror);
+        self.persistent_mirror_resynced
+            .store(true, Ordering::SeqCst);
+        self.persistent_mirror_resyncing
+            .store(false, Ordering::SeqCst);
+    }
+
+    /// Read-through: serve a cache-miss page from the mirror
+    /// when present and CRC-valid (get_page verifies the frame
+    /// CRC). The mirror is written only by this pager's
+    /// commits and resynced against the DB before first use,
+    /// so a hit is at least as current as the last resync;
+    /// external writers while this Database is open are
+    /// excluded by WAL locking, and pages dirtied in this
+    /// transaction are cache-resident (never reach here).
+    /// Misses and errors fall back to the disk read path.
+    #[cfg(feature = "persistent-compressed-pages")]
+    fn try_mirror_read(&self, page_idx: i64) -> Option<PageRef> {
+        let mirror = self.persistent_mirror.lock().clone()?;
+        self.ensure_mirror_resynced(&mirror);
+        if self.persistent_mirror_resyncing.load(Ordering::SeqCst) {
+            self.mirror_misses.fetch_add(1, Ordering::Relaxed);
+            return None;
+        }
+        let bytes = mirror.lock().get_page(page_idx as u64).ok().flatten()?;
+        let page_size = self.get_page_size_unchecked().get() as usize;
+        if bytes.len() != page_size {
+            self.mirror_misses.fetch_add(1, Ordering::Relaxed);
+            return None;
+        }
+        let page = Arc::new(Page::new(page_idx));
+        {
+            let inner = page.get_contents();
+            inner.set_buffer(Arc::new(crate::Buffer::new_temporary(bytes.len())));
+            inner.as_ptr().copy_from_slice(&bytes);
+        }
+        page.set_loaded();
+        self.mirror_hits.fetch_add(1, Ordering::Relaxed);
+        Some(page)
+    }
+
+    /// (mirror hits, mirror misses) for read-through accounting.
+    #[cfg(feature = "persistent-compressed-pages")]
+    pub fn persistent_mirror_stats(&self) -> (u64, u64) {
+        (
+            self.mirror_hits.load(Ordering::Relaxed),
+            self.mirror_misses.load(Ordering::Relaxed),
+        )
+    }
+
     /// Write-through mirror of just-committed dirty pages.
     /// Called from `complete_commit` after the WAL commit is
     /// durable and before transaction state is cleared.
@@ -3669,9 +3749,7 @@ impl Pager {
         if snapshot.is_empty() {
             return;
         }
-        if !self.persistent_mirror_resynced.swap(true, Ordering::SeqCst) {
-            self.resync_persistent_mirror(&mirror);
-        }
+        self.ensure_mirror_resynced(&mirror);
         let mut guard = mirror.lock();
         let mut staged = 0usize;
         for (id, bytes) in snapshot {
@@ -4033,6 +4111,38 @@ impl Pager {
                 }
             }
 
+            // Persistent-page mirror read-through (opt-in):
+            // serve verified committed copies on cache miss.
+            #[cfg(feature = "persistent-compressed-pages")]
+            if let Some(page) = self.try_mirror_read(page_idx) {
+                // The resync inside try_mirror_read (or a
+                // concurrent reader) may already have populated
+                // the cache for this page; serve the resident
+                // copy instead of inserting a second Page.
+                {
+                    let mut cache = self.page_cache.write();
+                    let key = PageCacheKey::new(page_idx as usize);
+                    if let Some(existing) = cache.get(&key)? {
+                        return Ok(IOResult::Done((existing, None)));
+                    }
+                }
+                self.insert_pending_read(
+                    page_idx,
+                    PendingRead {
+                        page: page.clone(),
+                        disk_read: None,
+                    },
+                );
+                match self.cache_insert(page_idx as usize, page.clone())? {
+                    IOResult::Done(()) => {
+                        self.remove_pending_read(page_idx);
+                        return Ok(IOResult::Done((page, None)));
+                    }
+                    IOResult::IO(IOCompletions(spill_c)) => {
+                        io_yield_one!(spill_c);
+                    }
+                }
+            }
             tracing::debug!("read_page(page_idx = {page_idx}) = reading page from disk");
             let (page, c) = self.read_page_no_cache(page_idx, None, false, group)?;
             self.insert_pending_read(
