@@ -1,0 +1,9 @@
+== probe2.db: sqlite=12 rows turso=12 rows
+  MATCH (per-page, all columns incl path)
+== deep4k.db: sqlite=74 rows turso=74 rows
+  MATCH (per-page, all columns incl path)
+== deep.db: sqlite=4885 rows turso=4885 rows
+  MATCH (per-page, all columns incl path)
+== probe512.db: sqlite=41 rows turso=41 rows
+  MATCH (per-page, all columns incl path)
+OVERALL: MATCH

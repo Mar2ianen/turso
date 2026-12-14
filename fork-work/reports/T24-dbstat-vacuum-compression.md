@@ -123,6 +123,23 @@ allocated pages unreachable from any root** (orphans from past
 FTS rebuilds — part of why DROP INDEX freed 22,736 pp vs 19,466
 live). Raw: `reports/raw/T24/dbstat-differential.log`.
 
+**Update (`f2959c8184`, 2026-12-14): the "orphan" hypothesis was
+wrong — it was a dbstat bug.** The walker did not follow
+overflow chains from *interior index* cells. Fixed walker also:
+final overflow page payload = remaining partial bytes (tail
+counts as `unused`), real SQLite `path` semantics (`%03x`
+descent segments per cell index, `%03x+%06x` overflow suffix —
+was a constant "main"), bounds-checked reads everywhere with
+step-bounded freeblock walk, and a streaming cursor (rows
+produced incrementally, memory O(depth + seen) instead of
+materializing all rows). Per-page differential vs SQLite 3.55
+(all columns incl. path) is now **exact** on four fixtures
+(4096/512 B pages, deep trees, long overflow chains; raw in
+`raw/T24/diff_dbstat.py` + `diff2.log`). Anatase reconciles
+*exactly*: 71,883 dbstat rows (FTS-key overflow 22,591 = old
+19,321 + the 3,270 previously "orphaned") + 22,085 freelist
+= 93,968 pages. No orphan pages remain unaccounted.
+
 ## Chunked compression benchmarks (Anatase texts, record-aligned chunks)
 
 Len-prefixed records packed into record-aligned chunks
