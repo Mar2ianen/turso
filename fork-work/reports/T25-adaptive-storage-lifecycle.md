@@ -167,3 +167,41 @@ snapshot-aware GC.
   on T24.1–T24.4 evidence; batched-read IO path from T07 cold lesson).
 - T25 Recoverable ranges + lifecycle policies (Lookup trichotomy,
   holes, provider API, SQL completeness semantics).
+
+## Planner-level guard over ordinary tables (`c58817e3fe`, 2026-12-14)
+
+`cov_bind_table(name, start, end)` declares a recoverable range
+and binds it to a table. At compile time (`compile_cmd`, Root
+origin only, **before** plan-cache lookup so cached plans cannot
+bypass), the guard walks the AST: any aggregate select (builtin
+aggregate functions — count/sum/avg/min/max/total/group_concat/
+string_agg/array_agg, `count(*)`, or GROUP BY; including
+aggregate subqueries in expressions and FROM subqueries) over a
+bound table must find the bound range complete via
+`ensure_complete`. Holes reject the statement with
+`incomplete coverage: holes=[...]` naming exact ranges — no
+execution, no partial count. Non-aggregate reads over bound
+tables and all queries over unbound tables are unaffected.
+Entry points covered: prepare/query/execute (the CLI's
+`query()` path initially bypassed a prepare-only hook — caught
+by the CLI differential, fixed by moving the hook into
+`compile_cmd`).
+
+Deadlock found and fixed during development: the global map
+lock became `parking_lot::ReentrantMutex` because
+`TableScanProvider::fetch` prepares statements while
+`fetch_many` holds the map (provider-refill test hung; fixed,
+plus `CoverageMap::reset()` replacing assignment through the
+guard).
+
+Evidence: integration `test_cov_planner_guard_aggregates`
+(count/GROUP BY/subquery rejected with `(0, 1000)` hole,
+partial coverage rejects naming `(500, 1000)`, complete →
+exact answers, non-aggregate/unbound unaffected) PASS;
+cov suite 3/3 + unit 7/7 (replay/concurrency/crash-snapshot
+tests from prior slices still green); CLI on/off differential
+PASS (`raw/T25/cov-planner-differential.log`). Limitations
+(documented in code): builtin aggregates only (custom/user
+aggregates undetected), process-global map (cross-process
+sharing still open), guard checks coverage at prepare time
+(no intra-statement TOCTOU tracking).

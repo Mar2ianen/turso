@@ -1,0 +1,47 @@
+=== ON ===
+┌─────────────┐
+│ cov_reset() │
+├─────────────┤
+│           1 │
+└─────────────┘
+┌─────────────────────────────────┐
+│ cov_bind_table('msgs', 0, 1000) │
+├─────────────────────────────────┤
+│                               1 │
+└─────────────────────────────────┘
+  × Internal error: incomplete coverage: holes=[(0, 1000)]
+
+┌──────────────────────────┐
+│ cov_mark_absent(0, 1000) │
+├──────────────────────────┤
+│                        1 │
+└──────────────────────────┘
+┌──────────┐
+│ count(*) │
+├──────────┤
+│        3 │
+└──────────┘
+┌─────────┐
+│ sum(id) │
+├─────────┤
+│       6 │
+└─────────┘
+┌────┐
+│ id │
+├────┤
+│  1 │
+│  2 │
+│  3 │
+└────┘
+
+=== OFF (last lines) ===
+  × no such function: cov_bind_table
+
+  × no such table: msgs
+
+incomplete before complete: PASS
+hole named (0, 1000): PASS
+count exact after absent-fill: PASS
+sum exact 6: PASS
+off: no such function: PASS
+COVPLANNERDIFF: PASS
