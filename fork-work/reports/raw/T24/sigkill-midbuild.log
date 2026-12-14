@@ -1,0 +1,6 @@
+drop rc 0 rows [2260410]
+killed mid-build rc=-9
+after kill integrity/count/index_exists: [2260410, 0] tail: ['├──────────┤', '│        0 │', '└──────────┘']
+index present after kill (expect 0 = CREATE rolled back): 0
+recreate rc=0 wall=18.5s nums=[21270, 7596]
+SIGKILLMIDBUILD: PASS

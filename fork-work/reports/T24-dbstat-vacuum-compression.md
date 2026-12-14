@@ -77,6 +77,29 @@ population (peak still includes final-merge working set);
 16384 was the best of {1000, 16384, 65536} measured (5368 vs
 6247/5427 pages). Upstream PR only with owner permission.
 
+**Full-Anatase verification (`2026-12-14`, raw in
+`raw/T24/fts16384-*.log` + scripts).** On a copy of the full
+368 MiB / 93,968-page / 2,260,410-row Anatase DB: DROP+CREATE
+FTS index with batch 16384 took **19.1 s wall, ~419 MiB peak
+child RSS**; page_count unchanged (93,968 — rebuild reuses
+freelist), live FTS pages (dbstat) 22,736 → **17,129**
+(−24.6% vs the shipped index built pre-fix), freelist
+22,085 → 27,692 (the difference is freed live space,
+VACUUM-reclaimable; control rebuild at batch=1000 measured
+freelist 22,148 with live pages at baseline size, confirming
+16384 produces the more compact index). MATCH counts: 7/8
+probes identical; `время` 7,517 → 7,596 (+79, superset, 0
+lost) — all 79 extra docs contain `времён`. Control rebuild
+at batch=1000 with current code also yields 7,596, proving
+the delta is tokenizer drift since the shipped index was
+built (Dec 13), not the batch size; table bytes identical
+(LIKE counts and row count equal). SIGKILL mid-build (kill
+at ~6 s of CREATE): reopen → integrity ok, CREATE rolled
+back atomically (index absent, rows intact), full recreate
+then succeeds with correct MATCH counts (18.5 s). Conclusion:
+16384 verified at full scale (time/RSS/compactness/crash);
+upstream PR remains permission-gated.
+
 ## Text compression experiments (152.1 MB payload, exact record bytes)
 
 | Method | Size | Ratio | Random access |

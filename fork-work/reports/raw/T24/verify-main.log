@@ -1,0 +1,13 @@
+copying...
+[baseline] page_count=93968 freelist=22085 fts_dbstat_pages=22736
+[baseline] MATCH: {'привет': 21270, 'телефон': 7298, 'время': 7517, 'работа': 7720, 'день': 4289, 'спасибо': 10165, 'человек': 6009, 'город': 5243}
+DROP done in 0.4s
+[after-drop] page_count=93968 freelist=44821 fts_dbstat_pages=0
+[after-drop] MATCH: {}
+CREATE rc=0 wall=19.1s child_peak_rss=419MiB err_tail=[]
+[after-recreate] page_count=93968 freelist=27692 fts_dbstat_pages=17129
+[after-recreate] MATCH: {'привет': 21270, 'телефон': 7298, 'время': 7596, 'работа': 7720, 'день': 4289, 'спасибо': 10165, 'человек': 6009, 'город': 5243}
+FAIL: MATCH counts differ
+NOTE freelist grew 22085 -> 27692
+RESULT page_count 93968 -> 93968, freelist 22085 -> 27692 (after-drop 44821), fts_pages 22736 -> 17129
+VERIFY: FAIL
