@@ -9018,6 +9018,64 @@ fn test_cov_planner_guard_aggregates(tmp_db: TempDatabase) {
     q1("cov_reset()");
 }
 
+/// TOCTOU: coverage revoked between prepare and execution
+/// must be caught at execution start (revalidation), not
+/// produce a partial aggregate from the compile-time check.
+#[cfg(feature = "coverage-map")]
+#[turso_macros::test]
+fn test_cov_planner_guard_toctou_revalidation(tmp_db: TempDatabase) {
+    let conn = tmp_db.connect_limbo();
+    conn.execute("CREATE TABLE msgs(id INTEGER PRIMARY KEY, v TEXT)")
+        .unwrap();
+    for id in 0..50i64 {
+        conn.execute(format!("INSERT INTO msgs VALUES ({id}, 'x{id}')"))
+            .unwrap();
+    }
+    let q1 = |sql: &str| limbo_exec_rows(&conn, &format!("SELECT {sql}"));
+    q1("cov_reset()");
+    q1("cov_bind_table('msgs', 0, 1000)");
+    q1("cov_mark_absent(0, 1000)");
+
+    let mut stmt = conn.prepare("SELECT count(*) FROM msgs").unwrap();
+    // Sanity: executes fine while coverage is complete.
+    loop {
+        match stmt.step().unwrap() {
+            turso_core::StepResult::Row => break,
+            turso_core::StepResult::IO => stmt.get_pager().io.step().unwrap(),
+            other => panic!("expected row, got {other:?}"),
+        }
+    }
+    loop {
+        match stmt.step().unwrap() {
+            turso_core::StepResult::Row => {}
+            turso_core::StepResult::IO => stmt.get_pager().io.step().unwrap(),
+            turso_core::StepResult::Done => break,
+            other => panic!("unexpected step result {other:?}"),
+        }
+    }
+    stmt.reset().unwrap();
+
+    // Revoke coverage AFTER prepare: fresh incomplete binding.
+    q1("cov_reset()");
+    q1("cov_bind_table('msgs', 0, 1000)");
+    // Execution must now fail closed instead of returning 50.
+    let err = stmt.step().unwrap_err().to_string();
+    assert!(err.contains("incomplete coverage"), "got: {err}");
+    assert!(err.contains("(0, 1000)"), "got: {err}");
+
+    // Restore completeness: same prepared statement works again.
+    q1("cov_mark_absent(0, 1000)");
+    stmt.reset().unwrap();
+    loop {
+        match stmt.step().unwrap() {
+            turso_core::StepResult::Row => break,
+            turso_core::StepResult::IO => stmt.get_pager().io.step().unwrap(),
+            other => panic!("expected row after restore, got {other:?}"),
+        }
+    }
+    q1("cov_reset()");
+}
+
 // ---- T24.5 persistent-page mirror in pager (feature `persistent-compressed-pages`) ----
 
 #[cfg(feature = "persistent-compressed-pages")]
