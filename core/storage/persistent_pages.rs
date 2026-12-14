@@ -398,6 +398,10 @@ impl PersistentPages {
         self.index.len()
     }
 
+    pub fn page_ids(&self) -> Vec<u64> {
+        self.index.keys().copied().collect()
+    }
+
     /// Stage a page write (compressed per codec policy).
     /// `data.len()` must be <= page_size.
     pub fn put_page(&mut self, page_id: u64, data: &[u8]) -> PersistResult<()> {
