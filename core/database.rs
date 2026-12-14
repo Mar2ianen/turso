@@ -984,13 +984,26 @@ impl Database {
         let db_size = db_file.size()?;
 
         let shared_page_cache = {
-            // The RAM compressed tier is NOT auto-enabled here:
-            // it stays off until the production gate (real-DB
-            // equal-budget measurements, WAL/savepoint
-            // conformance) passes. Explicit configuration via
-            // PageCache::set_compressed_cache_total_budget is
-            // the only enable path; see T24 report.
-            let cache = PageCache::default();
+            // The RAM compressed tier is NOT auto-enabled by
+            // default (production gate pending). For differential
+            // testing it can be turned on via the
+            // TURSO_COMPRESSED_CACHE_TOTAL env var (total soft
+            // budget in bytes, HOT+tier; page size estimated at
+            // the 4 KiB default) when a library codec feature is
+            // compiled in. Unset/invalid = tier disabled.
+            #[allow(unused_mut)]
+            let mut cache = PageCache::default();
+            #[cfg(any(
+                feature = "compressed-page-cache-lz4",
+                feature = "compressed-page-cache-zstd"
+            ))]
+            if let Ok(total_s) = std::env::var("TURSO_COMPRESSED_CACHE_TOTAL") {
+                if let Ok(total) = total_s.parse::<usize>() {
+                    if total > 0 {
+                        cache.set_compressed_cache_total_budget(Some(total), 4096);
+                    }
+                }
+            }
             Arc::new(RwLock::new(cache))
         };
         let syms = SymbolTable::new();

@@ -2822,19 +2822,21 @@ mod tests {
         }
         #[cfg(feature = "compressed-page-cache-lz4")]
         {
-            use crate::storage::compressed_tier::compress_lz77;
+            use crate::storage::compressed_tier::{compress_lz4, compress_lz77};
             let page: Vec<u8> = (0..4096).map(|i| (i % 251) as u8).collect();
             eprintln!(
-                "BENCH codec patterned 4096B: lz77-baseline={} lz4_flex={}",
+                "BENCH codec patterned 4096B: lz77-baseline={} lz4_flex={} dispatch={}",
                 compress_lz77(&page).len(),
+                compress_lz4(&page).len(),
                 crate::storage::compressed_tier::compress(&page).len()
             );
             let text: Vec<u8> = (0..4096)
                 .map(|i| b"the quick brown fox jumps over the lazy dog "[i % 44])
                 .collect();
             eprintln!(
-                "BENCH codec textlike 4096B: lz77-baseline={} lz4_flex={}",
+                "BENCH codec textlike 4096B: lz77-baseline={} lz4_flex={} dispatch={}",
                 compress_lz77(&text).len(),
+                compress_lz4(&text).len(),
                 crate::storage::compressed_tier::compress(&text).len()
             );
         }
