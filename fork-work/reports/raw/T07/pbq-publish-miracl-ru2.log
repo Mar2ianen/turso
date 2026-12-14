@@ -1,0 +1,61 @@
+warning: unexpected `cfg` condition name: `kani`
+   --> vector-simd/src/lib.rs:868:7
+    |
+868 | #[cfg(kani)]
+    |       ^^^^
+    |
+    = help: expected names are: `anodized_discard_specs`, `anodized_panic`, `anodized_print`, `antithesis`, `avx512_unstable`, `docsrs`, `feature`, `loom`, `nightly`, `shuttle`, and `test` and 31 more
+    = help: consider using a Cargo feature instead
+    = help: or consider adding in `Cargo.toml` the `check-cfg` lint config for the lint:
+             [lints.rust]
+             unexpected_cfgs = { level = "warn", check-cfg = ['cfg(kani)'] }
+    = help: or consider adding `println!("cargo::rustc-check-cfg=cfg(kani)");` to the top of the `build.rs`
+    = note: see <https://doc.rust-lang.org/nightly/rustc/check-cfg/cargo-specifics.html> for more information about checking conditional configuration
+    = note: requested on the command line with `-W unexpected-cfgs`
+
+warning: `turso_vector_simd` (lib) generated 1 warning
+warning: variable does not need to be mutable
+   --> core/embedding/mod.rs:566:13
+    |
+566 |         let mut provider = MockProvider::new("v1");
+    |             ----^^^^^^^^
+    |             |
+    |             help: remove this `mut`
+    |
+    = note: `#[warn(unused_mut)]` on by default
+
+warning: variable does not need to be mutable
+   --> core/embedding/mod.rs:587:13
+    |
+587 |         let mut provider = MockProvider::new("v1");
+    |             ----^^^^^^^^
+    |             |
+    |             help: remove this `mut`
+
+warning: variable does not need to be mutable
+   --> core/embedding/mod.rs:636:13
+    |
+636 |         let mut provider = MockProvider::new("v1");
+    |             ----^^^^^^^^
+    |             |
+    |             help: remove this `mut`
+
+warning: unused variable: `store`
+    --> core/vector/blockwise_store.rs:2160:22
+     |
+2160 |         let evict = |store: &BlockwiseStore| {
+     |                      ^^^^^ help: if this is intentional, prefix it with an underscore: `_store`
+     |
+     = note: `#[warn(unused_variables)]` on by default
+
+warning: `turso_core` (lib test) generated 4 warnings (run `cargo fix --lib -p turso_core --tests` to apply 3 suggestions)
+    Finished `release` profile [optimized + debuginfo] target(s) in 4.98s
+     Running unittests lib.rs (/srv/storage/research/cargo-target/release/deps/turso_core-03f4b4b18f8660cb)
+
+running 1 test
+test vector::blockwise_store::tests::blockwise_miracl_eval has been running for over 60 seconds
+STORE tq3tail file=106602544 B (408.0 B/row incl header/footer) build=7.8s rows=261280 recall@10=0.9346 ndcg@10=0.8447 scan p50=10.59 ms p95=11.39 ms p99=13.01 ms cold_first=1381.15 ms RSS=4284 MiB
+test vector::blockwise_store::tests::blockwise_miracl_eval ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 2065 filtered out; finished in 72.59s
+

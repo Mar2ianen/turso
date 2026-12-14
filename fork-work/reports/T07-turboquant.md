@@ -909,3 +909,38 @@ upstream lowers MSRV or the workspace toolchain pin bumps
 (owner decision). No code change (worktree experiments
 reverted; pins/lockfile untouched).
 
+**Deferred manifest publish (`4023db5034`, 2026-12-14).**
+`on_transaction_committed` no longer panics on manifest IO
+failure. `TxPbqStore::publish` now borrows `PreparedCommit`
+(idempotent per generation: manifest rewrite + state update
+only after durable flip; gc failure still retry-safe), so
+the hook keeps the generation pending on error, logs, and
+sets `publish_failed`. Reads keep serving committed rows via
+the staged-delta overlay (delta clears only on successful
+publish); the next write retries publish before staging new
+work and fails closed with a propagated error if IO still
+fails. Rollback-republish failure poisons the in-process
+store (all entry points fail closed until reopen, where the
+load-time rebuild check heals) instead of `expect()`;
+savepoint re-prepare failure logs and defers. Stage-hook
+retry is gated to cursors that wrote this statement (stage
+also runs on read-cursor close — caught by the new test).
+Evidence: store fault-injection unit test (directory
+squatting `manifest.tmp-<pid>`: publish Err → old gen →
+retry lands gen 2 → re-publish idempotent); cursor
+integration `test_pbq_vector_publish_failure_defers_and_retries`
+(blocked autocommit succeeds without panic, manifest gen
+unchanged, row searchable via overlay, next write while
+blocked errors fail-closed with no partial row, obstacle
+cleared → retry lands and gen advances); pbq suite 5/5
+integration + 13/13 unit; SIGKILL CLI PASS (manifest gen
+unchanged, indexed == scanned,
+`raw/T07/pbq-publish-sigkill.log`). MIRACL NDCG unchanged
+(RU 0.8447 / EN 0.7377 in all runs). Warm p50 under station
+load average ~5.8 (unrelated teloxide/nix builds running):
+RU 10.74 / 10.59 / 9.75 ms across three runs, EN 10.00 ms —
+quietest run within the ≤10 ms gate; load noise documented
+in `raw/T07/pbq-publish-miracl-*.log`, gate not weakened.
+This closes the "manifest IO in infallible hook" residual
+from the WAL-tied publish slice.
+
