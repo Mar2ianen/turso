@@ -8868,3 +8868,90 @@ fn test_cov_table_scan_provider_refill(tmp_db: TempDatabase) {
     );
     q1("cov_reset()");
 }
+
+// ---- T24.5 persistent-page mirror in pager (feature `persistent-compressed-pages`) ----
+
+#[cfg(feature = "persistent-compressed-pages")]
+#[turso_macros::test]
+fn test_persistent_mirror_writes_and_resyncs(tmp_db: TempDatabase) {
+    use turso_core::storage::persistent_pages::PersistentPages;
+    use turso_core::IOExt;
+
+    let mirror_dir = std::env::temp_dir().join(format!(
+        "pcmirror-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    let mirror_static: &'static str =
+        Box::leak(mirror_dir.to_str().unwrap().to_string().into_boxed_str());
+    // Fresh unique DB path: Database::open caches instances by
+    // path, so reusing tmp_db.path would return the macro's
+    // Database (built without our opts).
+    let db_path = std::env::temp_dir().join(format!(
+        "pcpager-{}-{}.db",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    let mut opts = turso_core::DatabaseOpts::default();
+    opts.persistent_pages_dir = Some(mirror_static);
+
+    let tmp2 = TempDatabase::builder()
+        .with_db_path(&db_path)
+        .with_opts(opts)
+        .build();
+    let conn = tmp2.connect_limbo();
+    conn.execute("CREATE TABLE t(id INTEGER PRIMARY KEY, v TEXT)")
+        .unwrap();
+    for i in 1..=200i64 {
+        conn.execute(format!(
+            "INSERT INTO t VALUES ({i}, '{}')",
+            "x".repeat((i % 50) as usize + 10)
+        ))
+        .unwrap();
+    }
+    conn.execute("UPDATE t SET v = 'updated' WHERE id = 10")
+        .unwrap();
+    conn.execute("DELETE FROM t WHERE id = 11").unwrap();
+
+    // Mirror has the committed pages and matches the DB page 2.
+    let pager = conn.get_pager();
+    let mirrored = pager
+        .persistent_mirror_page(2)
+        .expect("mirror page 2 present after commits");
+    let (page_ref, completion) = pager.io.block(|| pager.read_page(2)).unwrap();
+    if let Some(c) = completion {
+        pager.io.wait_for_completion(c).unwrap();
+    }
+    let db_bytes = page_ref.get_contents().as_ptr().to_vec();
+    assert_eq!(
+        mirrored, db_bytes,
+        "mirror page equals DB page at commit points"
+    );
+
+    // Reopen the mirror standalone: generation persisted.
+    let gen_before = {
+        let pp = PersistentPages::open(&mirror_dir, db_bytes.len()).unwrap();
+        assert!(pp.live_pages() > 0);
+        pp.generation()
+    };
+    assert!(gen_before > 0);
+
+    // Rollback does not leak into the mirror.
+    conn.execute("BEGIN").unwrap();
+    conn.execute("INSERT INTO t VALUES (9999, 'rolled')")
+        .unwrap();
+    conn.execute("ROLLBACK").unwrap();
+    let pp = PersistentPages::open(&mirror_dir, db_bytes.len()).unwrap();
+    assert_eq!(pp.generation(), gen_before);
+    drop(pp);
+
+    drop(conn);
+    let _ = std::fs::remove_dir_all(&mirror_dir);
+    let _ = tmp2;
+}

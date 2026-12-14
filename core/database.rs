@@ -82,6 +82,11 @@ pub struct DatabaseOpts {
     pub enable_experimental_mvcc_passive_checkpoint: bool,
     pub unsafe_testing: bool,
     pub(crate) enable_load_extension: bool,
+    /// Opt-in T24.5 persistent compressed-page mirror directory
+    /// (feature `persistent-compressed-pages`). `&'static str`
+    /// keeps `DatabaseOpts: Copy`. Ignored when the feature is
+    /// off or encryption is enabled.
+    pub persistent_pages_dir: Option<&'static str>,
 }
 
 impl DatabaseOpts {
@@ -3583,6 +3588,26 @@ impl Database {
         )?;
         pager.set_authenticated_header(header)?;
         pager.enable_encryption(self.opts.enable_encryption);
+        #[cfg(feature = "persistent-compressed-pages")]
+        if !self.opts.enable_encryption {
+            // Opts field wins; TURSO_PERSISTENT_PAGES_DIR env is
+            // the CLI/test fallback (same opt-in semantics).
+            let dir_opt: Option<String> = self
+                .opts
+                .persistent_pages_dir
+                .map(|s| s.to_string())
+                .or_else(|| std::env::var("TURSO_PERSISTENT_PAGES_DIR").ok());
+            if let Some(dir) = dir_opt {
+                let page_size = pager.get_page_size_unchecked().get() as usize;
+                if let Err(e) =
+                    pager.enable_persistent_mirror(std::path::Path::new(&dir), page_size)
+                {
+                    tracing::error!(
+                        "persistent-page mirror disabled (enable failed, DB unaffected): {e}"
+                    );
+                }
+            }
+        }
         if self.initialized() {
             self.buffer_pool
                 .finalize_with_page_size(pager.get_page_size_unchecked().get() as usize)?;

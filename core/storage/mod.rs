@@ -35,7 +35,7 @@ pub(crate) mod page_transform;
 pub(crate) mod pager;
 #[cfg(feature = "persistent-compressed-pages")]
 #[allow(dead_code)] // prototype: pager integration is a later slice
-pub(crate) mod persistent_pages;
+pub mod persistent_pages;
 #[cfg(host_shared_wal)]
 #[allow(dead_code)]
 pub(crate) mod shared_wal_coordination;

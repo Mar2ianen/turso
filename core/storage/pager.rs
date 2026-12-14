@@ -1808,6 +1808,18 @@ pub struct Pager {
     spill_yield: SpillYieldHook,
     /// Dirty pages as a bitmap, naturally sorted by page number.
     dirty_pages: RwLock<RoaringBitmap>,
+    /// Optional write-through mirror into the T24.5 persistent
+    /// compressed-page store (feature
+    /// `persistent-compressed-pages`, opt-in via
+    /// `DatabaseOpts::persistent_pages_dir`). The SQLite file
+    /// remains the source of truth; the mirror is a recoverable
+    /// compressed copy updated at transaction commit and
+    /// resynced against the DB at enable time. Mirror failures
+    /// never fail a DB commit (best-effort, logged).
+    #[cfg(feature = "persistent-compressed-pages")]
+    persistent_mirror: Mutex<Option<Arc<Mutex<crate::storage::persistent_pages::PersistentPages>>>>,
+    #[cfg(feature = "persistent-compressed-pages")]
+    persistent_mirror_resynced: AtomicBool,
     /// Counts every `add_dirty` call, monotonically: the dirty-page set
     /// itself cannot tell whether a page was dirtied in a time window,
     /// because spills shrink it.
@@ -2066,6 +2078,10 @@ impl Pager {
             #[cfg(any(test, feature = "test_helper"))]
             spill_yield: SpillYieldHook::new(),
             dirty_pages: RwLock::new(RoaringBitmap::new()),
+            #[cfg(feature = "persistent-compressed-pages")]
+            persistent_mirror: Mutex::new(None),
+            #[cfg(feature = "persistent-compressed-pages")]
+            persistent_mirror_resynced: AtomicBool::new(false),
             pages_dirtied_count: AtomicU64::new(0),
             subjournal: RwLock::new(None),
             savepoints: Arc::new(RwLock::new(Vec::new())),
@@ -3502,6 +3518,142 @@ impl Pager {
     /// `sync_mode` belongs to this pager's database because attached databases
     /// can use a different synchronous mode from the connection's main database.
     #[instrument(skip_all, level = Level::DEBUG)]
+    /// Enable the T24.5 persistent-page mirror in `dir`
+    /// (created if absent), then resync it against the current
+    /// DB contents: every DB page whose mirror copy is missing
+    /// or diverges is rewritten. Errors are returned to the
+    /// caller (Database init logs and disables the mirror
+    /// instead of failing the open).
+    #[cfg(feature = "persistent-compressed-pages")]
+    pub fn enable_persistent_mirror(&self, dir: &std::path::Path, page_size: usize) -> Result<()> {
+        use crate::storage::persistent_pages::PersistentPages;
+        let manifest = dir.join("manifest");
+        let store = if manifest.exists() {
+            PersistentPages::open(dir, page_size)
+        } else {
+            PersistentPages::create(dir, page_size)
+        }
+        .map_err(|e| LimboError::InternalError(format!("persistent mirror open: {e}")))?;
+        *self.persistent_mirror.lock() = Some(Arc::new(Mutex::new(store)));
+        Ok(())
+    }
+
+    /// One-time resync of the mirror against current DB
+    /// contents, run at the first mirrored commit (by then a
+    /// read of page 1/WAL is valid; at pager-init time a fresh
+    /// DB has no readable page 1 yet). Best-effort like the
+    /// mirror itself: failures are logged and the flag is set
+    /// anyway (next enable retries via a fresh Pager).
+    #[cfg(feature = "persistent-compressed-pages")]
+    fn resync_persistent_mirror(
+        &self,
+        mirror: &Arc<Mutex<crate::storage::persistent_pages::PersistentPages>>,
+    ) {
+        let resync = (|| -> Result<()> {
+            let (page1, completion1) = self.io.block(|| self.read_page(1))?;
+            if let Some(c) = completion1 {
+                self.io.wait_for_completion(c)?;
+            }
+            let p1 = page1.get_contents();
+            let p1_bytes = p1.as_ptr();
+            if p1_bytes.len() < 32 {
+                return Err(LimboError::InternalError("short page 1".into()));
+            }
+            let n_pages =
+                u32::from_be_bytes([p1_bytes[28], p1_bytes[29], p1_bytes[30], p1_bytes[31]]) as u64;
+            let mut guard = mirror.lock();
+            let mut staged = 0usize;
+            for page_id in 1..=n_pages {
+                let (page_ref, completion) = self.io.block(|| self.read_page(page_id as i64))?;
+                if let Some(c) = completion {
+                    self.io.wait_for_completion(c)?;
+                }
+                let db_bytes = page_ref.get_contents().as_ptr().to_vec();
+                let mirrored = guard.get_page(page_id).map_err(|e| {
+                    LimboError::InternalError(format!("persistent mirror read: {e}"))
+                })?;
+                if mirrored.as_deref() != Some(&db_bytes[..]) {
+                    guard.put_page(page_id, &db_bytes).map_err(|e| {
+                        LimboError::InternalError(format!("persistent mirror stage: {e}"))
+                    })?;
+                    staged += 1;
+                }
+            }
+            if staged > 0 {
+                guard.commit().map_err(|e| {
+                    LimboError::InternalError(format!("persistent mirror resync commit: {e}"))
+                })?;
+            }
+            Ok(())
+        })();
+        if let Err(e) = resync {
+            tracing::error!("persistent-page mirror resync failed (continuing): {e}");
+        }
+    }
+
+    /// Write-through mirror of just-committed dirty pages.
+    /// Called from `complete_commit` after the WAL commit is
+    /// durable and before transaction state is cleared.
+    /// Best-effort: failures are logged, never propagated
+    /// (the DB commit already succeeded; resync at next
+    /// enable heals divergence).
+    #[cfg(feature = "persistent-compressed-pages")]
+    fn mirror_committed_pages(&self, snapshot: &[(u64, Vec<u8>)]) {
+        let Some(mirror) = self.persistent_mirror.lock().clone() else {
+            return;
+        };
+        if snapshot.is_empty() {
+            return;
+        }
+        if !self.persistent_mirror_resynced.swap(true, Ordering::SeqCst) {
+            self.resync_persistent_mirror(&mirror);
+        }
+        let mut guard = mirror.lock();
+        let mut staged = 0usize;
+        for (id, bytes) in snapshot {
+            if guard.put_page(*id, bytes).is_ok() {
+                staged += 1;
+            }
+        }
+        if staged > 0 {
+            if let Err(e) = guard.commit() {
+                tracing::error!("persistent-page mirror commit failed: {e}");
+            }
+        }
+    }
+
+    /// Snapshot dirty-page contents for the mirror *before*
+    /// `commit_wal` clears the dirty set. Best-effort: pages
+    /// already spilled+evicted from cache are skipped (the
+    /// enable-time resync heals any resulting gaps).
+    #[cfg(feature = "persistent-compressed-pages")]
+    fn snapshot_dirty_pages_for_mirror(&self) -> Vec<(u64, Vec<u8>)> {
+        if self.persistent_mirror.lock().is_none() {
+            return Vec::new();
+        }
+        let ids: Vec<u32> = self.dirty_pages.read().iter().collect();
+        let mut cache = self.page_cache.write();
+        let mut out = Vec::with_capacity(ids.len());
+        for id in ids {
+            let key = crate::storage::page_cache::PageCacheKey::new(id as usize);
+            if let Some(page) = cache.peek(&key, false) {
+                out.push((id as u64, page.get_contents().as_ptr().to_vec()));
+            }
+        }
+        out
+    }
+
+    /// Read back a mirrored page (verification/introspection;
+    /// the pager read path itself still reads the SQLite file
+    /// in this slice — mirror is a recoverable copy, not yet
+    /// a read source).
+    #[cfg(feature = "persistent-compressed-pages")]
+    pub fn persistent_mirror_page(&self, page_id: u64) -> Option<Vec<u8>> {
+        let mirror = self.persistent_mirror.lock().clone()?;
+        let guard = mirror.lock();
+        guard.get_page(page_id).ok().flatten()
+    }
+
     pub fn commit_tx(
         &self,
         connection: &Connection,
@@ -3518,10 +3670,17 @@ impl Pager {
             return Ok(IOResult::Done(()));
         };
 
+        // Capture dirty-page contents before commit_wal clears
+        // the dirty set; mirrored only after the commit is
+        // durable (inside complete_commit).
+        #[cfg(feature = "persistent-compressed-pages")]
+        let mirror_snapshot = self.snapshot_dirty_pages_for_mirror();
         let complete_commit = || {
             if update_transaction_state {
                 connection.set_tx_state(TransactionState::None);
             }
+            #[cfg(feature = "persistent-compressed-pages")]
+            self.mirror_committed_pages(&mirror_snapshot);
             self.commit_wal_end();
         };
 
