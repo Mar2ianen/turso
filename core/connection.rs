@@ -1324,6 +1324,19 @@ impl Connection {
     ) -> Result<(Program, Arc<Pager>, QueryMode)> {
         self.maybe_update_schema();
 
+        // T25 planner guard (opt-in feature): aggregate queries
+        // over coverage-bound tables must find the bound range
+        // complete; incomplete coverage errors here, before
+        // plan-cache lookup or translation, never a partial
+        // result. Root origin only (engine-internal statements
+        // are exempt); covers prepare/query/execute entry points.
+        #[cfg(feature = "coverage-map")]
+        if origin == StatementOrigin::Root {
+            if let Cmd::Stmt(stmt) = &cmd {
+                crate::storage::coverage_map::guard_global_statement(stmt)?;
+            }
+        }
+
         // Plan cache (T15 slice 1): exact-AST lookup for plain
         // SELECT/INSERT/UPDATE/DELETE root statements when enabled.
         // The key includes the prepare-context generation and per-DB
