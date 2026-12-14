@@ -753,6 +753,50 @@ mod tests {
     }
 
     #[test]
+    /// Miri-targeted scalar/safe-surface exercise: the parts of
+    /// the crate Miri can actually execute (SIMD intrinsics are
+    /// unsupported by Miri and detected-off there). Exercises
+    /// the scalar fallbacks, the QuantizedQuery8 invariant
+    /// constructors, generic zip semantics, and adc_block_dot
+    /// bounds checking under the UB checker, incl. adversarial
+    /// (wrong-length) inputs that must error, never UB/panic.
+    #[test]
+    fn miri_scalar_and_safe_paths() {
+        let mut rng = Lcg(0x1111_2222_3333_4444);
+        for len in [0usize, 1, 17, 63, 127, 128, 129, 300] {
+            let bytes: Vec<u8> = (0..len).map(|_| rng.next_byte()).collect();
+            let q: Vec<f32> = (0..len).map(|_| rng.next_f32()).collect();
+            let expect = oracle_fp8(&bytes, &q);
+            let got = fp8_dot_scalar(&bytes, &q) as f64;
+            assert!((got - expect).abs() <= 1e-3 * expect.abs().max(1.0));
+            let qi: Vec<i8> = (0..len).map(|_| rng.next_i8_bounded()).collect();
+            assert_eq!(
+                u8_i8_dot_scalar_wide(&bytes, &qi) as i64,
+                oracle_int(&bytes, &qi)
+            );
+            // Generic dispatch must agree with scalar on this target.
+            let got_g = fp8_dot(&bytes, &q) as f64;
+            assert!((got_g - expect).abs() <= 1e-3 * expect.abs().max(1.0));
+        }
+        // Invariant constructors incl. the -128 abs-overflow case.
+        let mut v = [0i8; 128];
+        v[0] = -128;
+        assert!(QuantizedQuery8::try_from_i8(v).is_none());
+        v[0] = 64;
+        assert!(QuantizedQuery8::try_from_i8(v).is_none());
+        v[0] = -63;
+        assert!(QuantizedQuery8::try_from_i8(v).is_some());
+        let (quant, scale) =
+            QuantizedQuery8::quantize_i8_63(&[f32::NAN, f32::INFINITY, -2.5, 0.0]).unwrap();
+        assert_eq!(quant.as_slice()[0], 0);
+        assert_eq!(quant.as_slice()[1], 63);
+        assert!(scale > 0.0);
+        // adc_block_dot malformed shapes must return None, not panic/UB.
+        assert_eq!(adc_block_dot(&[0xff], 4, &[0.0f32; 8], 8), None);
+        assert_eq!(adc_block_dot(&[0xff; 4], 9, &[0.0f32; 8], 1), None);
+        assert_eq!(adc_block_dot(&[], 0, &[], 0), None);
+    }
+
     fn conformance_fuzz_scaled() {
         let stats = conformance_run(0xC0FF_EE12_3456_789A, 50_000, false);
         assert_eq!(stats.iterations, 50_000);
