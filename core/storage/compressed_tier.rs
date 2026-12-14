@@ -210,6 +210,28 @@ pub fn decompress_lzma2(input: &[u8], expected: usize) -> Option<Vec<u8>> {
     (out.len() == expected).then_some(out)
 }
 
+impl CompressedTier {
+    /// Compress with the reused dict-loaded CCtx; None if no
+    /// frozen dictionary/contexts (caller falls back).
+    #[cfg(feature = "compressed-page-cache-zstd")]
+    fn compress_dict_reuse(&mut self, input: &[u8]) -> Option<Vec<u8>> {
+        let cctx = self.dict_cctx.as_mut()?;
+        let bound = zstd::zstd_safe::compress_bound(input.len());
+        let mut out = vec![0u8; bound];
+        let n = cctx.compress2(&mut out, input).ok()?;
+        out.truncate(n);
+        Some(out)
+    }
+
+    #[cfg(feature = "compressed-page-cache-zstd")]
+    fn decompress_dict_reuse(&mut self, input: &[u8], expected: usize) -> Option<Vec<u8>> {
+        let dctx = self.dict_dctx.as_mut()?;
+        let mut out = vec![0u8; expected];
+        let n = dctx.decompress(&mut out, input).ok()?;
+        (n == expected).then_some(out)
+    }
+}
+
 /// Zstd compress with an explicit dictionary (CCtx per call —
 /// cold admissions are rare by policy; context reuse is a
 /// follow-up optimization).
@@ -375,6 +397,15 @@ pub struct CompressedTier {
     /// Out-of-sample Anatase measurement: −22..−43% size vs
     /// plain zstd-3 on held-out pages (see T24 report).
     frozen_dict: Option<Vec<u8>>,
+    /// Reused zstd contexts with the frozen dictionary loaded
+    /// (created once at freeze time). Per-call CCtx creation +
+    /// 64 KiB dictionary load measured 21-40 MB/s encode on cold
+    /// pages; reuse removes the repeated load. Cold entries
+    /// only; plain-zstd path does not use these.
+    #[cfg(feature = "compressed-page-cache-zstd")]
+    dict_cctx: Option<zstd::zstd_safe::CCtx<'static>>,
+    #[cfg(feature = "compressed-page-cache-zstd")]
+    dict_dctx: Option<zstd::zstd_safe::DCtx<'static>>,
 }
 
 /// Adaptive policy (both library codecs compiled) activates at
@@ -411,6 +442,10 @@ impl CompressedTier {
             cold_recodes_in_window: 0,
             dict_buf: Vec::new(),
             frozen_dict: None,
+            #[cfg(feature = "compressed-page-cache-zstd")]
+            dict_cctx: None,
+            #[cfg(feature = "compressed-page-cache-zstd")]
+            dict_dctx: None,
         }
     }
 
@@ -568,7 +603,26 @@ impl CompressedTier {
             if self.dict_buf.len() >= 64 * 1024 {
                 let samples: Vec<&[u8]> = self.dict_buf.chunks_exact(4096).collect();
                 if let Ok(trained) = zstd::dict::from_samples(&samples, 64 * 1024) {
-                    self.frozen_dict = Some(trained);
+                    #[cfg(feature = "compressed-page-cache-zstd")]
+                    {
+                        use zstd::zstd_safe::{CCtx, CParameter, DCtx};
+                        let mut cctx = CCtx::create();
+                        let c_ok = cctx
+                            .set_parameter(CParameter::CompressionLevel(ZSTD_LEVEL))
+                            .is_ok()
+                            && cctx.load_dictionary(&trained).is_ok();
+                        let mut dctx = DCtx::create();
+                        let d_ok = dctx.load_dictionary(&trained).is_ok();
+                        if c_ok && d_ok {
+                            self.dict_cctx = Some(cctx);
+                            self.dict_dctx = Some(dctx);
+                            self.frozen_dict = Some(trained);
+                        }
+                    }
+                    #[cfg(not(feature = "compressed-page-cache-zstd"))]
+                    {
+                        self.frozen_dict = Some(trained);
+                    }
                 }
                 self.dict_buf.clear();
                 self.dict_buf.shrink_to_fit();
@@ -642,9 +696,13 @@ impl CompressedTier {
                 #[cfg(feature = "compressed-page-cache-zstd")]
                 {
                     let cold_threshold = if recently { 60 } else { 70 };
-                    let (mut z, zcodec) = match &self.frozen_dict {
-                        Some(dict) => (compress_zstd_dict(raw, dict), EntryCodec::ZstdDict),
-                        None => (compress_zstd(raw), EntryCodec::Zstd),
+                    let (mut z, zcodec) = if self.frozen_dict.is_some() {
+                        match self.compress_dict_reuse(raw) {
+                            Some(c) => (c, EntryCodec::ZstdDict),
+                            None => (compress_zstd(raw), EntryCodec::Zstd),
+                        }
+                    } else {
+                        (compress_zstd(raw), EntryCodec::Zstd)
                     };
                     self.scratch_peak = self.scratch_peak.max(z.capacity());
                     z.shrink_to_fit();
@@ -729,13 +787,16 @@ impl CompressedTier {
         let codec = entry.codec;
         let raw = match codec {
             #[cfg(feature = "compressed-page-cache-zstd")]
-            EntryCodec::ZstdDict => {
-                let dict = self
-                    .frozen_dict
-                    .as_deref()
-                    .expect("dict frozen for cold entries");
-                decompress_zstd_dict(&entry.data, dict, entry.raw_len)?
-            }
+            EntryCodec::ZstdDict => match self.decompress_dict_reuse(&entry.data, entry.raw_len) {
+                Some(v) => v,
+                None => {
+                    let dict = self
+                        .frozen_dict
+                        .as_deref()
+                        .expect("dict frozen for cold entries");
+                    decompress_zstd_dict(&entry.data, dict, entry.raw_len)?
+                }
+            },
             #[cfg(feature = "compressed-page-cache-zstd")]
             EntryCodec::Zstd => decompress_zstd(&entry.data, entry.raw_len)?,
             #[cfg(feature = "compressed-page-cache-lz4")]
@@ -767,6 +828,11 @@ impl CompressedTier {
         self.cold_bytes = 0;
         self.dict_buf.clear();
         self.frozen_dict = None;
+        #[cfg(feature = "compressed-page-cache-zstd")]
+        {
+            self.dict_cctx = None;
+            self.dict_dctx = None;
+        }
         self.recently_promoted.clear();
         self.recents_bytes = 0;
         self.bytes = 0;
@@ -1087,40 +1153,41 @@ mod tests {
                     dict.extend_from_slice(p);
                 }
                 dict.truncate(64 * 1024);
-                let compress_dict = |input: &[u8], dict: &[u8]| -> Vec<u8> {
-                    let mut cctx = CCtx::create();
-                    cctx.set_parameter(CParameter::CompressionLevel(3))
-                        .expect("set level");
-                    cctx.load_dictionary(dict).expect("load dict");
+                fn comp_reuse(cctx: &mut CCtx, input: &[u8]) -> Vec<u8> {
                     let bound = zstd::zstd_safe::compress_bound(input.len());
                     let mut out = vec![0u8; bound];
                     let n = cctx.compress2(&mut out, input).expect("compress2");
                     out.truncate(n);
                     out
-                };
-                let decompress_dict =
-                    |input: &[u8], dict: &[u8], expected: usize| -> Option<Vec<u8>> {
-                        let mut dctx = DCtx::create();
-                        dctx.load_dictionary(dict).ok()?;
-                        let mut out = vec![0u8; expected];
-                        let n = dctx.decompress(&mut out, input).ok()?;
-                        (n == expected).then_some(out)
-                    };
+                }
+                fn decomp_reuse(dctx: &mut DCtx, input: &[u8], expected: usize) -> Option<Vec<u8>> {
+                    let mut out = vec![0u8; expected];
+                    let n = dctx.decompress(&mut out, input).ok()?;
+                    (n == expected).then_some(out)
+                }
+                // Reused contexts: dictionary loaded once per arm
+                // (per-call creation measured 21-40 MB/s encode).
+                let mut cctx = CCtx::create();
+                cctx.set_parameter(CParameter::CompressionLevel(3))
+                    .expect("set level");
+                cctx.load_dictionary(&dict).expect("load dict");
+                let mut dctx = DCtx::create();
+                dctx.load_dictionary(&dict).expect("load dict");
                 let t0 = std::time::Instant::now();
                 let mut total = 0usize;
                 let mut cap_total = 0usize;
                 for p in &pages {
-                    let c = compress_dict(p, &dict);
-                    assert_eq!(decompress_dict(&c, &dict, p.len()).unwrap(), *p);
+                    let c = comp_reuse(&mut cctx, p);
+                    assert_eq!(decomp_reuse(&mut dctx, &c, p.len()).unwrap(), *p);
                     total += c.len();
                     cap_total += c.capacity();
                 }
                 let enc_s = t0.elapsed().as_secs_f64();
                 let comp_all: Vec<Vec<u8>> =
-                    pages.iter().map(|p| compress_dict(p, &dict)).collect();
+                    pages.iter().map(|p| comp_reuse(&mut cctx, p)).collect();
                 let t0 = std::time::Instant::now();
                 for c in &comp_all {
-                    let _ = decompress_dict(c, &dict, 4096).unwrap();
+                    let _ = decomp_reuse(&mut dctx, c, 4096).unwrap();
                 }
                 let dec_s = t0.elapsed().as_secs_f64();
                 let bytes = (pages.len() * 4096) as f64;
@@ -1142,18 +1209,20 @@ mod tests {
                 let samples: Vec<&[u8]> = train_pages.to_vec();
                 let trained =
                     zstd::dict::from_samples(&samples, 64 * 1024).expect("train zstd dict");
+                cctx.load_dictionary(&trained).expect("reload trained dict");
+                dctx.load_dictionary(&trained).expect("reload trained dict");
                 for (label, use_dict) in [("zstd3-oos-half", false), ("zstd3-dict64k-oos", true)] {
                     let t0 = std::time::Instant::now();
                     let mut total = 0usize;
                     let mut cap_total = 0usize;
                     for p in test_pages {
                         let c = if use_dict {
-                            compress_dict(p, &trained)
+                            comp_reuse(&mut cctx, p)
                         } else {
                             compress_zstd(p)
                         };
                         let back = if use_dict {
-                            decompress_dict(&c, &trained, p.len())
+                            decomp_reuse(&mut dctx, &c, p.len())
                         } else {
                             decompress_zstd(&c, p.len())
                         };
@@ -1166,7 +1235,7 @@ mod tests {
                         .iter()
                         .map(|p| {
                             if use_dict {
-                                compress_dict(p, &trained)
+                                comp_reuse(&mut cctx, p)
                             } else {
                                 compress_zstd(p)
                             }
@@ -1175,7 +1244,7 @@ mod tests {
                     let t0 = std::time::Instant::now();
                     for c in &comp_all {
                         if use_dict {
-                            let _ = decompress_dict(c, &trained, 4096).unwrap();
+                            let _ = decomp_reuse(&mut dctx, c, 4096).unwrap();
                         } else {
                             let _ = decompress_zstd(c, 4096).unwrap();
                         }
