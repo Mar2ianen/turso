@@ -589,6 +589,35 @@ impl Statement {
     /// matters on the first call, the last call, a busy wait or an error is
     /// gated behind cheap flag tests and kept out of line. A row in the middle
     /// of a scan runs only the interpreter call and the result-row bookkeeping.
+    /// Re-run the T25 planner coverage guard against the
+    /// current global coverage state for this statement's
+    /// SQL (execution-time TOCTOU check; the compile-time
+    /// check in `compile_cmd` covers prepare). Re-parses the
+    /// stored SQL text — only reached when table guards are
+    /// bound, so unguarded statements pay one emptiness check.
+    #[cfg(feature = "coverage-map")]
+    fn revalidate_coverage(&self) -> Result<()> {
+        if !crate::storage::coverage_map::global_has_table_guards() {
+            return Ok(());
+        }
+        let sql = self.program.prepared.sql.clone();
+        let Ok((Some(cmd), _)) = self.connection.parse_sql(&sql) else {
+            // Stored SQL was parseable at compile time; if it
+            // somehow is not now, do not break execution —
+            // the compile-time guard already applied.
+            return Ok(());
+        };
+        match &cmd {
+            crate::ast::Cmd::Stmt(stmt) => {
+                crate::storage::coverage_map::guard_global_statement(stmt)
+            }
+            crate::ast::Cmd::Explain(stmt) => {
+                crate::storage::coverage_map::guard_global_statement(stmt)
+            }
+            crate::ast::Cmd::ExplainQueryPlan { .. } => Ok(()),
+        }
+    }
+
     fn _step(&mut self, waker: Option<&Waker>) -> Result<StepResult> {
         // An MVCC commit that yielded has taken its transaction out of the
         // `Active` state and may have built its log record. Another statement
@@ -611,6 +640,21 @@ impl Statement {
         // `prepare_step` must not re-register this statement as a root.
         if self.analyze_refresh.is_some() {
             return self.drive_analyze_refresh(waker);
+        }
+        // T25 TOCTOU revalidation (opt-in feature): coverage
+        // may have been revoked between prepare and execution
+        // (eviction, reset+rebind, peer-process sync). At
+        // execution start (Init state, i.e. first step after
+        // prepare/reset) re-run the planner guard against the
+        // *current* coverage state by re-parsing the stored
+        // SQL; incomplete bound ranges error before any row
+        // is produced instead of returning a partial aggregate.
+        // No-op when no table guards are bound.
+        #[cfg(feature = "coverage-map")]
+        if matches!(self.state.execution_state, ProgramExecutionState::Init)
+            && self.origin.is_top_level()
+        {
+            self.revalidate_coverage()?;
         }
         if matches!(self.state.execution_state, ProgramExecutionState::Init)
             || !self.counted_as_active_root

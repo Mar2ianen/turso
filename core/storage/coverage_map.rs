@@ -1824,6 +1824,18 @@ fn expr_has_agg(e: &crate::ast::Expr) -> bool {
 /// `coverage-map`): rejects aggregate statements over bound
 /// tables with incomplete coverage. Non-aggregate statements
 /// and unbound tables always pass.
+/// Fast path for execution-time revalidation: false when
+/// no table guards are bound (the common case).
+pub fn global_has_table_guards() -> bool {
+    !cov_map()
+        .lock()
+        .state
+        .lock()
+        .unwrap()
+        .table_guards
+        .is_empty()
+}
+
 pub fn guard_global_statement(stmt: &crate::ast::Stmt) -> Result<(), crate::LimboError> {
     let map = cov_map().lock();
     if map.state.lock().unwrap().table_guards.is_empty() {
