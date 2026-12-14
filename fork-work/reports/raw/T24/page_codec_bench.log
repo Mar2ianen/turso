@@ -1,0 +1,44 @@
+page_size=4096 total_pages=93968
+table-leaf: 48701 pages
+table-overflow: 315 pages
+table-internal: 130 pages
+fts-overflow: 19321 pages
+fts-leaf: 123 pages
+free/other (excluded from payload): 25377 pages
+== table-leaf sample_n=300 (of 48701)
+  lz4: ratio=0.6620 enc=516MB/s dec=3242MB/s rt_ok=True
+  zstd-1: ratio=0.4991 enc=88MB/s dec=698MB/s rt_ok=True
+  zstd-3: ratio=0.4850 enc=144MB/s dec=660MB/s rt_ok=True
+  zstd-19: ratio=0.4444 enc=7MB/s dec=556MB/s rt_ok=True
+  lzma2-6: ratio=0.4386 enc=6MB/s dec=88MB/s rt_ok=True
+== table-overflow sample_n=300 (of 315)
+  lz4: ratio=0.5713 enc=493MB/s dec=3105MB/s rt_ok=True
+  zstd-1: ratio=0.3934 enc=182MB/s dec=738MB/s rt_ok=True
+  zstd-3: ratio=0.3862 enc=150MB/s dec=693MB/s rt_ok=True
+  zstd-19: ratio=0.3585 enc=6MB/s dec=696MB/s rt_ok=True
+  lzma2-6: ratio=0.3628 enc=6MB/s dec=106MB/s rt_ok=True
+== table-internal sample_n=130 (of 130)
+  lz4: ratio=1.0034 enc=2131MB/s dec=7812MB/s rt_ok=True
+  zstd-1: ratio=0.7641 enc=287MB/s dec=826MB/s rt_ok=True
+  zstd-3: ratio=0.7421 enc=158MB/s dec=653MB/s rt_ok=True
+  zstd-19: ratio=0.5652 enc=16MB/s dec=458MB/s rt_ok=True
+  lzma2-6: ratio=0.4498 enc=8MB/s dec=72MB/s rt_ok=True
+== fts-overflow sample_n=300 (of 19321)
+  lz4: ratio=0.7916 enc=994MB/s dec=3845MB/s rt_ok=True
+  zstd-1: ratio=0.5886 enc=255MB/s dec=819MB/s rt_ok=True
+  zstd-3: ratio=0.5895 enc=208MB/s dec=792MB/s rt_ok=True
+  zstd-19: ratio=0.5452 enc=12MB/s dec=701MB/s rt_ok=True
+  lzma2-6: ratio=0.5076 enc=8MB/s dec=74MB/s rt_ok=True
+== fts-leaf sample_n=123 (of 123)
+  lz4: ratio=0.5499 enc=1009MB/s dec=4471MB/s rt_ok=True
+  zstd-1: ratio=0.4570 enc=267MB/s dec=914MB/s rt_ok=True
+  zstd-3: ratio=0.4576 enc=224MB/s dec=876MB/s rt_ok=True
+  zstd-19: ratio=0.4281 enc=8MB/s dec=692MB/s rt_ok=True
+  lzma2-6: ratio=0.3915 enc=9MB/s dec=100MB/s rt_ok=True
+== free-excluded sample_n=300 (of 25377)
+  lz4: ratio=0.7406 enc=530MB/s dec=2793MB/s rt_ok=True
+  zstd-1: ratio=0.5585 enc=211MB/s dec=767MB/s rt_ok=True
+  zstd-3: ratio=0.5589 enc=180MB/s dec=737MB/s rt_ok=True
+  zstd-19: ratio=0.5271 enc=11MB/s dec=695MB/s rt_ok=True
+  lzma2-6: ratio=0.5210 enc=7MB/s dec=73MB/s rt_ok=True
+DONE

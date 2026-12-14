@@ -166,12 +166,22 @@ First cut `a9f7388ebc` was rejected in review (three BLOCKs);
 `lz4_flex` block codec (feature `compressed-page-cache-lz4`,
 MIT, license in `licenses/lz4-flex-mit-license.md` + NOTICE).
 The hand-written LZ77 remains only as a test-compiled A/B
-baseline (`compress_lz77`, excluded from lz4 production builds)
-and the tier is auto-enabled by the pager only under the lz4
-feature (32 MiB budget). Features off by default; no on-disk
+baseline (`compress_lz77`, excluded from lz4 production builds).
+**Update (`5e37479b21`)**: the tier is no longer auto-enabled
+anywhere (production gate not passed); enablement is explicit
+via `PageCache::set_compressed_cache_total_budget` (hot
+capacity reserved + tier allowance = one soft total budget,
+never advertised as a hard RSS cap) or the tier-only setter in
+tests. FIFO is now intrusive (O(1) unlink, no stale slots, a
+stale slot can no longer evict a newer retain of the same
+key); recency records are budget-charged and capped at 1024
+(oldest-half prune); compression scratch peak is tracked
+separately. Promotion restores the source page's WAL tag
+(frame, checkpoint epoch). Features off by default; no on-disk
 format change. Demotion hysteresis unchanged (0.85 ratio,
 0.70 after recent promotion). Invalidation on insert/upsert,
-delete, clear, truncate, rollback discard retained.
+delete, clear, truncate, rollback discard (delete_clean clears
+tier wholesale) retained.
 
 **A/B at equal total RAM budget (1 MiB: 256 hot pages vs
 128 hot + 512 KiB tier, 255 patterned 4 KiB pages, 10k sweep)**:
@@ -187,17 +197,50 @@ panic (truncations, bit flips, wrong-length, hand-crafted
 invalid streams for baseline; truncations/bit-flips for lz4),
 retain→promote byte equality, capacity-charged budget bound,
 invalidation (upsert/delete/truncate/WAL-discard), dirty-spilled
-and incompressible exclusion. Page-cache suite: 49/49 with
-lz4 feature, 9/9 tier+codec tests with baseline feature; full
-lib suite with lz4: 2047 passed, only pre-existing
-`test_wal_readlock0_optimization_behavior` fails (also on base).
-Clippy `-D warnings` clean on touched files in both configs.
+and incompressible exclusion, intrusive-FIFO stale-generation
+regression, WAL-tag round-trip (tier + PageCache),
+total-budget bound, metadata-bounded cycles (200k in-suite;
+ignored 10M probe run: 1.59 s, bytes=1436, meta=4).
+Page-cache suite: 51/51 with lz4 feature; tier+codec 17/17
+(lz4) and 15/15 (baseline); full lib suite with lz4: 2053
+passed, only pre-existing `test_wal_readlock0_optimization_behavior`
+fails (also on base). Clippy `-D warnings` clean on touched
+files in both configs.
 
-Still open: real-DB page compressibility at equal RAM budget,
-full SQL-level WAL/savepoint conformance run with the tier
-enabled in a real pager, adaptive codec/chunk-size policy
-(hot small blocks vs cold large blocks per chunked benchmarks
-above), persistent compressed pages (T24.5).
+## Real Anatase pages: codec ratios by category (2026-12-14)
+
+Sampled 300 pages/category (seed 42) from the Anatase copy
+(`messages.db`, 93968 pages × 4096 B) via dbstat categories;
+raw log `page_codec_bench.log`, script in raw/T24. C-library
+bindings (python-lz4/zstd) — indicative, not lz4_flex numbers.
+Freelist/other pages (25377 not in dbstat) are reported
+separately and excluded from payload conclusions.
+
+| Category | LZ4 | Zstd-1 | Zstd-3 | Zstd-19 | LZMA2-6 |
+|---|---|---|---|---|---|
+| table-leaf | 0.662 | 0.499 | 0.485 | 0.444 | 0.439 |
+| table-overflow | 0.571 | 0.393 | 0.386 | 0.359 | 0.363 |
+| table-internal | 1.003 | 0.764 | 0.742 | 0.565 | 0.450 |
+| fts-overflow | 0.792 | 0.589 | 0.590 | 0.545 | 0.508 |
+| fts-leaf | 0.550 | 0.457 | 0.458 | 0.428 | 0.392 |
+
+Speeds: LZ4 enc ~500–1000 MB/s, dec ~3000+ MB/s; zstd-3 enc
+~140–220 MB/s, dec ~650–880 MB/s; zstd-19/LZMA2 enc ~6–16
+MB/s, LZMA2 dec only ~70–110 MB/s. Conclusions: (a) admission
+gate matters — table-internal pages expand under LZ4 (1.003×)
+but compress 0.450× under LZMA2, so per-category codec choice
+beats one codec; (b) zstd-3 is the dense-cold sweet spot
+(≤1–9% worse than zstd-19/LZMA2 at 10–30× encode speed and
+~8× LZMA2 decode speed); (c) LZMA2 only wins on internal
+pages, not worth it as a general tier codec under a total-cost
+model dominated by decode.
+
+Still open: real-DB equal-RAM-budget SQL traces (cold/warm,
+mixed read/write, p95/p99, hit rate) with a Rust zstd codec
+candidate, full SQL-level WAL/savepoint conformance run with
+the tier enabled in a real pager (simulator/crash), adaptive
+policy implementation (raw hot / fast warm / dense cold),
+persistent compressed pages (T24.5).
 
 ## Upstream lag (checked 2026-12-13)
 
