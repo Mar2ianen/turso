@@ -125,6 +125,11 @@ struct Inner {
     /// never leaves a stale lock. Non-unix: no locking (slice).
     #[allow(dead_code)]
     lock_file: Option<std::fs::File>,
+    /// Optional async IO backend for snapshot reads
+    /// (`open_async`); set once by the index-method resolver
+    /// from the connection's IO. Unset: std-file snapshots
+    /// (unit tests/benches use `open_async` directly).
+    io: std::sync::OnceLock<Arc<dyn crate::io::IO>>,
 }
 
 #[cfg(unix)]
@@ -251,6 +256,7 @@ impl TxPbqStore {
                     ..State::default()
                 }),
                 lock_file,
+                io: std::sync::OnceLock::new(),
             }),
         })
     }
@@ -276,6 +282,7 @@ impl TxPbqStore {
                 ..State::default()
             }),
             lock_file,
+            io: std::sync::OnceLock::new(),
         });
         let store = Self { inner };
         store.gc()?;
@@ -567,6 +574,12 @@ impl TxPbqStore {
         Ok(removed)
     }
 
+    /// Install the async IO backend used by future snapshots
+    /// (first call wins; later calls are ignored).
+    pub fn set_io(&self, io: Arc<dyn crate::io::IO>) {
+        let _ = self.inner.io.set(io);
+    }
+
     /// Pin the committed generation and return a reader for it.
     /// The snapshot keeps seeing its generation even after later
     /// commits (open file) and its file is GC-protected while alive.
@@ -583,8 +596,12 @@ impl TxPbqStore {
         let store = if gen == 0 || !path.exists() {
             None
         } else {
-            match BlockwiseStore::open(&path) {
-                Ok(s) => Some(s),
+            let opened = match (self.inner.io.get(), path.to_str()) {
+                (Some(io), Some(path_str)) => BlockwiseStore::open_async(io.clone(), path_str),
+                _ => BlockwiseStore::open(&path),
+            };
+            match opened {
+                Ok(s) => Some(Arc::new(s)),
                 Err(e) => {
                     self.unregister(gen);
                     return Err(TxError::Store(e));
@@ -616,7 +633,7 @@ fn parse_gen_filename(name: &str) -> Option<u64> {
 
 /// Pinned reader over one committed generation.
 pub struct Snapshot {
-    store: Option<BlockwiseStore>,
+    store: Option<Arc<BlockwiseStore>>,
     gen: u64,
     inner: Weak<Inner>,
 }
@@ -632,6 +649,12 @@ impl Snapshot {
 
     pub fn dims(&self) -> usize {
         self.store.as_ref().map(|s| s.dims()).unwrap_or(0)
+    }
+
+    /// Shared handle for a non-blocking `AsyncScan` driven by
+    /// the statement executor (index-method cursor).
+    pub fn store_arc(&self) -> Option<Arc<BlockwiseStore>> {
+        self.store.clone()
     }
 
     pub fn scan_topk(&self, query: &[f32], k: usize) -> TxResult<Vec<u64>> {

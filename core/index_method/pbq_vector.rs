@@ -64,10 +64,12 @@ use crate::index_method::{
     IndexMethodContext, IndexMethodCursor, IndexMethodDefinition, IndexMethodMvccSupport,
     PBQ_VECTOR_INDEX_METHOD_NAME,
 };
+use crate::io_yield_one;
 use crate::return_if_io;
 use crate::storage::btree::CursorTrait;
 use crate::sync::Arc;
-use crate::types::{IOResult, IOResultOr, ImmutableRecord, ValueRef};
+use crate::types::{IOCompletions, IOResult, IOResultOr, ImmutableRecord, ValueRef};
+use crate::vector::blockwise_store::{AsyncScan, StepOut};
 use crate::vector::operations;
 use crate::vector::pbq_tx::{Delta, PreparedCommit, TxError, TxPbqStore};
 use crate::vector::vector_types::{Vector, VectorType};
@@ -179,6 +181,9 @@ fn resolve_store(
         TxPbqStore::create(&dir, dims.unwrap_or(1)).map_err(tx_err)?
     };
     let store = Arc::new(store);
+    if let Ok(conn) = context.connection() {
+        store.set_io(conn.db.io.clone());
+    }
     *slot = Some(store.clone());
     Ok(store)
 }
@@ -379,6 +384,10 @@ pub struct PbqVectorIndexMethodCursor {
     stmt_delta_snapshot: Option<Delta>,
     candidate_set: HashSet<i64>,
     search_state: Option<Search>,
+    /// In-flight non-blocking PBQ funnel scan (None when not
+    /// scanning). Created from the pinned snapshot's store;
+    /// yields completions to the executor instead of blocking.
+    scan: Option<AsyncScan<'static>>,
     search_result: VecDeque<(i64, f64)>,
 }
 
@@ -413,6 +422,7 @@ impl PbqVectorIndexMethodCursor {
             stmt_delta_snapshot: None,
             candidate_set: HashSet::new(),
             search_state: None,
+            scan: None,
             search_result: VecDeque::new(),
         }
     }
@@ -797,12 +807,34 @@ impl IndexMethodCursor for PbqVectorIndexMethodCursor {
                     .max(limit as usize)
             };
             let snap = store.snapshot().map_err(tx_err)?;
-            for id in snap.scan_topk(&query_f32, cand_k).map_err(tx_err)? {
-                let rid = id as i64;
-                if seen.insert(rid) {
-                    candidates.push(rid);
+            if self.scan.is_none() {
+                if let Some(arc) = snap.store_arc() {
+                    self.scan = Some(
+                        AsyncScan::new_owned(arc, &query_f32, cand_k, None)
+                            .map_err(|e| tx_err(TxError::Store(e)))?,
+                    );
                 }
             }
+            let mut scan_done = self.scan.is_none();
+            while let Some(scan) = self.scan.as_mut() {
+                match scan.step().map_err(|e| tx_err(TxError::Store(e)))? {
+                    StepOut::Yield(c) => {
+                        io_yield_one!(c);
+                    }
+                    StepOut::Done(ids) => {
+                        for id in ids {
+                            let rid = id as i64;
+                            if seen.insert(rid) {
+                                candidates.push(rid);
+                            }
+                        }
+                        self.scan = None;
+                        scan_done = true;
+                        break;
+                    }
+                }
+            }
+            debug_assert!(scan_done);
             for id in store.staged_live_rowids() {
                 let rid = id as i64;
                 if seen.insert(rid) {

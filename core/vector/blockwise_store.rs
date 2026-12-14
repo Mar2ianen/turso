@@ -42,8 +42,8 @@ use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
 
 use super::turboquant::{
-    dot_mode, extract, fp8_dot, fp8_dot_int_prepared, prepare_int_query, QjlKind, RotationKind,
-    TurboQuantCodec, TurboQuantConfig, TurboQuantMode,
+    dot_mode, extract, fp8_dot, fp8_dot_int_prepared, prepare_int_query, DotMode, QjlKind,
+    RotationKind, TurboQuantCodec, TurboQuantConfig, TurboQuantMode,
 };
 
 /// Newest format version written by this build. Reader also
@@ -524,43 +524,57 @@ impl Storage {
     /// sizes); the async path adds one temporary buffer per
     /// request of the same bounded size.
     fn read_at_batch(&self, reqs: &mut [(u64, &mut [u8])]) -> StoreResult<()> {
+        let lens: Vec<(u64, usize)> = reqs.iter().map(|(o, b)| (*o, b.len())).collect();
+        let batch = self.submit_batch(&lens)?;
+        self.wait_batch(&batch)?;
+        let mut dests: Vec<&mut [u8]> = reqs.iter_mut().map(|(_, b)| &mut **b).collect();
+        self.harvest_batch(&batch, &mut dests)
+    }
+
+    /// Submit a batch of reads without waiting (async backend)
+    /// or inline (memory/std-file). The returned handle is
+    /// polled via `arc_first_unfinished`-style helpers so
+    /// callers (AsyncScan) can yield to the executor instead
+    /// of blocking in `wait_for_completion`.
+    fn submit_batch(&self, reqs: &[(u64, usize)]) -> StoreResult<BatchIo> {
         match self {
             Storage::Memory(v) => {
-                for (offset, buf) in reqs.iter_mut() {
+                let mut bufs = Vec::with_capacity(reqs.len());
+                for (offset, len) in reqs {
                     let start = *offset as usize;
-                    let end = start.checked_add(buf.len()).ok_or(StoreError::Truncated)?;
+                    let end = start.checked_add(*len).ok_or(StoreError::Truncated)?;
                     if end > v.len() {
                         return Err(StoreError::Truncated);
                     }
-                    buf.copy_from_slice(&v[start..end]);
+                    bufs.push(Arc::new(Buffer::new(v[start..end].to_vec())));
                 }
-                Ok(())
+                Ok(BatchIo::inline(bufs, reqs))
             }
             #[cfg(unix)]
             Storage::File(f) => {
                 use std::os::unix::fs::FileExt;
-                for (offset, buf) in reqs.iter_mut() {
-                    f.read_exact_at(buf, *offset).map_err(|e| {
+                let mut bufs = Vec::with_capacity(reqs.len());
+                for (offset, len) in reqs {
+                    let mut data = vec![0u8; *len];
+                    f.read_exact_at(&mut data, *offset).map_err(|e| {
                         if e.kind() == std::io::ErrorKind::UnexpectedEof {
                             StoreError::Truncated
                         } else {
                             StoreError::Io(e)
                         }
                     })?;
+                    bufs.push(Arc::new(Buffer::new(data)));
                 }
-                Ok(())
+                Ok(BatchIo::inline(bufs, reqs))
             }
             Storage::AsyncFile { io, file } => {
-                let mut bufs: Vec<Arc<Buffer>> = Vec::with_capacity(reqs.len());
-                let mut got: Vec<Arc<AtomicI32>> = Vec::with_capacity(reqs.len());
-                let mut completions: Vec<Completion> = Vec::with_capacity(reqs.len());
-                for (offset, buf) in reqs.iter() {
-                    // Not zeroed: the got==len check below gates
-                    // the copy, so stale cached buffer contents
-                    // can never leak into a result; zeroing the
-                    // 1 MiB stage-0 codes buffer per block cost
-                    // ~2 ms/scan in measurement.
-                    let tmp = Arc::new(Buffer::new_temporary(buf.len()));
+                let mut bufs = Vec::with_capacity(reqs.len());
+                let mut got = Vec::with_capacity(reqs.len());
+                let mut completions = Vec::with_capacity(reqs.len());
+                for (offset, len) in reqs {
+                    // Not zeroed: got==len validation gates the
+                    // harvest copy (see read_at_batch history).
+                    let tmp = Arc::new(Buffer::new_temporary(*len));
                     let got_one = Arc::new(AtomicI32::new(-1));
                     let got_cb = got_one.clone();
                     let c = Completion::new_read(tmp.clone(), move |res| {
@@ -576,38 +590,93 @@ impl Storage {
                             completions.push(c);
                         }
                         Err(e) => {
-                            // Cancel whatever is already in flight
-                            // and drain so buffers are released
-                            // before returning to the caller.
                             let _ = io.cancel(&completions);
                             let _ = io.drain_completions(&completions);
                             return Err(limbo_to_store(e));
                         }
                     }
                 }
-                for c in &completions {
-                    io.wait_for_completion(c.clone()).map_err(limbo_to_store)?;
-                }
-                for (i, (_, buf)) in reqs.iter_mut().enumerate() {
-                    if got[i].load(Ordering::SeqCst) != buf.len() as i32 {
-                        return Err(StoreError::Truncated);
-                    }
-                    buf.copy_from_slice(bufs[i].as_slice());
-                }
-                Ok(())
+                Ok(BatchIo {
+                    bufs,
+                    got,
+                    completions,
+                    lens: reqs.iter().map(|(_, l)| *l).collect(),
+                })
             }
         }
     }
-}
 
-impl Storage {
-    /// Async-backend fast path for window fills: submit one
-    /// pread and return the filled buffer itself (no staging
-    /// copy into caller memory). `Ok(None)` for other backends,
-    /// which fill caller slices via `read_at`.
-    fn try_read_at_arc(&self, offset: u64, len: usize) -> StoreResult<Option<Arc<Buffer>>> {
+    fn batch_first_unfinished(&self, b: &BatchIo) -> Option<Completion> {
+        b.completions.iter().find(|c| !c.finished()).cloned()
+    }
+
+    fn harvest_batch(&self, b: &BatchIo, dests: &mut [&mut [u8]]) -> StoreResult<()> {
+        if dests.len() != b.bufs.len() {
+            return Err(StoreError::InvalidLayout("batch harvest arity"));
+        }
+        for (i, dest) in dests.iter_mut().enumerate() {
+            if dest.len() != b.lens[i] {
+                return Err(StoreError::InvalidLayout("batch harvest length"));
+            }
+            if b.got[i].load(Ordering::SeqCst) != b.lens[i] as i32 {
+                return Err(StoreError::Truncated);
+            }
+            dest.copy_from_slice(b.bufs[i].as_slice());
+        }
+        Ok(())
+    }
+
+    /// Blocking wait (sync wrappers/tests). AsyncScan's
+    /// non-blocking path polls `batch_first_unfinished`
+    /// instead and yields the completion to the executor.
+    fn wait_batch(&self, b: &BatchIo) -> StoreResult<()> {
+        if let Storage::AsyncFile { io, .. } = self {
+            for c in &b.completions {
+                io.wait_for_completion(c.clone()).map_err(limbo_to_store)?;
+            }
+        }
+        Ok(())
+    }
+
+    fn cancel_batch(&self, b: &BatchIo) {
+        if let Storage::AsyncFile { io, .. } = self {
+            let _ = io.cancel(&b.completions);
+        }
+    }
+
+    fn wait_completion(&self, c: Completion) -> StoreResult<()> {
+        if let Storage::AsyncFile { io, .. } = self {
+            io.wait_for_completion(c).map_err(limbo_to_store)?;
+        }
+        Ok(())
+    }
+
+    fn submit_arc(&self, offset: u64, len: usize) -> StoreResult<ArcSubmit> {
         match self {
-            Storage::AsyncFile { io, file } => {
+            Storage::Memory(v) => {
+                let start = offset as usize;
+                let end = start.checked_add(len).ok_or(StoreError::Truncated)?;
+                if end > v.len() {
+                    return Err(StoreError::Truncated);
+                }
+                Ok(ArcSubmit::Ready(Arc::new(Buffer::new(
+                    v[start..end].to_vec(),
+                ))))
+            }
+            #[cfg(unix)]
+            Storage::File(f) => {
+                use std::os::unix::fs::FileExt;
+                let mut data = vec![0u8; len];
+                f.read_exact_at(&mut data, offset).map_err(|e| {
+                    if e.kind() == std::io::ErrorKind::UnexpectedEof {
+                        StoreError::Truncated
+                    } else {
+                        StoreError::Io(e)
+                    }
+                })?;
+                Ok(ArcSubmit::Ready(Arc::new(Buffer::new(data))))
+            }
+            Storage::AsyncFile { file, .. } => {
                 let tmp = Arc::new(Buffer::new_temporary(len));
                 let got = Arc::new(AtomicI32::new(-1));
                 let got_cb = got.clone();
@@ -618,13 +687,104 @@ impl Storage {
                     None
                 });
                 let c = file.pread(offset, c).map_err(limbo_to_store)?;
-                io.wait_for_completion(c).map_err(limbo_to_store)?;
+                Ok(ArcSubmit::Pending {
+                    buf: tmp,
+                    got,
+                    completion: c,
+                    len,
+                })
+            }
+        }
+    }
+
+    fn arc_first_unfinished(&self, a: &ArcSubmit) -> Option<Completion> {
+        match a {
+            ArcSubmit::Ready(_) => None,
+            ArcSubmit::Pending { completion, .. } if !completion.finished() => {
+                Some(completion.clone())
+            }
+            ArcSubmit::Pending { .. } => None,
+        }
+    }
+
+    fn finish_arc(&self, a: ArcSubmit) -> StoreResult<Arc<Buffer>> {
+        match a {
+            ArcSubmit::Ready(b) => Ok(b),
+            ArcSubmit::Pending {
+                buf,
+                got,
+                completion,
+                len,
+            } => {
+                if let Storage::AsyncFile { io, .. } = self {
+                    io.wait_for_completion(completion).map_err(limbo_to_store)?;
+                }
                 if got.load(Ordering::SeqCst) != len as i32 {
                     return Err(StoreError::Truncated);
                 }
-                Ok(Some(tmp))
+                Ok(buf)
+            }
+        }
+    }
+
+    /// Async-backend fast path for window fills: submit one
+    /// pread and return the filled buffer itself (no staging
+    /// copy into caller memory). `Ok(None)` for other backends,
+    /// which fill caller slices via `read_at`.
+    fn try_read_at_arc(&self, offset: u64, len: usize) -> StoreResult<Option<Arc<Buffer>>> {
+        match self {
+            Storage::AsyncFile { .. } => {
+                let submitted = self.submit_arc(offset, len)?;
+                Ok(Some(self.finish_arc(submitted)?))
             }
             _ => Ok(None),
+        }
+    }
+}
+
+/// Handle for a submitted read batch (see `submit_batch`).
+pub(crate) struct BatchIo {
+    bufs: Vec<Arc<Buffer>>,
+    got: Vec<Arc<AtomicI32>>,
+    completions: Vec<Completion>,
+    lens: Vec<usize>,
+}
+
+impl BatchIo {
+    fn inline(bufs: Vec<Arc<Buffer>>, reqs: &[(u64, usize)]) -> Self {
+        let got = reqs
+            .iter()
+            .map(|(_, l)| Arc::new(AtomicI32::new(*l as i32)))
+            .collect();
+        Self {
+            bufs,
+            got,
+            completions: Vec::new(),
+            lens: reqs.iter().map(|(_, l)| *l).collect(),
+        }
+    }
+}
+
+/// One submitted zero-copy read (see `submit_arc`).
+pub(crate) enum ArcSubmit {
+    Ready(Arc<Buffer>),
+    Pending {
+        buf: Arc<Buffer>,
+        got: Arc<AtomicI32>,
+        completion: Completion,
+        len: usize,
+    },
+}
+
+impl ArcSubmit {
+    fn cancel(&self, storage: &Storage) {
+        if let ArcSubmit::Pending { completion, .. } = self {
+            storage.cancel_batch(&BatchIo {
+                bufs: Vec::new(),
+                got: Vec::new(),
+                completions: vec![completion.clone()],
+                lens: Vec::new(),
+            });
         }
     }
 }
@@ -940,35 +1100,165 @@ impl BlockwiseStore {
         k: usize,
         cancel: Option<&AtomicBool>,
     ) -> StoreResult<Vec<u64>> {
-        let cancelled = |cancel: Option<&AtomicBool>| -> StoreResult<()> {
-            if cancel.is_some_and(|c| c.load(Ordering::Relaxed)) {
-                Err(StoreError::Cancelled)
-            } else {
-                Ok(())
+        let mut scan = AsyncScan::new_borrowed(self, query, k, cancel.map(|c| c as *const _))?;
+        loop {
+            match scan.step()? {
+                StepOut::Done(ids) => return Ok(ids),
+                StepOut::Yield(c) => {
+                    self.data.wait_completion(c)?;
+                }
             }
-        };
-        cancelled(cancel)?;
-        if query.len() != self.dims {
+        }
+    }
+}
+
+/// Outcome of one `AsyncScan::step` call.
+#[derive(Debug)]
+pub(crate) enum StepOut {
+    /// Executor should drive IO and re-enter `step`.
+    Yield(Completion),
+    /// Scan finished with the top-k rowids.
+    Done(Vec<u64>),
+}
+
+enum ScanState {
+    Stage0Submit {
+        start: usize,
+    },
+    Stage0Wait {
+        start: usize,
+        codes: ArcSubmit,
+        meta: BatchIo,
+    },
+    NormsqRead,
+    TqPrepare {
+        ti: usize,
+    },
+    TqRead {
+        ti: usize,
+    },
+    IdsSubmit,
+    IdsWait {
+        batch: BatchIo,
+    },
+    Done(Vec<u64>),
+}
+
+/// Store reference held by an `AsyncScan`: borrowed (sync
+/// wrapper paths) or owned Arc (index-method cursor, whose
+/// snapshot outlives individual statements).
+enum ScanStore<'a> {
+    Borrowed(&'a BlockwiseStore),
+    Owned(Arc<BlockwiseStore>),
+}
+
+impl ScanStore<'_> {
+    fn get(&self) -> &BlockwiseStore {
+        match self {
+            ScanStore::Borrowed(s) => s,
+            ScanStore::Owned(s) => s,
+        }
+    }
+}
+
+/// Non-blocking PBQ funnel scan. `step()` never waits on IO:
+/// it submits batches, yields the first unfinished completion
+/// to the caller (statement executor drives `io.step()`), and
+/// resumes exactly where it left off. On memory/std-file
+/// backends steps never yield. Dropping a scan cancels its
+/// in-flight reads (best-effort, no drain).
+pub(crate) struct AsyncScan<'a> {
+    store: ScanStore<'a>,
+    query: Vec<f32>,
+    k: usize,
+    cancel: Option<*const AtomicBool>,
+    state: ScanState,
+    hc: usize,
+    codes_off: u64,
+    alpha_off: u64,
+    shift_off: u64,
+    normsq_off: u64,
+    qsum: f32,
+    qq: turso_vector_simd::QuantizedQuery8,
+    sq: f64,
+    dmode: DotMode,
+    keep0: usize,
+    best: Vec<(f32, f32, u32)>,
+    blk: Vec<(f32, f32, u32)>,
+    meta_buf: Vec<u8>,
+    shift_buf: Vec<u8>,
+    normsq_buf: Vec<u8>,
+    // normsq shortlist
+    nr: WindowReader,
+    nsq_order: Vec<usize>,
+    nsq_by_pos: Vec<f32>,
+    nsq_pos: usize,
+    nb: [u8; 4],
+    cand: Vec<(f32, f32, u32)>,
+    // current TQ stage
+    seg_start: usize,
+    tq_order: Vec<usize>,
+    tq_pos: usize,
+    tq_phase: u8, // 0=row read, 1=norm read
+    contribs: Vec<f32>,
+    norms: Vec<f32>,
+    row_reader: WindowReader,
+    norm_reader: WindowReader,
+    row_buf: Vec<u8>,
+    norm_buf: [u8; 4],
+    table: Vec<f32>,
+    coords: usize,
+    levels: usize,
+    bits: u8,
+    pl: usize,
+    sec_off: u64,
+    norms_off: u64,
+    nscale: f32,
+    cut: usize,
+    ids_buf: Vec<u8>,
+}
+
+impl<'a> AsyncScan<'a> {
+    pub(crate) fn new_borrowed(
+        store: &'a BlockwiseStore,
+        query: &[f32],
+        k: usize,
+        cancel: Option<*const AtomicBool>,
+    ) -> StoreResult<Self> {
+        Self::new_inner(ScanStore::Borrowed(store), query, k, cancel)
+    }
+
+    pub(crate) fn new_owned(
+        store: Arc<BlockwiseStore>,
+        query: &[f32],
+        k: usize,
+        cancel: Option<*const AtomicBool>,
+    ) -> StoreResult<Self> {
+        Self::new_inner(ScanStore::Owned(store), query, k, cancel)
+    }
+
+    fn new_inner(
+        store: ScanStore<'a>,
+        query: &[f32],
+        k: usize,
+        cancel: Option<*const AtomicBool>,
+    ) -> StoreResult<Self> {
+        let s = store.get();
+        if query.len() != s.dims {
             return Err(StoreError::DimensionMismatch);
         }
         if query.iter().any(|v| !v.is_finite()) {
             return Err(StoreError::NonFiniteInput);
         }
-        if k == 0 || self.rows == 0 {
-            return Ok(Vec::new());
-        }
-        let rows = self.rows;
-        let head = &self.blocks[0];
+        let rows = s.rows;
+        let head = &s.blocks[0];
         let hc = head.coords as usize;
         let codes_off = head.offset;
         let alpha_off = codes_off + (rows * hc) as u64;
         let shift_off = alpha_off + (rows * 4) as u64;
         let normsq_off = shift_off + (rows * 4) as u64;
-        let dmode = dot_mode();
         let qseg = &query[..hc];
         let qsum: f32 = qseg.iter().sum();
-        // Quantized query built once per scan (invariant-carrying
-        // type); per-row calls must not re-validate.
         let (qq, sq) = if hc == 128 {
             prepare_int_query(qseg)
         } else {
@@ -977,175 +1267,365 @@ impl BlockwiseStore {
                 1.0,
             )
         };
-        // Blocked bounded top-K0 with streamed block reads.
         let keep0 = CUT0.max(k).min(rows);
-        let cmp_desc = |a: &(f32, f32, u32), b: &(f32, f32, u32)| {
-            b.0.total_cmp(&a.0).then_with(|| a.2.cmp(&b.2))
+        let state = if k == 0 || rows == 0 {
+            ScanState::Done(Vec::new())
+        } else {
+            ScanState::Stage0Submit { start: 0 }
         };
-        let mut best: Vec<(f32, f32, u32)> = Vec::with_capacity(keep0 + BLOCKED_TOPK);
-        let mut blk: Vec<(f32, f32, u32)> = Vec::with_capacity(BLOCKED_TOPK);
-        let mut codes_buf = vec![0u8; BLOCKED_TOPK * hc];
-        let mut meta_buf = vec![0u8; BLOCKED_TOPK * 4];
-        let mut shift_buf = vec![0u8; BLOCKED_TOPK * 4];
-        let mut normsq_buf = vec![0u8; BLOCKED_TOPK * 4];
-        for start in (0..rows).step_by(BLOCKED_TOPK) {
-            cancelled(cancel)?;
-            let end = (start + BLOCKED_TOPK).min(rows);
-            let cnt = end - start;
-            // Stage-0 block reads: codes (1 MiB) take the
-            // zero-copy arc path on the async backend (a staging
-            // copy measured ~1-2 ms/scan); alpha/shift/normsq go
-            // as one batched submission. Buffers stay bounded.
-            let codes_arc = self
-                .data
-                .try_read_at_arc(codes_off + (start * hc) as u64, cnt * hc)?;
-            if codes_arc.is_none() {
-                self.data
-                    .read_at(codes_off + (start * hc) as u64, &mut codes_buf[..cnt * hc])?;
-            }
-            self.data.read_at_batch(&mut [
-                (alpha_off + (start * 4) as u64, &mut meta_buf[..cnt * 4]),
-                (shift_off + (start * 4) as u64, &mut shift_buf[..cnt * 4]),
-                (normsq_off + (start * 4) as u64, &mut normsq_buf[..cnt * 4]),
-            ])?;
-            let codes_data: &[u8] = match &codes_arc {
-                Some(b) => b.as_slice(),
-                None => &codes_buf[..cnt * hc],
-            };
-            blk.clear();
-            for li in 0..cnt {
-                let i = start + li;
-                let bytes = &codes_data[li * hc..(li + 1) * hc];
-                let alpha = get_f32(&meta_buf, li * 4);
-                let shift = get_f32(&shift_buf, li * 4);
-                let nsq = get_f32(&normsq_buf, li * 4);
-                let raw = if hc == 128 {
-                    let barr: &[u8; 128] = bytes.try_into().expect("hc == 128 checked");
-                    alpha * (fp8_dot_int_prepared(barr, &qq) as f64 * sq) as f32 + shift * qsum
-                } else {
-                    alpha * fp8_dot(bytes, qseg, dmode) + shift * qsum
-                };
-                let score = if nsq > 0.0 { raw / nsq.sqrt() } else { 0.0 };
-                blk.push((score, raw, i as u32));
-            }
-            if blk.len() > keep0 {
-                blk.select_nth_unstable_by(keep0, cmp_desc);
-                blk.truncate(keep0);
-            }
-            best.append(&mut blk);
-            if best.len() > keep0 {
-                best.select_nth_unstable_by(keep0, cmp_desc);
-                best.truncate(keep0);
-            }
-        }
-        best.sort_by(cmp_desc);
-        // Candidates: (raw, prefix_normsq, idx). Normsq for the
-        // shortlist comes from one streamed pass over the normsq
-        // array region for just the candidate rows (windowed).
-        let mut cand: Vec<(f32, f32, u32)> = Vec::with_capacity(best.len());
-        {
-            let mut nr = WindowReader::new(self);
-            let mut nb = [0u8; 4];
-            // best is score-sorted; read norms in id order via the
-            // window cache by visiting candidates sorted by id:
-            let mut order: Vec<usize> = (0..best.len()).collect();
-            order.sort_unstable_by_key(|&p| best[p].2);
-            let mut nsq_by_pos: Vec<f32> = vec![0.0f32; best.len()];
-            for &p in &order {
-                let idx = best[p].2 as usize;
-                nr.get(normsq_off + (idx * 4) as u64, &mut nb)?;
-                nsq_by_pos[p] = get_f32(&nb, 0);
-            }
-            for (p, &(_s, r, idx)) in best.iter().enumerate() {
-                cand.push((r, nsq_by_pos[p], idx));
-            }
-        }
+        Ok(Self {
+            store,
+            query: query.to_vec(),
+            k,
+            cancel,
+            state,
+            hc,
+            codes_off,
+            alpha_off,
+            shift_off,
+            normsq_off,
+            qsum,
+            qq,
+            sq,
+            dmode: dot_mode(),
+            keep0,
+            best: Vec::with_capacity(keep0 + BLOCKED_TOPK),
+            blk: Vec::with_capacity(BLOCKED_TOPK),
+            meta_buf: vec![0u8; BLOCKED_TOPK * 4],
+            shift_buf: vec![0u8; BLOCKED_TOPK * 4],
+            normsq_buf: vec![0u8; BLOCKED_TOPK * 4],
+            nr: WindowReader::new(),
+            nsq_order: Vec::new(),
+            nsq_by_pos: Vec::new(),
+            nsq_pos: 0,
+            nb: [0u8; 4],
+            cand: Vec::new(),
+            seg_start: hc,
+            tq_order: Vec::new(),
+            tq_pos: 0,
+            tq_phase: 0,
+            contribs: Vec::new(),
+            norms: Vec::new(),
+            row_reader: WindowReader::new(),
+            norm_reader: WindowReader::new(),
+            row_buf: Vec::new(),
+            norm_buf: [0u8; 4],
+            table: Vec::new(),
+            coords: 0,
+            levels: 0,
+            bits: 0,
+            pl: 0,
+            sec_off: 0,
+            norms_off: 0,
+            nscale: 1.0,
+            cut: 0,
+            ids_buf: Vec::new(),
+        })
+    }
 
-        // TQ-MSE stages (Ids block, if present, is not a stage).
-        let tq_blocks: Vec<(usize, &BlockDesc)> = self
-            .blocks
-            .iter()
-            .enumerate()
-            .filter(|(_, d)| d.kind == BlockKind::TqMse)
-            .collect();
-        let n_tq = tq_blocks.len();
-        let mut seg_start = hc;
-        for (ti, &(bidx, desc)) in tq_blocks.iter().enumerate() {
-            cancelled(cancel)?;
-            let codec = self.codecs[bidx].as_ref().expect("tq codec built at open");
-            let coords = desc.coords as usize;
-            let prepared = codec
-                .prepare_query(&query[seg_start..seg_start + coords])
-                .map_err(|_| StoreError::DimensionMismatch)?;
-            let levels = 1usize << desc.bits;
-            let mut table = vec![0.0f32; coords * levels];
-            for c in 0..coords {
-                let rv = prepared.rotated()[c];
-                for l in 0..levels {
-                    table[c * levels + l] = (codec.codebook()[l] as f32) * rv;
-                }
+    fn check_cancel(&self) -> StoreResult<()> {
+        if let Some(c) = self.cancel {
+            // SAFETY: caller guarantees the token outlives the scan.
+            if unsafe { &*c }.load(Ordering::Relaxed) {
+                return Err(StoreError::Cancelled);
             }
-            let pl = desc.packed_len as usize;
-            let sec_off = desc.offset;
-            let norms_off = sec_off + (rows * pl) as u64;
-            let nscale = 1.0f32 / (codec.padded_dims() as f32).sqrt();
-            let is_last = ti + 1 == n_tq;
-            let cut = if is_last { k } else { CUT1.max(k) };
-            // Touch rows in id order through 32 KiB windows:
-            // sequential-ish IO for cold scans instead of random
-            // faults (measured cold decomposition in T07).
-            let mut order: Vec<usize> = (0..cand.len()).collect();
-            order.sort_unstable_by_key(|&p| cand[p].2);
-            let mut contribs: Vec<f32> = vec![0.0f32; cand.len()];
-            let mut norms: Vec<f32> = vec![0.0f32; cand.len()];
-            let mut row_reader = WindowReader::new(self);
-            let mut norm_reader = WindowReader::new(self);
-            let mut row_buf = vec![0u8; pl];
-            let mut norm_buf = [0u8; 4];
-            for &p in &order {
-                let i = cand[p].2 as usize;
-                row_reader.get(sec_off + (i * pl) as u64, &mut row_buf)?;
-                let mut acc = 0.0f32;
-                let mut bitpos = 0usize;
-                for c in 0..coords {
-                    let code_idx = extract(&row_buf, bitpos, desc.bits as u8);
-                    bitpos += desc.bits as usize;
-                    acc += table[c * levels + code_idx];
-                }
-                norm_reader.get(norms_off + (i * 4) as u64, &mut norm_buf)?;
-                let norm = get_f32(&norm_buf, 0);
-                contribs[p] = acc * norm * nscale;
-                norms[p] = norm;
-            }
-            let mut next: Vec<(f32, f32, u32)> = Vec::with_capacity(cand.len());
-            for (p, &(raw_prev, nsq_prev, idx)) in cand.iter().enumerate() {
-                let norm = norms[p];
-                next.push((raw_prev + contribs[p], nsq_prev + norm * norm, idx));
-            }
-            next.sort_by(|a, b| {
-                let sa = if a.1 > 0.0 { a.0 / a.1.sqrt() } else { 0.0 };
-                let sb = if b.1 > 0.0 { b.0 / b.1.sqrt() } else { 0.0 };
-                sb.total_cmp(&sa).then_with(|| a.2.cmp(&b.2))
-            });
-            next.truncate(cut);
-            cand = next;
-            seg_start += coords;
         }
-        // Map positional indices to stable rowids when an ids
-        // section is present; otherwise positional (v1 semantics).
-        match self.blocks.iter().find(|d| d.kind == BlockKind::Ids) {
-            Some(desc) => {
-                let off = desc.offset;
-                let mut id_buf = [0u8; 8];
-                let mut out = Vec::with_capacity(cand.len());
-                for c in &cand {
-                    self.data.read_at(off + c.2 as u64 * 8, &mut id_buf)?;
-                    out.push(get_u64(&id_buf, 0));
+        Ok(())
+    }
+
+    pub(crate) fn step(&mut self) -> Result<StepOut, StoreError> {
+        use crate::types::IOResult;
+        self.check_cancel()?;
+        let s = self.store.get();
+        let rows = s.rows;
+        loop {
+            match std::mem::replace(&mut self.state, ScanState::Done(Vec::new())) {
+                ScanState::Done(ids) => return Ok(StepOut::Done(ids)),
+                ScanState::Stage0Submit { start } => {
+                    if start >= rows {
+                        let cmp_desc = |a: &(f32, f32, u32), b: &(f32, f32, u32)| {
+                            b.0.total_cmp(&a.0).then_with(|| a.2.cmp(&b.2))
+                        };
+                        self.best.sort_by(cmp_desc);
+                        let mut order: Vec<usize> = (0..self.best.len()).collect();
+                        order.sort_unstable_by_key(|&p| self.best[p].2);
+                        self.nsq_order = order;
+                        self.nsq_by_pos = vec![0.0f32; self.best.len()];
+                        self.nsq_pos = 0;
+                        self.state = ScanState::NormsqRead;
+                        continue;
+                    }
+                    self.check_cancel()?;
+                    let cnt = (start + BLOCKED_TOPK).min(rows) - start;
+                    let codes = s
+                        .data
+                        .submit_arc(self.codes_off + (start * self.hc) as u64, cnt * self.hc)?;
+                    let meta = s.data.submit_batch(&[
+                        (self.alpha_off + (start * 4) as u64, cnt * 4),
+                        (self.shift_off + (start * 4) as u64, cnt * 4),
+                        (self.normsq_off + (start * 4) as u64, cnt * 4),
+                    ])?;
+                    self.state = ScanState::Stage0Wait { start, codes, meta };
                 }
-                Ok(out)
+                ScanState::Stage0Wait { start, codes, meta } => {
+                    if let Some(c) = s.data.arc_first_unfinished(&codes) {
+                        self.state = ScanState::Stage0Wait { start, codes, meta };
+                        return Ok(StepOut::Yield(c));
+                    }
+                    if let Some(c) = s.data.batch_first_unfinished(&meta) {
+                        self.state = ScanState::Stage0Wait { start, codes, meta };
+                        return Ok(StepOut::Yield(c));
+                    }
+                    let cnt = (start + BLOCKED_TOPK).min(rows) - start;
+                    let codes_buf = s.data.finish_arc(codes)?;
+                    {
+                        let mut dests: Vec<&mut [u8]> = vec![
+                            &mut self.meta_buf[..cnt * 4],
+                            &mut self.shift_buf[..cnt * 4],
+                            &mut self.normsq_buf[..cnt * 4],
+                        ];
+                        s.data.harvest_batch(&meta, &mut dests)?;
+                    }
+                    let codes_data = codes_buf.as_slice();
+                    self.blk.clear();
+                    for li in 0..cnt {
+                        let i = start + li;
+                        let bytes = &codes_data[li * self.hc..(li + 1) * self.hc];
+                        let alpha = get_f32(&self.meta_buf, li * 4);
+                        let shift = get_f32(&self.shift_buf, li * 4);
+                        let nsq = get_f32(&self.normsq_buf, li * 4);
+                        let raw = if self.hc == 128 {
+                            let barr: &[u8; 128] = bytes.try_into().expect("hc == 128 checked");
+                            alpha * (fp8_dot_int_prepared(barr, &self.qq) as f64 * self.sq) as f32
+                                + shift * self.qsum
+                        } else {
+                            alpha * fp8_dot(bytes, &self.query[..self.hc], self.dmode)
+                                + shift * self.qsum
+                        };
+                        let score = if nsq > 0.0 { raw / nsq.sqrt() } else { 0.0 };
+                        self.blk.push((score, raw, i as u32));
+                    }
+                    let cmp_desc = |a: &(f32, f32, u32), b: &(f32, f32, u32)| {
+                        b.0.total_cmp(&a.0).then_with(|| a.2.cmp(&b.2))
+                    };
+                    if self.blk.len() > self.keep0 {
+                        self.blk.select_nth_unstable_by(self.keep0, cmp_desc);
+                        self.blk.truncate(self.keep0);
+                    }
+                    let mut blk = std::mem::take(&mut self.blk);
+                    self.best.append(&mut blk);
+                    if self.best.len() > self.keep0 {
+                        self.best.select_nth_unstable_by(self.keep0, cmp_desc);
+                        self.best.truncate(self.keep0);
+                    }
+                    self.state = ScanState::Stage0Submit {
+                        start: start + BLOCKED_TOPK,
+                    };
+                }
+                ScanState::NormsqRead => {
+                    if self.nsq_pos >= self.nsq_order.len() {
+                        let mut cand: Vec<(f32, f32, u32)> = Vec::with_capacity(self.best.len());
+                        for (p, &(_s, r, idx)) in self.best.iter().enumerate() {
+                            cand.push((r, self.nsq_by_pos[p], idx));
+                        }
+                        self.cand = cand;
+                        self.state = ScanState::TqPrepare { ti: 0 };
+                        continue;
+                    }
+                    let p = self.nsq_order[self.nsq_pos];
+                    let idx = self.best[p].2 as usize;
+                    let off = self.normsq_off + (idx * 4) as u64;
+                    match self.nr.get_nb(s, off, &mut self.nb) {
+                        Ok(IOResult::Done(())) => {
+                            self.nsq_by_pos[p] = get_f32(&self.nb, 0);
+                            self.nsq_pos += 1;
+                            self.state = ScanState::NormsqRead;
+                        }
+                        Ok(IOResult::IO(io)) => {
+                            self.state = ScanState::NormsqRead;
+                            return Ok(StepOut::Yield(io.0));
+                        }
+                        Err(e) => return Err(e),
+                    }
+                }
+                ScanState::TqPrepare { ti } => {
+                    let tq_blocks: Vec<(usize, &BlockDesc)> = s
+                        .blocks
+                        .iter()
+                        .enumerate()
+                        .filter(|(_, d)| d.kind == BlockKind::TqMse)
+                        .collect();
+                    if ti >= tq_blocks.len() {
+                        self.state = ScanState::IdsSubmit;
+                        continue;
+                    }
+                    self.check_cancel()?;
+                    let (bidx, desc) = tq_blocks[ti];
+                    let codec = s.codecs[bidx].as_ref().expect("tq codec built at open");
+                    let coords = desc.coords as usize;
+                    let prepared = codec
+                        .prepare_query(&self.query[self.seg_start..self.seg_start + coords])
+                        .map_err(|_| StoreError::DimensionMismatch)?;
+                    let levels = 1usize << desc.bits;
+                    let mut table = vec![0.0f32; coords * levels];
+                    for c in 0..coords {
+                        let rv = prepared.rotated()[c];
+                        for l in 0..levels {
+                            table[c * levels + l] = (codec.codebook()[l] as f32) * rv;
+                        }
+                    }
+                    self.table = table;
+                    self.coords = coords;
+                    self.levels = levels;
+                    self.bits = desc.bits as u8;
+                    self.pl = desc.packed_len as usize;
+                    self.sec_off = desc.offset;
+                    self.norms_off = desc.offset + (rows * self.pl) as u64;
+                    self.nscale = 1.0f32 / (codec.padded_dims() as f32).sqrt();
+                    self.cut = if ti + 1 == tq_blocks.len() {
+                        self.k
+                    } else {
+                        CUT1.max(self.k)
+                    };
+                    let mut order: Vec<usize> = (0..self.cand.len()).collect();
+                    order.sort_unstable_by_key(|&p| self.cand[p].2);
+                    self.tq_order = order;
+                    self.contribs = vec![0.0f32; self.cand.len()];
+                    self.norms = vec![0.0f32; self.cand.len()];
+                    self.row_reader = WindowReader::new();
+                    self.norm_reader = WindowReader::new();
+                    self.row_buf = vec![0u8; self.pl];
+                    self.tq_pos = 0;
+                    self.tq_phase = 0;
+                    self.state = ScanState::TqRead { ti };
+                }
+                ScanState::TqRead { ti } => {
+                    if self.tq_pos >= self.tq_order.len() {
+                        let mut next: Vec<(f32, f32, u32)> = Vec::with_capacity(self.cand.len());
+                        for (p, &(raw_prev, nsq_prev, idx)) in self.cand.iter().enumerate() {
+                            let norm = self.norms[p];
+                            next.push((raw_prev + self.contribs[p], nsq_prev + norm * norm, idx));
+                        }
+                        next.sort_by(|a, b| {
+                            let sa = if a.1 > 0.0 { a.0 / a.1.sqrt() } else { 0.0 };
+                            let sb = if b.1 > 0.0 { b.0 / b.1.sqrt() } else { 0.0 };
+                            sb.total_cmp(&sa).then_with(|| a.2.cmp(&b.2))
+                        });
+                        next.truncate(self.cut);
+                        self.cand = next;
+                        self.seg_start += self.coords;
+                        self.state = ScanState::TqPrepare { ti: ti + 1 };
+                        continue;
+                    }
+                    let p = self.tq_order[self.tq_pos];
+                    let i = self.cand[p].2 as usize;
+                    if self.tq_phase == 0 {
+                        match self.row_reader.get_nb(
+                            s,
+                            self.sec_off + (i * self.pl) as u64,
+                            &mut self.row_buf,
+                        ) {
+                            Ok(IOResult::Done(())) => {
+                                self.tq_phase = 1;
+                                self.state = ScanState::TqRead { ti };
+                            }
+                            Ok(IOResult::IO(io)) => {
+                                self.state = ScanState::TqRead { ti };
+                                return Ok(StepOut::Yield(io.0));
+                            }
+                            Err(e) => return Err(e),
+                        }
+                    } else {
+                        match self.norm_reader.get_nb(
+                            s,
+                            self.norms_off + (i * 4) as u64,
+                            &mut self.norm_buf,
+                        ) {
+                            Ok(IOResult::Done(())) => {}
+                            Ok(IOResult::IO(io)) => {
+                                self.state = ScanState::TqRead { ti };
+                                return Ok(StepOut::Yield(io.0));
+                            }
+                            Err(e) => return Err(e),
+                        }
+                        let mut acc = 0.0f32;
+                        let mut bitpos = 0usize;
+                        for c in 0..self.coords {
+                            let code_idx = extract(&self.row_buf, bitpos, self.bits);
+                            bitpos += self.bits as usize;
+                            acc += self.table[c * self.levels + code_idx];
+                        }
+                        let norm = get_f32(&self.norm_buf, 0);
+                        self.contribs[p] = acc * norm * self.nscale;
+                        self.norms[p] = norm;
+                        self.tq_pos += 1;
+                        self.tq_phase = 0;
+                        self.state = ScanState::TqRead { ti };
+                    }
+                }
+                ScanState::IdsSubmit => match s.blocks.iter().find(|d| d.kind == BlockKind::Ids) {
+                    None => {
+                        let ids: Vec<u64> = self.cand.iter().map(|c| c.2 as u64).collect();
+                        return Ok(StepOut::Done(ids));
+                    }
+                    Some(desc) => {
+                        let off = desc.offset;
+                        let reqs: Vec<(u64, usize)> = self
+                            .cand
+                            .iter()
+                            .map(|c| (off + c.2 as u64 * 8, 8))
+                            .collect();
+                        self.ids_buf = vec![0u8; self.cand.len() * 8];
+                        let batch = s.data.submit_batch(&reqs)?;
+                        self.state = ScanState::IdsWait { batch };
+                    }
+                },
+                ScanState::IdsWait { batch } => {
+                    if let Some(c) = s.data.batch_first_unfinished(&batch) {
+                        self.state = ScanState::IdsWait { batch };
+                        return Ok(StepOut::Yield(c));
+                    }
+                    let mut dests: Vec<&mut [u8]> = self
+                        .ids_buf
+                        .chunks_exact_mut(8)
+                        .map(|chunk| &mut chunk[..])
+                        .collect();
+                    s.data.harvest_batch(&batch, &mut dests)?;
+                    let ids: Vec<u64> = (0..self.cand.len())
+                        .map(|i| get_u64(&self.ids_buf, i * 8))
+                        .collect();
+                    return Ok(StepOut::Done(ids));
+                }
             }
-            None => Ok(cand.iter().map(|c| c.2 as u64).collect()),
         }
+    }
+}
+
+// SAFETY: the only non-Send field is the cancel token
+// pointer; it is only ever dereferenced for atomic loads,
+// and the caller guarantees the token outlives the scan.
+// The store is either borrowed for the scan's lifetime or
+// Arc-owned. Moving a scan between threads therefore cannot
+// data-race.
+unsafe impl Send for AsyncScan<'_> {}
+
+impl Drop for AsyncScan<'_> {
+    fn drop(&mut self) {
+        // Best-effort cancellation of in-flight reads; no drain
+        // (dropping must not block — buffers live in the
+        // completions/Arc<Buffer> until the backend polls).
+        let s = self.store.get();
+        match &self.state {
+            ScanState::Stage0Wait { codes, meta, .. } => {
+                codes.cancel(&s.data);
+                s.data.cancel_batch(meta);
+            }
+            ScanState::IdsWait { batch } => s.data.cancel_batch(batch),
+            _ => {}
+        }
+        self.nr.cancel_pending(s);
+        self.row_reader.cancel_pending(s);
+        self.norm_reader.cancel_pending(s);
     }
 }
 
@@ -1156,67 +1636,96 @@ impl BlockwiseStore {
 /// measured regression otherwise); other backends fill the
 /// owned Vec directly. Window size measured: 32 KiB beat both
 /// 64 KiB (async p50 10.06 ms) and 256 KiB (10.95 ms) on RU.
-struct WindowReader<'a> {
-    store: &'a BlockwiseStore,
+/// `get_nb` is the non-blocking fill: it submits the window
+/// read once and yields the completion until finished;
+/// retries are idempotent (pending fill is retained).
+struct WindowReader {
     win_start: u64,
-    buf: Vec<u8>,
     arc_buf: Option<Arc<Buffer>>,
     win_len: usize,
     valid: bool,
+    pending: Option<ArcSubmit>,
+    pending_win_start: u64,
+    pending_want: usize,
 }
 
 const WINDOW: usize = 32 * 1024;
 
-impl<'a> WindowReader<'a> {
-    fn new(store: &'a BlockwiseStore) -> Self {
+impl WindowReader {
+    fn new() -> Self {
         WindowReader {
-            store,
             win_start: 0,
-            buf: vec![0u8; WINDOW],
             arc_buf: None,
             win_len: 0,
             valid: false,
+            pending: None,
+            pending_win_start: 0,
+            pending_want: 0,
         }
     }
 
-    fn get(&mut self, off: u64, out: &mut [u8]) -> StoreResult<()> {
+    fn get_nb(
+        &mut self,
+        store: &BlockwiseStore,
+        off: u64,
+        out: &mut [u8],
+    ) -> Result<crate::types::IOResult<()>, StoreError> {
+        use crate::types::IOResult;
         if out.is_empty() {
-            return Ok(());
+            return Ok(IOResult::Done(()));
         }
         let in_win = self.valid
             && off >= self.win_start
             && off + out.len() as u64 <= self.win_start + self.win_len as u64;
         if !in_win {
-            self.win_start = off & !(WINDOW as u64 - 1);
-            let want = (WINDOW as u64).min(self.store.len as u64 - self.win_start);
-            match self
-                .store
-                .data
-                .try_read_at_arc(self.win_start, want as usize)?
-            {
-                Some(b) => self.arc_buf = Some(b),
-                None => {
-                    self.arc_buf = None;
-                    self.store
+            if self.pending.is_none() {
+                self.pending_win_start = off & !(WINDOW as u64 - 1);
+                let want = (WINDOW as u64).min(store.len as u64 - self.pending_win_start);
+                self.pending_want = want as usize;
+                self.pending = Some(
+                    store
                         .data
-                        .read_at(self.win_start, &mut self.buf[..want as usize])?;
-                }
+                        .submit_arc(self.pending_win_start, self.pending_want)?,
+                );
             }
-            self.win_len = want as usize;
+            if let Some(c) = store
+                .data
+                .arc_first_unfinished(self.pending.as_ref().expect("pending fill"))
+            {
+                return Ok(IOResult::IO(crate::types::IOCompletions(c)));
+            }
+            let buf = self
+                .pending
+                .take()
+                .map(|p| store.data.finish_arc(p))
+                .transpose()?;
+            debug_assert!(buf.is_some());
+            self.arc_buf = buf;
+            self.win_start = self.pending_win_start;
+            self.win_len = self.pending_want;
             self.valid = true;
         }
-        let s = (off - self.win_start) as usize;
-        if s + out.len() > self.win_len {
+        let at = (off - self.win_start) as usize;
+        if at + out.len() > self.win_len {
             // Row straddles the aligned window boundary (or EOF
-            // tail): read it directly, still bounded by validation.
-            return self.store.data.read_at(off, out);
+            // tail): read it directly (sync; rare, bounded by
+            // validation — the async submit path also goes
+            // through the same storage read_at used elsewhere).
+            store.data.read_at(off, out)?;
+            return Ok(IOResult::Done(()));
         }
         let data: &[u8] = match &self.arc_buf {
             Some(b) => &b.as_slice()[..self.win_len],
-            None => &self.buf[..self.win_len],
+            None => &[][..0],
         };
-        out.copy_from_slice(&data[s..s + out.len()]);
-        Ok(())
+        out.copy_from_slice(&data[at..at + out.len()]);
+        Ok(IOResult::Done(()))
+    }
+
+    fn cancel_pending(&self, store: &BlockwiseStore) {
+        if let Some(p) = &self.pending {
+            p.cancel(&store.data);
+        }
     }
 }
 
@@ -1412,6 +1921,63 @@ mod tests {
             write_blockwise_with_ids(&path, &corpus_b, dims, [4, 3, 3], Some(&ids[..10])),
             Err(StoreError::DimensionMismatch)
         ));
+        let _ = std::fs::remove_file(&path);
+    }
+
+    /// The state machine must actually yield completions to
+    /// its driver (executor) on the async backend instead of
+    /// blocking inside step(): first step submits stage-0
+    /// reads and yields; driving each yielded completion to
+    /// completion (as the executor's io.step would) finishes
+    /// with results identical to the synchronous scan.
+    #[cfg(all(
+        unix,
+        feature = "fs",
+        feature = "io_memory_yield",
+        not(target_family = "wasm")
+    ))]
+    #[test]
+    fn async_scan_yields_completions_and_matches_sync() {
+        use crate::io::{File as _, MemoryYieldIO};
+        let dims = 768usize;
+        let rows = 200usize;
+        let corpus = synth(rows, dims, 100);
+        let path = tmp_path("asyncnb");
+        write_blockwise(&path, &corpus, dims, [4, 3, 3]).unwrap();
+        let bytes = std::fs::read(&path).unwrap();
+        let io: crate::sync::Arc<dyn crate::io::IO> = crate::sync::Arc::new(MemoryYieldIO::new());
+        // Seed the deferred backend's file, driving step()
+        // until the write lands.
+        let file = io.open_file("scan.db", OpenFlags::Create, false).unwrap();
+        let wc = Completion::new_write(|_| {});
+        let wc = file
+            .pwrite(0, crate::sync::Arc::new(Buffer::new(bytes)), wc)
+            .unwrap();
+        while !wc.finished() {
+            io.step().unwrap();
+        }
+        io.wait_for_completion(wc).unwrap();
+        let reader = BlockwiseStore::open_async(io.clone(), "scan.db").unwrap();
+        let q: Vec<f32> = synth(1, dims, 55);
+        let mut scan = AsyncScan::new_borrowed(&reader, &q, 10, None).unwrap();
+        let mut yields = 0usize;
+        let ids = loop {
+            match scan.step().unwrap() {
+                StepOut::Yield(c) => {
+                    yields += 1;
+                    // Executor role: drive the backend until
+                    // the yielded completion lands, then
+                    // re-enter step().
+                    while !c.finished() {
+                        io.step().unwrap();
+                    }
+                }
+                StepOut::Done(ids) => break ids,
+            }
+        };
+        assert!(yields >= 1, "expected IO yields, got {yields}");
+        assert_eq!(ids, reader.scan_topk(&q, 10).unwrap());
+        drop(scan);
         let _ = std::fs::remove_file(&path);
     }
 
