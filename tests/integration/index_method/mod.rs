@@ -9098,6 +9098,46 @@ fn test_cov_planner_guard_within_step_revocation(tmp_db: TempDatabase) {
     q1("cov_reset()");
 }
 
+/// Window aggregates get the same finalize-time
+/// revalidation: coverage revoked during the scan (via
+/// cov_* calls in the window aggregate argument, inside
+/// the single finalizing step) errors instead of emitting
+/// window values.
+#[cfg(feature = "coverage-map")]
+#[turso_macros::test]
+fn test_cov_planner_guard_window_agg_within_step(tmp_db: TempDatabase) {
+    let conn = tmp_db.connect_limbo();
+    conn.execute("CREATE TABLE msgs(id INTEGER PRIMARY KEY, v TEXT)")
+        .unwrap();
+    for id in 1..=3i64 {
+        conn.execute(format!("INSERT INTO msgs VALUES ({id}, 'x{id}')"))
+            .unwrap();
+    }
+    let q1 = |sql: &str| limbo_exec_rows(&conn, &format!("SELECT {sql}"));
+    q1("cov_reset()");
+    q1("cov_bind_table('msgs', 0, 1000)");
+    q1("cov_mark_absent(0, 1000)");
+
+    let mut stmt = conn
+        .prepare(
+            "SELECT sum(cov_reset()*0 + cov_bind_table('msgs', 0, 1000) + id) OVER () FROM msgs",
+        )
+        .unwrap();
+    let err = loop {
+        match stmt.step() {
+            Ok(turso_core::StepResult::Row) => {
+                panic!("within-step window revocation must error, got a result row")
+            }
+            Ok(turso_core::StepResult::IO) => stmt.get_pager().io.step().unwrap(),
+            Ok(other) => panic!("expected incomplete-coverage error, got {other:?}"),
+            Err(e) => break e.to_string(),
+        }
+    };
+    assert!(err.contains("incomplete coverage"), "got: {err}");
+    assert!(err.contains("(0, 1000)"), "got: {err}");
+    q1("cov_reset()");
+}
+
 // ---- T24.5 persistent-page mirror in pager (feature `persistent-compressed-pages`) ----
 
 #[cfg(feature = "persistent-compressed-pages")]
