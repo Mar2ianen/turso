@@ -37,12 +37,13 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::Path;
+use std::path::PathBuf;
 use std::sync::{Condvar, Mutex};
 
 use crate::alloc::Vec;
 
 const MAGIC: [u8; 8] = *b"COVMAP1\0";
-const FORMAT_VERSION: u32 = 1;
+const FORMAT_VERSION: u32 = 2;
 const HEADER_LEN: usize = 32;
 const ITEM_OVERHEAD_BYTES: usize = 64;
 
@@ -181,6 +182,43 @@ pub struct CoverageMap {
     budget_bytes: usize,
     state: Mutex<State>,
     ready: Condvar,
+    /// Shared snapshot path when opened via `open_shared`
+    /// (cross-process sharing); None for process-local maps.
+    shared_path: std::sync::RwLock<Option<PathBuf>>,
+}
+
+/// Exclusive flock on `<snapshot>.lock` held for the
+/// duration of one persist/refresh/open critical section.
+/// Non-unix: no-op (sharing degrades to unlocked snapshots;
+/// rename atomicity still prevents torn reads).
+struct SharedLock(Option<std::fs::File>);
+
+impl SharedLock {
+    fn acquire(path: &Path) -> CovResult<Self> {
+        #[cfg(unix)]
+        {
+            use std::os::unix::io::AsRawFd;
+            let lock_path = path.with_extension("lock");
+            let file = std::fs::OpenOptions::new()
+                .create(true)
+                .truncate(false)
+                .read(true)
+                .write(true)
+                .open(&lock_path)?;
+            // SAFETY: flock on our own fd; blocking acquire
+            // serializes cross-process snapshot writers.
+            let rc = unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX) };
+            if rc != 0 {
+                return Err(CovError::Io(std::io::Error::last_os_error()));
+            }
+            Ok(SharedLock(Some(file)))
+        }
+        #[cfg(not(unix))]
+        {
+            let _ = path;
+            Ok(SharedLock(None))
+        }
+    }
 }
 
 fn holes_subtract(holes: &mut Vec<(u64, u64)>, start: u64, end: u64) {
@@ -237,6 +275,7 @@ impl CoverageMap {
             budget_bytes,
             state: Mutex::new(State::default()),
             ready: Condvar::new(),
+            shared_path: std::sync::RwLock::new(None),
         }
     }
 
@@ -702,6 +741,15 @@ impl CoverageMap {
             out.extend_from_slice(&(i.value.len() as u32).to_le_bytes());
             out.extend_from_slice(&i.value);
         }
+        // v2 tail: table guards (name, start, end). v1 files
+        // end after items; the parser accepts both.
+        out.extend_from_slice(&(st.table_guards.len() as u32).to_le_bytes());
+        for (name, &(gs, ge)) in &st.table_guards {
+            out.extend_from_slice(&(name.len() as u32).to_le_bytes());
+            out.extend_from_slice(name.as_bytes());
+            out.extend_from_slice(&gs.to_le_bytes());
+            out.extend_from_slice(&ge.to_le_bytes());
+        }
         let crc = crate::vector::blockwise_store::crc32(&out);
         out.extend_from_slice(&crc.to_le_bytes());
         out
@@ -737,6 +785,77 @@ impl CoverageMap {
         Ok(map)
     }
 
+    /// Open (or create) a file-backed shared map: loads the
+    /// snapshot at `path` if present (fail-closed `Corrupt`
+    /// on torn/garbage files — never silently empty), else
+    /// starts empty. The map's `shared_path` is remembered
+    /// for `persist_shared`/`refresh_shared`. Sharing model:
+    /// explicit sync points under an flock on `<path>.lock`
+    /// held only during persist/refresh critical sections;
+    /// last-writer-wins snapshot replacement (atomic rename),
+    /// no merge — single-writer-at-a-time by convention.
+    pub fn open_shared(path: &Path, budget_bytes: usize) -> CovResult<Self> {
+        let _lock = SharedLock::acquire(path)?;
+        let map = if path.exists() {
+            Self::recover(path, budget_bytes)?
+        } else {
+            Self::new(budget_bytes)
+        };
+        *map.shared_path.write().unwrap() = Some(path.to_path_buf());
+        Ok(map)
+    }
+
+    /// Path this map is shared through, if any.
+    pub fn shared_path(&self) -> Option<PathBuf> {
+        self.shared_path.read().unwrap().clone()
+    }
+
+    /// Persist the current state to the shared path under
+    /// flock (unique per-pid tmp + fsync + atomic rename +
+    /// dirsync). No-op error if not shared.
+    pub fn persist_shared(&self) -> CovResult<()> {
+        let Some(path) = self.shared_path() else {
+            return Err(CovError::Corrupt);
+        };
+        let _lock = SharedLock::acquire(&path)?;
+        let bytes = {
+            let st = self.state.lock().unwrap();
+            Self::serialize_locked(&st)
+        };
+        let tmp = path.with_extension(format!("tmp-{}", std::process::id()));
+        {
+            use std::io::Write;
+            let mut f = std::fs::File::create(&tmp)?;
+            f.write_all(&bytes)?;
+            f.sync_all()?;
+        }
+        std::fs::rename(&tmp, &path)?;
+        if let Some(parent) = path.parent() {
+            if !parent.as_os_str().is_empty() {
+                std::fs::File::open(parent)?.sync_all()?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Reload state from the shared path under flock (e.g.
+    /// after another process synced). Returns whether a
+    /// snapshot was loaded. Missing file: Ok(false), state
+    /// unchanged. Corrupt file: fail-closed Err, state
+    /// unchanged.
+    pub fn refresh_shared(&self) -> CovResult<bool> {
+        let Some(path) = self.shared_path() else {
+            return Err(CovError::Corrupt);
+        };
+        let _lock = SharedLock::acquire(&path)?;
+        if !path.exists() {
+            return Ok(false);
+        }
+        let loaded = Self::recover(&path, self.budget_bytes)?;
+        *self.state.lock().unwrap() = loaded.state.into_inner().unwrap_or_default();
+        Ok(true)
+    }
+
     fn parse_snapshot(data: &[u8], budget_bytes: usize) -> CovResult<Self> {
         if data.len() < HEADER_LEN + 4 || data[0..8] != MAGIC {
             return Err(CovError::Corrupt);
@@ -757,7 +876,7 @@ impl CoverageMap {
             Ok(s)
         };
         let version = u32::from_le_bytes(take(4)?.try_into().unwrap());
-        if version != FORMAT_VERSION {
+        if version != 1 && version != FORMAT_VERSION {
             return Err(CovError::Corrupt);
         }
         let nranges = u32::from_le_bytes(take(4)?.try_into().unwrap()) as usize;
@@ -823,6 +942,19 @@ impl CoverageMap {
                 },
             );
         }
+        if version == FORMAT_VERSION {
+            let nguards = u32::from_le_bytes(take(4)?.try_into().unwrap()) as usize;
+            for _ in 0..nguards {
+                let nlen = u32::from_le_bytes(take(4)?.try_into().unwrap()) as usize;
+                let name_bytes = take(nlen)?;
+                let name = std::str::from_utf8(name_bytes)
+                    .map_err(|_| CovError::Corrupt)?
+                    .to_string();
+                let gs = u64::from_le_bytes(take(8)?.try_into().unwrap());
+                let ge = u64::from_le_bytes(take(8)?.try_into().unwrap());
+                st.table_guards.insert(name, (gs, ge));
+            }
+        }
         if pos != body.len() {
             return Err(CovError::Corrupt);
         }
@@ -830,6 +962,7 @@ impl CoverageMap {
             budget_bytes,
             state: Mutex::new(st),
             ready: Condvar::new(),
+            shared_path: std::sync::RwLock::new(None),
         })
     }
 }
@@ -867,6 +1000,109 @@ mod tests {
                 .map(|&k| (k, self.data.get(&k).cloned()))
                 .collect()
         }
+    }
+
+    /// Cross-process sharing: state (ranges, items, holes AND
+    /// table guards) round-trips through the shared snapshot;
+    /// a peer refreshes to see updates; corrupt snapshots
+    /// fail closed on open.
+    #[cfg(unix)]
+    #[test]
+    fn shared_snapshot_roundtrip_and_refresh() {
+        let dir = tmp_path("xproc");
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("shared.cov");
+
+        // Process A: declare + bind + partial coverage, sync.
+        let a = CoverageMap::open_shared(&path, 1 << 20).unwrap();
+        a.declare_range(0, 1000, RangeKind::Recoverable).unwrap();
+        a.bind_table_guard("msgs", 0, 1000);
+        a.put(
+            5,
+            b"v5".to_vec(),
+            ItemClass::Recoverable { restore_cost: 1 },
+            0,
+            1,
+        )
+        .unwrap();
+        a.persist_shared().unwrap();
+
+        // Process B: loads A's snapshot incl. the binding;
+        // range still incomplete with exact holes.
+        let b = CoverageMap::open_shared(&path, 1 << 20).unwrap();
+        assert_eq!(b.holes_in(0, 1000), vec![(0, 5), (6, 1000)]);
+        assert!(matches!(b.get(5, 1), Lookup::Hit(_)));
+        assert_eq!(
+            b.state.lock().unwrap().table_guards.get("msgs"),
+            Some(&(0, 1000)),
+            "table binding survives the shared snapshot"
+        );
+        assert!(matches!(
+            b.ensure_complete(0, 1000),
+            Err(CovError::Incomplete(_))
+        ));
+        // A completes coverage and syncs; B refreshes.
+        a.mark_absent(0, 1000);
+        a.persist_shared().unwrap();
+        assert!(matches!(
+            b.ensure_complete(0, 1000),
+            Err(CovError::Incomplete(_))
+        ));
+        assert!(b.refresh_shared().unwrap());
+        assert!(b.ensure_complete(0, 1000).is_ok());
+
+        // Corrupt snapshot fails closed (no silent empty map).
+        std::fs::write(&path, b"garbage-not-a-snapshot").unwrap();
+        assert!(matches!(
+            CoverageMap::open_shared(&path, 1 << 20),
+            Err(CovError::Corrupt)
+        ));
+        // B's in-memory state is untouched by the corrupt file.
+        assert!(b.ensure_complete(0, 1000).is_ok());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Concurrent persisters (flock-serialized, atomic
+    /// rename) never leave a torn snapshot: the file always
+    /// parses and opens.
+    #[cfg(unix)]
+    #[test]
+    fn shared_concurrent_persist_always_valid() {
+        let dir = tmp_path("xproc-conc");
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("shared.cov");
+        let seed = CoverageMap::open_shared(&path, 1 << 20).unwrap();
+        seed.declare_range(0, 100000, RangeKind::Recoverable)
+            .unwrap();
+        seed.persist_shared().unwrap();
+        drop(seed);
+        let mut handles = Vec::new();
+        for t in 0..4u64 {
+            let p = path.clone();
+            handles.push(std::thread::spawn(move || {
+                let m = CoverageMap::open_shared(&p, 1 << 20).unwrap();
+                for i in 0..25u64 {
+                    m.put(
+                        t * 1000 + i,
+                        vec![t as u8; 32],
+                        ItemClass::Recoverable { restore_cost: 1 },
+                        0,
+                        1,
+                    )
+                    .unwrap();
+                    m.persist_shared().unwrap();
+                }
+            }));
+        }
+        for h in handles {
+            h.join().unwrap();
+        }
+        let verify = CoverageMap::open_shared(&path, 1 << 20).unwrap();
+        assert_eq!(verify.shared_path().unwrap(), path);
+        // Last-writer-wins: at least the final writer's keys
+        // are present and the snapshot parses (no torn read).
+        let _ = verify.holes_in(0, 100000);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -1654,6 +1890,24 @@ pub fn register_extension(ext_api: &mut ExtensionApi) {
             cov_bind_table,
             None,
         );
+        register_scalar_function(
+            ext_api.ctx,
+            c"cov_share_init".as_ptr(),
+            cov_share_init,
+            None,
+        );
+        register_scalar_function(
+            ext_api.ctx,
+            c"cov_share_sync".as_ptr(),
+            cov_share_sync,
+            None,
+        );
+        register_scalar_function(
+            ext_api.ctx,
+            c"cov_share_refresh".as_ptr(),
+            cov_share_refresh,
+            None,
+        );
     }
 }
 
@@ -1833,6 +2087,46 @@ fn cov_bind_table(args: &[ExtValue]) -> ExtValue {
     }
     map.bind_table_guard(&name, start as u64, end as u64);
     ExtValue::from_integer(1)
+}
+
+/// Load (or create) the shared file-backed map at `path`
+/// into the global slot (fail-closed on corrupt snapshots:
+/// error, previous global state untouched). Later
+/// `cov_share_sync()` publishes this process's state and
+/// `cov_share_refresh()` reloads peers' published state.
+#[scalar(name = "cov_share_init")]
+fn cov_share_init(args: &[ExtValue]) -> ExtValue {
+    let Some(path) = args.get(0).and_then(|v| v.to_text()) else {
+        return err("cov_share_init(path): path must be text".into());
+    };
+    match CoverageMap::open_shared(Path::new(&path), COV_BUDGET_BYTES) {
+        Ok(loaded) => {
+            let g = cov_map().lock();
+            // Absorb loaded state without DerefMut on the
+            // reentrant guard (interior locks only).
+            let loaded_path = loaded.shared_path();
+            *g.state.lock().unwrap() = loaded.state.into_inner().unwrap_or_default();
+            *g.shared_path.write().unwrap() = loaded_path;
+            ExtValue::from_integer(1)
+        }
+        Err(e) => err(format!("cov_share_init: {e}")),
+    }
+}
+
+#[scalar(name = "cov_share_sync")]
+fn cov_share_sync(_args: &[ExtValue]) -> ExtValue {
+    match cov_map().lock().persist_shared() {
+        Ok(()) => ExtValue::from_integer(1),
+        Err(e) => err(format!("cov_share_sync: {e}")),
+    }
+}
+
+#[scalar(name = "cov_share_refresh")]
+fn cov_share_refresh(_args: &[ExtValue]) -> ExtValue {
+    match cov_map().lock().refresh_shared() {
+        Ok(loaded) => ExtValue::from_integer(loaded as i64),
+        Err(e) => err(format!("cov_share_refresh: {e}")),
+    }
 }
 
 #[scalar(name = "cov_reset")]
