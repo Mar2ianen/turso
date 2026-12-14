@@ -714,3 +714,27 @@ index-method (INSERT/UPDATE/DELETE/savepoint/WAL/GC) — that
 remains the next slice-3 step. Raw: `raw/T07/pbq-async-*.log`,
 `pbq-sync-ru*.log`.
 
+**Transactional commit protocol (`5d6aba09ff`, 2026-12-14).**
+`TxPbqStore` (`core/vector/pbq_tx.rs`) on top of the async
+generations: staged delta by stable rowid (insert/update/delete
+with duplicate/missing validation), savepoints
+(rollback-to/release stacking), full rollback, and two-phase
+commit — `prepare` merges base+delta and writes the immutable
+generation via the store's atomic rename, `publish` flips the
+CRC32-checked 32-byte manifest (tmp+fsync+rename+dirsync;
+the rename is the commit point). Snapshots pin their
+generation (open file + pin registry; GC never deletes pinned
+or committed generations). Recovery fails closed on a torn
+manifest and cleans orphan generations/stray tmps at open.
+Base rows are caller-supplied (future index method rescans
+the backing table) — no FP32 is persisted. Crash injection:
+prepare/publish split + drop = old generation still visible,
+orphan GC'd; torn manifest → `CorruptManifest`. Tests 5/5
+(visibility/pinning, rollback/validation, crash recovery, GC
+pinning, reopen-requires-base-rows). Honest scope: this is the
+store-level protocol; the SQL `IndexMethodCursor` adapter
+(stage/on_commit/on_rollback hooks, register decoding, WAL/
+checkpoint integration, SQL-level crash tests) is the next
+slice-3 step and is NOT claimed done. MIRACL gates stand from
+`e35b7eb86c` (scan path unchanged by this layer).
+
