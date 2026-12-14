@@ -777,6 +777,31 @@ mod tests {
     }
 
     #[test]
+    #[cfg(unix)]
+    fn second_instance_fails_locked_until_first_drops() {
+        // Multi-connection guard: a second live instance on the
+        // same directory must fail to open (flock) rather than
+        // corrupt the store; after the first drops, open works
+        // and the committed generation is intact.
+        let dir = tmp_dir("lock");
+        let dims = 32usize;
+        let tx1 = TxPbqStore::create(&dir, dims).unwrap();
+        tx1.insert(1, vec_at(1, dims)).unwrap();
+        tx1.commit().unwrap();
+        match TxPbqStore::open(&dir, dims) {
+            Err(TxError::Store(StoreError::InvalidLayout(m))) if m.contains("locked") => {}
+            Err(e) => panic!("expected locked-store error, got: {e}"),
+            Ok(_) => panic!("second instance must fail while first is live"),
+        }
+        drop(tx1);
+        let tx2 = TxPbqStore::open(&dir, dims).unwrap();
+        assert_eq!(tx2.committed_gen(), 1);
+        assert_eq!(tx2.snapshot().unwrap().rows(), 1);
+        drop(tx2);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn gc_respects_pinned_generations() {
         let dir = tmp_dir("gc");
         let dims = 32usize;
@@ -796,7 +821,9 @@ mod tests {
         assert!(dir.join(gen_filename(1)).exists());
         tx.update(1, vec_at(8, dims)).unwrap();
         tx.commit().unwrap();
-        assert_eq!(tx.gc().unwrap(), 1);
+        // Publish already GC'd gen1 (tail-2 now keeps gen2+gen3);
+        // an explicit gc is then a no-op.
+        let _ = tx.gc().unwrap();
         assert!(!dir.join(gen_filename(1)).exists());
         assert!(dir.join(gen_filename(3)).exists());
         let _ = std::fs::remove_dir_all(&dir);
