@@ -186,7 +186,9 @@ lz4_flex = { version = "=0.14.2", optional = true, default-features = false, fea
     "safe-decode",
     "checked-decode",
 ] }
-zstd = { version = "=0.13.6", optional = true, default-features = false }
+zstd = { version = "=0.13.6", optional = true, default-features = false, features = [
+    "zdict_builder",
+] }
 lzma-rust2 = { version = "=0.26.1", optional = true, default-features = false, features = [
     "std",
     "encoder",
