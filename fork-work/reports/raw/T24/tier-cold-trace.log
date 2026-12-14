@@ -1,0 +1,10 @@
+[off] evicting DB copy from OS cache (fadvise)...
+[off] fadvise-dropped 385 MB copy; probe sequential read: 4.11s
+off: n=1239 wall=14.5s p50=8.00ms p95=35.00ms p99=74.00ms mean=10.98ms max=83.00ms read_bytes=27746304 probe=4.11s
+[on] evicting DB copy from OS cache (fadvise)...
+[on] fadvise-dropped 385 MB copy; probe sequential read: 4.07s
+on: n=1239 wall=10.7s p50=8.00ms p95=16.00ms p99=22.00ms mean=8.04ms max=46.00ms read_bytes=27746304 probe=4.07s
+outputs identical: True
+cold p50 on/off: 8.00/8.00 ms; mean on/off: 8.04/10.98 ms
+physical read_bytes on/off: 27746304/27746304
+COLDEQUALRAM: PASS

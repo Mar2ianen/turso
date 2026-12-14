@@ -558,6 +558,33 @@ on HDD reads, (2) hit-rate instrumentation in SQL traces
 (evidence only); enabling later is a one-line feature/env
 flip in `core/database.rs` + `core/Cargo.toml` defaults.
 
+**Cold-cache Anatase trace addendum (2026-12-15).** Criterion
+(1) measured directly (`raw/T24/tier-cold-trace.log`,
+`tier-cold-trace-reversed.log`): fresh copies of the 368 MB
+Anatase DB (2,260,410 rows), OS cache evicted per mode via
+`posix_fadvise(DONTNEED)` after fdatasync (no passwordless
+sudo for `drop_caches`; eviction verified by sequential-read
+probe 4.1 s at HDD speed, then re-evicted so the probe
+itself did not warm the measured phase). Equal 512 KiB soft
+budget, 1239 statements (1200 random point reads + 40
+range aggregates), per-line timer totals, physical
+`read_bytes` polled from `/proc/<pid>/io`, outputs
+byte-identical both orders. Pair 1 (off→on): p50 8.00/8.00
+ms, mean 10.98→8.04 ms (−27% on). Pair 2 reversed (on→off):
+p50 9.00/8.00, mean 8.74/7.98 ms (+9% on, p95/p99 also
+worse on). Physical read bytes **identical** in all runs
+(27,746,304 B): at 512 KiB budget over a 368 MB working set
+the tier retains ~128–256 of ~95k pages, so random point
+reads almost never hit it; latency deltas flip sign with
+run order (HDD state/order effects dominate) and the
+decompress overhead (~1 µs/hit) is visible in pair 2.
+Verdict: criterion (1) **not met** — no consistent cold
+win; decision stands (env-gated opt-in, no default).
+Criterion (2) also remains unmet (hit rate still unit-bench
+only; no SQL-trace instrumentation added). A future revisit
+needs either a much larger budget-to-working-set ratio or a
+locality-heavy workload where retained pages actually hit.
+
 ## Upstream lag (checked 2026-12-13)
 
 integration vs upstream/main: **753 behind, 166 ahead**;
