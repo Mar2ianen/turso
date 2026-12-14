@@ -538,10 +538,21 @@ lz4_flex =0.14.2 pure Rust, MIT, rust-version 1.81 (≤ pin
 rust-version 1.64 ✓ (FFI to bundled C zstd — the only
 non-pure-Rust codec in the tier); lzma-rust2 0.26.1 pure
 Rust, Apache-2.0, rust-version 1.85 ✓ (evaluation-only
-feature, not in adaptive dispatch). Tree duplication:
-lz4_flex 0.13.0 also enters via tantivy (pre-existing, not
-tier-caused; unification needs a tantivy bump — out of
-scope here). Tier features remain non-default in
+feature, not in adaptive dispatch). Tree duplication
+RESOLVED (`5a9de77cb4`, 2026-12-15): instead of bumping
+tantivy, the tier pin moved =0.14.2 → =0.13.0 (the version
+tantivy 0.26.2 already requires; `alloc` feature dropped —
+unconditional in 0.13; safe-encode/safe-decode/
+checked-decode unchanged). Workspace now carries a single
+lz4_flex 0.13.0 (`cargo tree --duplicates` clean for it;
+both parents on one version with the tier feature on).
+API used (`block::compress/decompress`) is
+signature-identical; codec output on bench inputs identical
+(patterned 277 B, textlike 72 B per 4096 B — same as 0.14.2);
+tier unit suite 22/22 and SQL differential MATCH on 0.13
+(`raw/T24/lz4uni-*.log`); rust-version 1.81 ≤ pin. Tier
+remains RAM-only/ephemeral (no persisted lz4 frames), so no
+format-compat concern. Tier features remain non-default in
 `core/Cargo.toml`; enablement is runtime env-gated
 (`TURSO_COMPRESSED_CACHE_TOTAL`, unset = disabled).
 
