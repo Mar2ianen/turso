@@ -1,0 +1,34 @@
+AB fts-leaf lz4_flex ratio=0.5511 enc=849MB/s dec=4605MB/s scratch_cap_avg=2257 n=123
+AB fts-leaf zstd-3 ratio=0.4576 enc=204MB/s dec=965MB/s scratch_cap_avg=4174 n=123
+AB fts-leaf lzma2-6-dict64k ratio=0.3775 enc=5MB/s dec=72MB/s scratch_cap_avg=3090 n=123
+AB fts-leaf zstd3-dict64k(insample) ratio=0.2265 enc=49MB/s dec=964MB/s scratch_cap_avg=4174 dict=65536 n=123
+AB fts-leaf zstd3-oos-half ratio=0.4639 enc=227MB/s dec=952MB/s scratch_cap_avg=4174 dict=0 n=62
+AB fts-leaf zstd3-dict64k-oos ratio=0.2642 enc=40MB/s dec=465MB/s scratch_cap_avg=4174 dict=65536 n=62
+AB fts-overflow lz4_flex ratio=0.7468 enc=1069MB/s dec=4543MB/s scratch_cap_avg=3058 n=300
+AB fts-overflow zstd-3 ratio=0.5697 enc=229MB/s dec=925MB/s scratch_cap_avg=4174 n=300
+AB fts-overflow lzma2-6-dict64k ratio=0.4943 enc=9MB/s dec=54MB/s scratch_cap_avg=4047 n=300
+AB fts-overflow zstd3-dict64k(insample) ratio=0.5357 enc=25MB/s dec=744MB/s scratch_cap_avg=4174 dict=65536 n=300
+AB fts-overflow zstd3-oos-half ratio=0.5622 enc=237MB/s dec=968MB/s scratch_cap_avg=4174 dict=0 n=150
+AB fts-overflow zstd3-dict64k-oos ratio=0.5314 enc=21MB/s dec=426MB/s scratch_cap_avg=4174 dict=65536 n=150
+AB table-internal lz4_flex ratio=0.9903 enc=1184MB/s dec=6849MB/s scratch_cap_avg=4056 n=130
+AB table-internal zstd-3 ratio=0.7421 enc=162MB/s dec=712MB/s scratch_cap_avg=4174 n=130
+AB table-internal lzma2-6-dict64k ratio=0.4357 enc=10MB/s dec=54MB/s scratch_cap_avg=3567 n=130
+AB table-internal zstd3-dict64k(insample) ratio=0.4690 enc=28MB/s dec=933MB/s scratch_cap_avg=4174 dict=65536 n=130
+AB table-internal zstd3-oos-half ratio=0.7399 enc=161MB/s dec=712MB/s scratch_cap_avg=4174 dict=0 n=65
+AB table-internal zstd3-dict64k-oos ratio=0.5404 enc=21MB/s dec=404MB/s scratch_cap_avg=4174 dict=65536 n=65
+AB table-leaf lz4_flex ratio=0.6592 enc=414MB/s dec=2630MB/s scratch_cap_avg=2700 n=300
+AB table-leaf zstd-3 ratio=0.4850 enc=147MB/s dec=656MB/s scratch_cap_avg=4174 n=300
+AB table-leaf lzma2-6-dict64k ratio=0.4239 enc=7MB/s dec=65MB/s scratch_cap_avg=3470 n=300
+AB table-leaf zstd3-dict64k(insample) ratio=0.3730 enc=23MB/s dec=508MB/s scratch_cap_avg=4174 dict=65536 n=300
+AB table-leaf zstd3-oos-half ratio=0.4829 enc=149MB/s dec=655MB/s scratch_cap_avg=4174 dict=0 n=150
+AB table-leaf zstd3-dict64k-oos ratio=0.3779 enc=21MB/s dec=357MB/s scratch_cap_avg=4174 dict=65536 n=150
+AB table-overflow lz4_flex ratio=0.5873 enc=406MB/s dec=2381MB/s scratch_cap_avg=2405 n=300
+AB table-overflow zstd-3 ratio=0.3862 enc=154MB/s dec=692MB/s scratch_cap_avg=4174 n=300
+AB table-overflow lzma2-6-dict64k ratio=0.3482 enc=6MB/s dec=78MB/s scratch_cap_avg=2850 n=300
+AB table-overflow zstd3-dict64k(insample) ratio=0.2923 enc=26MB/s dec=517MB/s scratch_cap_avg=4174 dict=65536 n=300
+AB table-overflow zstd3-oos-half ratio=0.3923 enc=153MB/s dec=682MB/s scratch_cap_avg=4174 dict=0 n=150
+AB table-overflow zstd3-dict64k-oos ratio=0.2874 enc=23MB/s dec=361MB/s scratch_cap_avg=4174 dict=65536 n=150
+test storage::compressed_tier::tests::codec_ab_anatase_pages ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 2088 filtered out; finished in 2.17s
+

@@ -396,6 +396,26 @@ Scratch: zstd bulk allocates compress_bound (4174 B avg cap
 for 4 KiB pages) per call — already accounted via
 shrink+capacity charging in the tier.
 
+**Out-of-sample dictionaries wired (`d131e7c055`,
+2026-12-14; `raw/T24/codec-ab-dict-oos.log`).** Proper
+held-out protocol: zstd dictionaries *trained* with
+`zstd::dict::from_samples` (64 KiB cap) on the first half of
+each category's samples, measured on the disjoint second half
+vs plain zstd-3 on the same half: fts-leaf 0.264 vs 0.464
+(−43%), table-overflow 0.287 vs 0.392 (−27%), table-internal
+0.540 vs 0.740 (−27%), table-leaf 0.378 vs 0.483 (−22%),
+fts-overflow 0.531 vs 0.562 (−5.5%). Encode measured
+21–40 MB/s with a fresh CCtx per page (dictionary loading
+per call; context reuse is a follow-up optimization), decode
+357–968 MB/s. The winning arm is wired into the adaptive
+policy's cold path: the tier collects up to 64 KiB of page
+samples, trains once, freezes the dictionary, and later cold
+admissions use `EntryCodec::ZstdDict` (pre-freeze cold entries
+stay plain zstd); anti-thrash/recode bounds apply unchanged.
+Test: dict freezes after 16 patterned pages, mask-page cold
+admission lands as ZstdDict and promotes byte-equal. All
+feature combinations green (15–22 tests), clippy clean.
+
 ## Upstream lag (checked 2026-12-13)
 
 integration vs upstream/main: **753 behind, 166 ahead**;
