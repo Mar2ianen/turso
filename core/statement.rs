@@ -687,6 +687,16 @@ impl Statement {
         // Cheap when unchanged (one lock + compare, only when
         // table guards are bound); full recheck on change.
         #[cfg(feature = "coverage-map")]
+        if self.origin.is_top_level() {
+            // Automatic shared-snapshot invalidation: a peer
+            // process's publish (stamp changed) reloads here
+            // and bumps the generation, which the compare
+            // below then turns into a full recheck. Fast
+            // paths: not shared -> no stat; stamp unchanged
+            // -> one stat only.
+            crate::storage::coverage_map::maybe_auto_refresh_global()?;
+        }
+        #[cfg(feature = "coverage-map")]
         if self.origin.is_top_level() && crate::storage::coverage_map::global_has_table_guards() {
             let gen = crate::storage::coverage_map::global_generation();
             if gen != self.coverage_gen {

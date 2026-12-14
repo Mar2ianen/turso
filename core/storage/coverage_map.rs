@@ -194,12 +194,26 @@ pub struct CoverageMap {
     /// Shared snapshot path when opened via `open_shared`
     /// (cross-process sharing); None for process-local maps.
     shared_path: std::sync::RwLock<Option<PathBuf>>,
+    /// (mtime nanos, len) of the shared snapshot file as of
+    /// last load/persist by this process; auto-refresh
+    /// compares against the current file stamp. None =
+    /// file absent (or not shared).
+    shared_stamp: Mutex<Option<(u128, u64)>>,
 }
 
 /// Exclusive flock on `<snapshot>.lock` held for the
 /// duration of one persist/refresh/open critical section.
 /// Non-unix: no-op (sharing degrades to unlocked snapshots;
 /// rename atomicity still prevents torn reads).
+/// (mtime since epoch in nanoseconds, len) of a file, or
+/// None when it does not exist / metadata fails.
+fn shared_stamp_of(path: &Path) -> Option<(u128, u64)> {
+    let md = std::fs::metadata(path).ok()?;
+    let mtime = md.modified().ok()?;
+    let nanos = mtime.duration_since(std::time::UNIX_EPOCH).ok()?.as_nanos();
+    Some((nanos, md.len()))
+}
+
 struct SharedLock(Option<std::fs::File>);
 
 impl SharedLock {
@@ -285,6 +299,7 @@ impl CoverageMap {
             state: Mutex::new(State::default()),
             ready: Condvar::new(),
             shared_path: std::sync::RwLock::new(None),
+            shared_stamp: Mutex::new(None),
         }
     }
 
@@ -813,12 +828,18 @@ impl CoverageMap {
     /// no merge — single-writer-at-a-time by convention.
     pub fn open_shared(path: &Path, budget_bytes: usize) -> CovResult<Self> {
         let _lock = SharedLock::acquire(path)?;
+        // Stamp captured *before* loading: if a peer publishes
+        // between load and stamp-store, the stored stamp stays
+        // <= the loaded version and the next auto-refresh
+        // check reloads (conservative, no missed update).
+        let stamp = shared_stamp_of(path);
         let map = if path.exists() {
             Self::recover(path, budget_bytes)?
         } else {
             Self::new(budget_bytes)
         };
         *map.shared_path.write().unwrap() = Some(path.to_path_buf());
+        *map.shared_stamp.lock().unwrap() = stamp;
         Ok(map)
     }
 
@@ -852,6 +873,7 @@ impl CoverageMap {
                 std::fs::File::open(parent)?.sync_all()?;
             }
         }
+        *self.shared_stamp.lock().unwrap() = shared_stamp_of(&path);
         Ok(())
     }
 
@@ -869,8 +891,36 @@ impl CoverageMap {
             return Ok(false);
         }
         let loaded = Self::recover(&path, self.budget_bytes)?;
-        *self.state.lock().unwrap() = loaded.state.into_inner().unwrap_or_default();
+        {
+            let mut st = self.state.lock().unwrap();
+            let prev_gen = st.generation;
+            *st = loaded.state.into_inner().unwrap_or_default();
+            // Loaded snapshots carry generation 0 (not
+            // serialized); keep local monotonicity so
+            // execution-time generation compares observe the
+            // refresh as a change.
+            st.generation = prev_gen.wrapping_add(1);
+        }
+        *self.shared_stamp.lock().unwrap() = shared_stamp_of(&path);
         Ok(true)
+    }
+
+    /// Automatic shared-snapshot invalidation: if this map
+    /// is shared and the snapshot file's (mtime, len) stamp
+    /// differs from the one last loaded/persisted here,
+    /// reload it (peer published since). Returns whether a
+    /// reload happened. Fail-closed: corrupt peer snapshots
+    /// propagate Err and leave local state untouched.
+    /// Cheap fast path when not shared (one RwLock read) or
+    /// when the stamp is unchanged (one stat).
+    pub fn maybe_auto_refresh(&self) -> CovResult<bool> {
+        let Some(path) = self.shared_path() else {
+            return Ok(false);
+        };
+        if shared_stamp_of(&path) == *self.shared_stamp.lock().unwrap() {
+            return Ok(false);
+        }
+        self.refresh_shared()
     }
 
     fn parse_snapshot(data: &[u8], budget_bytes: usize) -> CovResult<Self> {
@@ -991,6 +1041,7 @@ impl CoverageMap {
             state: Mutex::new(st),
             ready: Condvar::new(),
             shared_path: std::sync::RwLock::new(None),
+            shared_stamp: Mutex::new(None),
         })
     }
 }
@@ -1152,6 +1203,52 @@ mod tests {
         );
         assert!(r.unregister_aggregate_function("MYAGG"));
         assert!(r.custom_aggregates().is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Automatic invalidation: a peer's published revocation
+    /// is picked up by maybe_auto_refresh (stamp change)
+    /// without an explicit refresh; corrupt peer snapshots
+    /// fail closed and leave local state untouched.
+    #[cfg(unix)]
+    #[test]
+    fn shared_auto_refresh_on_peer_publish() {
+        let dir = tmp_path("autorefresh");
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("shared.cov");
+
+        let a = CoverageMap::open_shared(&path, 1 << 20).unwrap();
+        a.declare_range(0, 1000, RangeKind::Recoverable).unwrap();
+        a.bind_table_guard("msgs", 0, 1000);
+        a.mark_absent(0, 1000);
+        a.persist_shared().unwrap();
+
+        let b = CoverageMap::open_shared(&path, 1 << 20).unwrap();
+        assert!(b.ensure_complete(0, 1000).is_ok());
+        assert!(!b.maybe_auto_refresh().unwrap(), "no peer publish yet");
+
+        // Peer revokes coverage and publishes.
+        a.reset();
+        a.declare_range(0, 1000, RangeKind::Recoverable).unwrap();
+        a.bind_table_guard("msgs", 0, 1000);
+        a.persist_shared().unwrap();
+
+        // B still sees its stale complete view until refresh.
+        assert!(b.ensure_complete(0, 1000).is_ok());
+        assert!(b.maybe_auto_refresh().unwrap(), "peer publish picked up");
+        assert!(matches!(
+            b.ensure_complete(0, 1000),
+            Err(CovError::Incomplete(ref holes)) if holes == &vec![(0, 1000)]
+        ));
+        assert!(!b.maybe_auto_refresh().unwrap(), "stamp settled");
+
+        // Corrupt peer snapshot: fail closed, state untouched.
+        std::fs::write(&path, b"garbage").unwrap();
+        assert!(matches!(b.maybe_auto_refresh(), Err(CovError::Corrupt)));
+        assert!(matches!(
+            b.ensure_complete(0, 1000),
+            Err(CovError::Incomplete(_))
+        ));
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -1923,6 +2020,16 @@ pub fn global_generation() -> u64 {
     cov_map().lock().state.lock().unwrap().generation
 }
 
+/// Automatic shared-snapshot refresh for the global map
+/// (execution-time path). No-op fast when not shared.
+/// Fail-closed on corrupt peer snapshots.
+pub fn maybe_auto_refresh_global() -> Result<(), crate::LimboError> {
+    cov_map().lock().maybe_auto_refresh().map_err(|e| {
+        crate::LimboError::InternalError(format!("cov auto-refresh failed (fail-closed): {e}"))
+    })?;
+    Ok(())
+}
+
 pub fn global_has_table_guards() -> bool {
     !cov_map()
         .lock()
@@ -1935,6 +2042,13 @@ pub fn global_has_table_guards() -> bool {
 
 pub fn guard_global_statement(stmt: &crate::ast::Stmt) -> Result<(), crate::LimboError> {
     let map = cov_map().lock();
+    // Automatic invalidation: a peer process may have
+    // published a new snapshot (including a *new binding*)
+    // since this process loaded. Refresh before judging
+    // emptiness; corrupt peer state fails closed.
+    map.maybe_auto_refresh().map_err(|e| {
+        crate::LimboError::InternalError(format!("cov auto-refresh failed (fail-closed): {e}"))
+    })?;
     if map.state.lock().unwrap().table_guards.is_empty() {
         return Ok(());
     }
