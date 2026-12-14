@@ -147,6 +147,10 @@ struct State {
     items: BTreeMap<u64, Item>,
     total_bytes: usize,
     inflight: HashSet<u64>,
+    /// Planner guards (T25): lowercased table name -> coverage
+    /// range [start, end) that aggregate queries over the table
+    /// must find complete before executing.
+    table_guards: BTreeMap<String, (u64, u64)>,
 }
 
 /// A computed eviction plan; dropping it aborts the eviction.
@@ -1173,11 +1177,16 @@ use turso_ext::{scalar, ExtensionApi, Value as ExtValue};
 
 const COV_BUDGET_BYTES: usize = 16 * 1024 * 1024;
 
-static COV_MAP: std::sync::OnceLock<Mutex<CoverageMap>> = std::sync::OnceLock::new();
+// Reentrant: TableScanProvider::fetch prepares statements
+// on the connection while the caller (fetch_many) already
+// holds this lock, and the prepare-time planner guard locks
+// it again on the same thread.
+static COV_MAP: std::sync::OnceLock<parking_lot::ReentrantMutex<CoverageMap>> =
+    std::sync::OnceLock::new();
 static COV_MOCK: std::sync::OnceLock<Mutex<BTreeMap<u64, Vec<u8>>>> = std::sync::OnceLock::new();
 
-fn cov_map() -> &'static Mutex<CoverageMap> {
-    COV_MAP.get_or_init(|| Mutex::new(CoverageMap::new(COV_BUDGET_BYTES)))
+fn cov_map() -> &'static parking_lot::ReentrantMutex<CoverageMap> {
+    COV_MAP.get_or_init(|| parking_lot::ReentrantMutex::new(CoverageMap::new(COV_BUDGET_BYTES)))
 }
 
 fn cov_mock() -> &'static Mutex<BTreeMap<u64, Vec<u8>>> {
@@ -1261,10 +1270,342 @@ impl Provider for TableScanProvider {
     }
 }
 
+impl CoverageMap {
+    /// Clear all ranges, items and table guards.
+    pub fn reset(&self) {
+        *self.state.lock().unwrap() = State::default();
+    }
+
+    /// Bind a table name to a coverage range: aggregate
+    /// queries (aggregate functions or GROUP BY) over this
+    /// table are rejected by the planner guard while the
+    /// range has holes, instead of returning partial results.
+    /// Non-aggregate reads are unaffected (partial reads of a
+    /// recoverable table are the caller's explicit choice).
+    pub fn bind_table_guard(&self, table: &str, start: u64, end: u64) {
+        self.state
+            .lock()
+            .unwrap()
+            .table_guards
+            .insert(table.to_lowercase(), (start, end));
+    }
+
+    /// Planner-level guard: walk a parsed statement and, for
+    /// every aggregate select whose FROM references a bound
+    /// table, require the bound range complete. Returns the
+    /// first Incomplete error (with exact holes).
+    pub fn guard_statement(&self, stmt: &crate::ast::Stmt) -> Result<(), CovError> {
+        use crate::ast::Stmt;
+        match stmt {
+            Stmt::Select(sel) => self.guard_select(sel),
+            _ => Ok(()),
+        }
+    }
+
+    fn guard_select(&self, sel: &crate::ast::Select) -> Result<(), CovError> {
+        self.guard_one_select(&sel.body.select)?;
+        for c in &sel.body.compounds {
+            self.guard_one_select(&c.select)?;
+        }
+        Ok(())
+    }
+
+    fn guard_one_select(&self, one: &crate::ast::OneSelect) -> Result<(), CovError> {
+        use crate::ast::ResultColumn;
+        let crate::ast::OneSelect::Select {
+            columns,
+            from,
+            where_clause,
+            group_by,
+            ..
+        } = one
+        else {
+            return Ok(());
+        };
+        // Recurse into FROM subqueries first (their own
+        // aggregate selects get guarded by the same rule).
+        let mut tables: Vec<String> = Vec::new();
+        if let Some(f) = from {
+            collect_from_tables(&f.select, &mut tables);
+            for j in &f.joins {
+                collect_from_tables(&j.table, &mut tables);
+            }
+        }
+        for sub in subqueries_in_from(from) {
+            self.guard_select(&sub)?;
+        }
+        let has_agg = group_by.is_some()
+            || columns.iter().any(|c| match c {
+                ResultColumn::Expr(e, _) => expr_has_agg(e),
+                _ => false,
+            })
+            || group_by
+                .as_ref()
+                .and_then(|g| g.having.as_ref())
+                .is_some_and(|h| expr_has_agg(h));
+        if has_agg {
+            let guards = self.state.lock().unwrap().table_guards.clone();
+            for t in &tables {
+                if let Some(&(start, end)) = guards.get(t) {
+                    self.ensure_complete(start, end)?;
+                }
+            }
+        }
+        // Aggregate subqueries in expressions are guarded too.
+        for sub in subqueries_in_exprs(columns, where_clause, group_by) {
+            self.guard_select(&sub)?;
+        }
+        Ok(())
+    }
+}
+
+/// Collect lowercased table names referenced by a FROM item.
+fn collect_from_tables(t: &crate::ast::SelectTable, out: &mut Vec<String>) {
+    use crate::ast::SelectTable;
+    match t {
+        SelectTable::Table(qn, ..) | SelectTable::TableCall(qn, ..) => {
+            out.push(qn.name.as_str().to_lowercase());
+        }
+        SelectTable::Select { select, .. } => {
+            collect_select_tables(select, out);
+        }
+        SelectTable::Sub(from, _) => {
+            collect_from_tables(&from.select, out);
+            for j in &from.joins {
+                collect_from_tables(&j.table, out);
+            }
+        }
+    }
+}
+
+fn collect_select_tables(sel: &crate::ast::Select, out: &mut Vec<String>) {
+    use crate::ast::OneSelect;
+    let walk_one = |one: &OneSelect, out: &mut Vec<String>| {
+        if let OneSelect::Select { from: Some(f), .. } = one {
+            collect_from_tables(&f.select, out);
+            for j in &f.joins {
+                collect_from_tables(&j.table, out);
+            }
+        }
+    };
+    walk_one(&sel.body.select, out);
+    for c in &sel.body.compounds {
+        walk_one(&c.select, out);
+    }
+}
+
+fn subqueries_in_from(from: &Option<crate::ast::FromClause>) -> Vec<crate::ast::Select> {
+    fn walk(t: &crate::ast::SelectTable, out: &mut Vec<crate::ast::Select>) {
+        use crate::ast::SelectTable;
+        match t {
+            SelectTable::Select { select, .. } => out.push(select.clone()),
+            SelectTable::Sub(from, _) => {
+                walk(&from.select, out);
+                for j in &from.joins {
+                    walk(&j.table, out);
+                }
+            }
+            _ => {}
+        }
+    }
+    let mut out = Vec::new();
+    if let Some(f) = from {
+        walk(&f.select, &mut out);
+        for j in &f.joins {
+            walk(&j.table, &mut out);
+        }
+    }
+    out
+}
+
+fn subqueries_in_exprs(
+    columns: &[crate::ast::ResultColumn],
+    where_clause: &Option<Box<crate::ast::Expr>>,
+    group_by: &Option<crate::ast::GroupBy>,
+) -> Vec<crate::ast::Select> {
+    use crate::ast::{Expr, ResultColumn};
+    fn walk(e: &Expr, out: &mut Vec<crate::ast::Select>) {
+        match e {
+            Expr::Exists(s) | Expr::Subquery(s) => out.push((**s).clone()),
+            Expr::FunctionCall { args, .. } => {
+                for a in args {
+                    walk(a, out);
+                }
+            }
+            Expr::FunctionCallStar { .. }
+            | Expr::Id(_)
+            | Expr::Name(_)
+            | Expr::Qualified(..)
+            | Expr::DoublyQualified(..)
+            | Expr::Column { .. }
+            | Expr::RowId { .. }
+            | Expr::Literal(_)
+            | Expr::Parameter(_)
+            | Expr::Register { .. }
+            | Expr::Default => {}
+            Expr::Binary(a, _, b) => {
+                walk(a, out);
+                walk(b, out);
+            }
+            Expr::Unary(_, a) | Expr::IsNull(a) | Expr::NotNull(a) => walk(a, out),
+            Expr::Parenthesized(es) | Expr::MergedColumn(es) => {
+                for x in es {
+                    walk(x, out);
+                }
+            }
+            Expr::AggregateOfEnclosingQuery { call, .. } => walk(call, out),
+            Expr::InList { lhs, rhs, .. } => {
+                walk(lhs, out);
+                for x in rhs {
+                    walk(x, out);
+                }
+            }
+            Expr::InSelect { lhs, rhs, .. } => {
+                walk(lhs, out);
+                out.push((**rhs).clone());
+            }
+            Expr::Case {
+                base,
+                when_then_pairs,
+                else_expr,
+                ..
+            } => {
+                if let Some(b) = base {
+                    walk(b, out);
+                }
+                for (w, t) in when_then_pairs {
+                    walk(w, out);
+                    walk(t, out);
+                }
+                if let Some(e) = else_expr {
+                    walk(e, out);
+                }
+            }
+            Expr::Cast { expr, .. } => walk(expr, out),
+            Expr::Collate(e, _) => walk(e, out),
+            Expr::Like { lhs, rhs, .. } => {
+                walk(lhs, out);
+                walk(rhs, out);
+            }
+            Expr::Between {
+                lhs, start, end, ..
+            } => {
+                walk(lhs, out);
+                walk(start, out);
+                walk(end, out);
+            }
+            Expr::Raise(_, Some(e)) => walk(e, out),
+            Expr::Raise(_, None) => {}
+            Expr::InTable { .. } | Expr::SubqueryResult { .. } | Expr::FieldAccess { .. } => {}
+            Expr::Array { elements } => {
+                for x in elements {
+                    walk(x, out);
+                }
+            }
+            Expr::Subscript { base, index } => {
+                walk(base, out);
+                walk(index, out);
+            }
+        }
+    }
+    let mut out = Vec::new();
+    for c in columns {
+        if let ResultColumn::Expr(e, _) = c {
+            walk(e, &mut out);
+        }
+    }
+    if let Some(w) = where_clause {
+        walk(w, &mut out);
+    }
+    if let Some(g) = group_by {
+        for e in &g.exprs {
+            walk(e, &mut out);
+        }
+        if let Some(h) = &g.having {
+            walk(h, &mut out);
+        }
+    }
+    out
+}
+
+/// Builtin aggregate function names (lowercase). Conservative
+/// set: user-defined aggregate functions are not detected, so
+/// they are not guarded (documented limitation; extend the
+/// set when registering custom aggregates).
+const AGGREGATE_FUNCTIONS: &[&str] = &[
+    "count",
+    "sum",
+    "avg",
+    "min",
+    "max",
+    "total",
+    "group_concat",
+    "string_agg",
+    "array_agg",
+];
+
+fn expr_has_agg(e: &crate::ast::Expr) -> bool {
+    use crate::ast::Expr;
+    match e {
+        Expr::FunctionCall { name, args, .. } => {
+            AGGREGATE_FUNCTIONS.contains(&name.as_str().to_lowercase().as_str())
+                || args.iter().any(|a| expr_has_agg(a))
+        }
+        Expr::FunctionCallStar { name, .. } => {
+            AGGREGATE_FUNCTIONS.contains(&name.as_str().to_lowercase().as_str())
+        }
+        Expr::AggregateOfEnclosingQuery { call, .. } => expr_has_agg(call),
+        Expr::Binary(a, _, b) => expr_has_agg(a) || expr_has_agg(b),
+        Expr::Unary(_, a) | Expr::IsNull(a) | Expr::NotNull(a) => expr_has_agg(a),
+        Expr::Parenthesized(es) | Expr::MergedColumn(es) => es.iter().any(|a| expr_has_agg(a)),
+        Expr::Cast { expr, .. } => expr_has_agg(expr),
+        Expr::Collate(a, _) => expr_has_agg(a),
+        Expr::Like { lhs, rhs, .. } => expr_has_agg(lhs) || expr_has_agg(rhs),
+        Expr::Between {
+            lhs, start, end, ..
+        } => expr_has_agg(lhs) || expr_has_agg(start) || expr_has_agg(end),
+        Expr::Case {
+            base,
+            when_then_pairs,
+            else_expr,
+            ..
+        } => {
+            base.as_ref().is_some_and(|a| expr_has_agg(a))
+                || when_then_pairs
+                    .iter()
+                    .any(|(w, t)| expr_has_agg(w) || expr_has_agg(t))
+                || else_expr.as_ref().is_some_and(|a| expr_has_agg(a))
+        }
+        Expr::InList { lhs, rhs, .. } => expr_has_agg(lhs) || rhs.iter().any(|a| expr_has_agg(a)),
+        Expr::Raise(_, Some(a)) => expr_has_agg(a),
+        Expr::Array { elements } => elements.iter().any(|a| expr_has_agg(a)),
+        Expr::Subscript { base, index } => expr_has_agg(base) || expr_has_agg(index),
+        _ => false,
+    }
+}
+
+/// Entry point for the prepare-time planner guard (feature
+/// `coverage-map`): rejects aggregate statements over bound
+/// tables with incomplete coverage. Non-aggregate statements
+/// and unbound tables always pass.
+pub fn guard_global_statement(stmt: &crate::ast::Stmt) -> Result<(), crate::LimboError> {
+    let map = cov_map().lock();
+    if map.state.lock().unwrap().table_guards.is_empty() {
+        return Ok(());
+    }
+    match map.guard_statement(stmt) {
+        Ok(()) => Ok(()),
+        Err(CovError::Incomplete(holes)) => Err(crate::LimboError::InternalError(format!(
+            "incomplete coverage: holes={holes:?}"
+        ))),
+        Err(e) => Err(crate::LimboError::InternalError(format!("cov guard: {e}"))),
+    }
+}
+
 /// Run `f` against the process-global coverage map backing the
 /// `cov_*` SQL functions (host-side provider binding point).
 pub fn with_global_map<R>(f: impl FnOnce(&CoverageMap) -> R) -> R {
-    f(&cov_map().lock().unwrap())
+    f(&cov_map().lock())
 }
 
 struct MockGlobalProvider;
@@ -1307,6 +1648,12 @@ pub fn register_extension(ext_api: &mut ExtensionApi) {
         register_scalar_function(ext_api.ctx, c"cov_fetch".as_ptr(), cov_fetch, None);
         register_scalar_function(ext_api.ctx, c"cov_mock_set".as_ptr(), cov_mock_set, None);
         register_scalar_function(ext_api.ctx, c"cov_reset".as_ptr(), cov_reset, None);
+        register_scalar_function(
+            ext_api.ctx,
+            c"cov_bind_table".as_ptr(),
+            cov_bind_table,
+            None,
+        );
     }
 }
 
@@ -1324,7 +1671,6 @@ fn cov_declare_range(args: &[ExtValue]) -> ExtValue {
     };
     match cov_map()
         .lock()
-        .unwrap()
         .declare_range(start as u64, end as u64, kind)
     {
         Ok(version) => ExtValue::from_integer(version as i64),
@@ -1353,7 +1699,7 @@ fn cov_put(args: &[ExtValue]) -> ExtValue {
         },
         _ => return err("cov_put class must be 0 (durable) or 1 (recoverable)".into()),
     };
-    match cov_map().lock().unwrap().put(
+    match cov_map().lock().put(
         id as u64,
         value,
         class,
@@ -1370,7 +1716,7 @@ fn cov_get(args: &[ExtValue]) -> ExtValue {
     let (Some(id), Some(tick)) = (int_arg(args, 0), int_arg(args, 1)) else {
         return err("cov_get(id, tick)".into());
     };
-    match cov_map().lock().unwrap().get(id as u64, tick.max(0) as u64) {
+    match cov_map().lock().get(id as u64, tick.max(0) as u64) {
         Lookup::Hit(v) => ExtValue::from_blob(v),
         _ => ExtValue::null(),
     }
@@ -1381,7 +1727,7 @@ fn cov_state(args: &[ExtValue]) -> ExtValue {
     let (Some(id), Some(tick)) = (int_arg(args, 0), int_arg(args, 1)) else {
         return err("cov_state(id, tick)".into());
     };
-    let code = match cov_map().lock().unwrap().get(id as u64, tick.max(0) as u64) {
+    let code = match cov_map().lock().get(id as u64, tick.max(0) as u64) {
         Lookup::Hit(_) => 0,
         Lookup::Absent => 1,
         Lookup::NotCached => 2,
@@ -1394,10 +1740,7 @@ fn cov_mark_absent(args: &[ExtValue]) -> ExtValue {
     let (Some(start), Some(end)) = (int_arg(args, 0), int_arg(args, 1)) else {
         return err("cov_mark_absent(start, end)".into());
     };
-    cov_map()
-        .lock()
-        .unwrap()
-        .mark_absent(start as u64, end as u64);
+    cov_map().lock().mark_absent(start as u64, end as u64);
     ExtValue::from_integer(1)
 }
 
@@ -1408,7 +1751,6 @@ fn cov_evict_to(args: &[ExtValue]) -> ExtValue {
     };
     let n = cov_map()
         .lock()
-        .unwrap()
         .evict_to_budget(target.max(0) as usize, tick.max(0) as u64);
     ExtValue::from_integer(n as i64)
 }
@@ -1418,11 +1760,7 @@ fn cov_ensure(args: &[ExtValue]) -> ExtValue {
     let (Some(start), Some(end)) = (int_arg(args, 0), int_arg(args, 1)) else {
         return err("cov_ensure(start, end)".into());
     };
-    match cov_map()
-        .lock()
-        .unwrap()
-        .ensure_complete(start as u64, end as u64)
-    {
+    match cov_map().lock().ensure_complete(start as u64, end as u64) {
         Ok(()) => ExtValue::from_integer(1),
         Err(CovError::Incomplete(holes)) => err(format!("incomplete coverage: holes={holes:?}")),
         Err(e) => err(format!("cov_ensure: {e}")),
@@ -1438,7 +1776,7 @@ fn cov_count(args: &[ExtValue]) -> ExtValue {
     else {
         return err("cov_count(start, end, tick)".into());
     };
-    let map = cov_map().lock().unwrap();
+    let map = cov_map().lock();
     if let Err(CovError::Incomplete(holes)) = map.ensure_complete(start as u64, end as u64) {
         return err(format!("incomplete coverage: holes={holes:?}"));
     }
@@ -1453,7 +1791,6 @@ fn cov_fetch(args: &[ExtValue]) -> ExtValue {
     let results =
         cov_map()
             .lock()
-            .unwrap()
             .fetch_many(&[id as u64], tick.max(0) as u64, &MockGlobalProvider);
     match &results[0] {
         Lookup::Hit(v) => ExtValue::from_blob(v.clone()),
@@ -1473,9 +1810,34 @@ fn cov_mock_set(args: &[ExtValue]) -> ExtValue {
     ExtValue::from_integer(1)
 }
 
+/// Bind a table to a recoverable coverage range: declares
+/// [start, end) recoverable (if not already declared) and
+/// installs the planner guard for aggregate queries over the
+/// table. Name is matched case-insensitively.
+#[scalar(name = "cov_bind_table")]
+fn cov_bind_table(args: &[ExtValue]) -> ExtValue {
+    let Some(name) = args.get(0).and_then(|v| v.to_text()) else {
+        return err("cov_bind_table(name, start, end): name must be text".into());
+    };
+    let (Some(start), Some(end)) = (int_arg(args, 1), int_arg(args, 2)) else {
+        return err("cov_bind_table(name, start, end) expects integer range".into());
+    };
+    let map = cov_map().lock();
+    if let Err(e) = map.declare_range(start as u64, end as u64, RangeKind::Recoverable) {
+        // Re-declaring an existing range is fine; the bind is
+        // what matters. Surface only structural errors.
+        match e {
+            CovError::OverlappingRange => {}
+            other => return err(format!("cov_bind_table declare: {other}")),
+        }
+    }
+    map.bind_table_guard(&name, start as u64, end as u64);
+    ExtValue::from_integer(1)
+}
+
 #[scalar(name = "cov_reset")]
 fn cov_reset(_args: &[ExtValue]) -> ExtValue {
-    *cov_map().lock().unwrap() = CoverageMap::new(COV_BUDGET_BYTES);
+    cov_map().lock().reset();
     cov_mock().lock().unwrap().clear();
     ExtValue::from_integer(1)
 }

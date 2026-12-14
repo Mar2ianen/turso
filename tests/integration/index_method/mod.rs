@@ -8743,6 +8743,77 @@ fn test_cov_table_scan_provider_refill(tmp_db: TempDatabase) {
     q1("cov_reset()");
 }
 
+// ---- T25 planner-level coverage guard over ordinary tables ----
+
+#[cfg(feature = "coverage-map")]
+#[turso_macros::test]
+fn test_cov_planner_guard_aggregates(tmp_db: TempDatabase) {
+    let conn = tmp_db.connect_limbo();
+    conn.execute("CREATE TABLE msgs(id INTEGER PRIMARY KEY, v TEXT)")
+        .unwrap();
+    for id in 0..100i64 {
+        conn.execute(format!("INSERT INTO msgs VALUES ({id}, 'x{id}')"))
+            .unwrap();
+    }
+    conn.execute("CREATE TABLE other(id INTEGER PRIMARY KEY)")
+        .unwrap();
+    conn.execute("INSERT INTO other VALUES (1), (2), (3)")
+        .unwrap();
+    let q1 = |sql: &str| limbo_exec_rows(&conn, &format!("SELECT {sql}"));
+    q1("cov_reset()");
+    // Bind msgs to recoverable range [0,1000): all holes.
+    q1("cov_bind_table('msgs', 0, 1000)");
+    // Aggregate over bound table: planner rejects, no partial.
+    let err = limbo_exec_rows_fallible(&tmp_db, &conn, "SELECT count(*) FROM msgs")
+        .unwrap_err()
+        .to_string();
+    assert!(err.contains("incomplete coverage"), "got: {err}");
+    assert!(err.contains("(0, 1000)"), "holes named, got: {err}");
+    // GROUP BY aggregate likewise rejected.
+    let err = limbo_exec_rows_fallible(&tmp_db, &conn, "SELECT v, count(*) FROM msgs GROUP BY v")
+        .unwrap_err()
+        .to_string();
+    assert!(err.contains("incomplete coverage"), "got: {err}");
+    // Aggregate in a subquery over the bound table is guarded.
+    let err = limbo_exec_rows_fallible(
+        &tmp_db,
+        &conn,
+        "SELECT * FROM (SELECT count(*) AS c FROM msgs)",
+    )
+    .unwrap_err()
+    .to_string();
+    assert!(err.contains("incomplete coverage"), "got: {err}");
+    // Non-aggregate reads over the bound table still work.
+    let rows = limbo_exec_rows(&conn, "SELECT id FROM msgs ORDER BY id LIMIT 3");
+    assert_eq!(rows.len(), 3);
+    // Unbound table aggregates are never guarded.
+    assert_eq!(
+        limbo_exec_rows(&conn, "SELECT count(*) FROM other")[0][0],
+        rusqlite::types::Value::Integer(3)
+    );
+    // Partial coverage still rejects (hole remains).
+    q1("cov_mark_absent(0, 500)");
+    let err = limbo_exec_rows_fallible(&tmp_db, &conn, "SELECT sum(id) FROM msgs")
+        .unwrap_err()
+        .to_string();
+    assert!(err.contains("(500, 1000)"), "got: {err}");
+    // Complete coverage: exact aggregate over the real table.
+    q1("cov_mark_absent(500, 1000)");
+    assert_eq!(
+        limbo_exec_rows(&conn, "SELECT count(*) FROM msgs")[0][0],
+        rusqlite::types::Value::Integer(100)
+    );
+    assert_eq!(
+        limbo_exec_rows(
+            &conn,
+            "SELECT v, count(*) FROM msgs GROUP BY v ORDER BY v LIMIT 1"
+        )
+        .len(),
+        1
+    );
+    q1("cov_reset()");
+}
+
 // ---- T24.5 persistent-page mirror in pager (feature `persistent-compressed-pages`) ----
 
 #[cfg(feature = "persistent-compressed-pages")]
