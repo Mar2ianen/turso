@@ -152,6 +152,11 @@ struct State {
     /// range [start, end) that aggregate queries over the table
     /// must find complete before executing.
     table_guards: BTreeMap<String, (u64, u64)>,
+    /// Monotonic structural-change counter (declare/put/delete/
+    /// absent/evict/bind/reset). Execution-time guard
+    /// revalidation compares against the generation captured
+    /// at execution start; a change triggers a full recheck.
+    generation: u64,
 }
 
 /// A computed eviction plan; dropping it aborts the eviction.
@@ -320,6 +325,7 @@ impl CoverageMap {
                 holes,
             },
         );
+        st.generation = st.generation.wrapping_add(1);
         Ok(1)
     }
 
@@ -335,6 +341,7 @@ impl CoverageMap {
     /// Apply `f` to the covering range's holes and bump its
     /// version (structural-change bookkeeping in one place).
     fn mutate_covering(st: &mut State, key: u64, f: impl FnOnce(&mut Vec<(u64, u64)>)) {
+        st.generation = st.generation.wrapping_add(1);
         if let Some((rs, _, ver, _)) = Self::covering_range(st, key) {
             if let Some(r) = st.ranges.get_mut(&rs) {
                 f(&mut r.holes);
@@ -1509,7 +1516,10 @@ impl Provider for TableScanProvider {
 impl CoverageMap {
     /// Clear all ranges, items and table guards.
     pub fn reset(&self) {
-        *self.state.lock().unwrap() = State::default();
+        let mut st = self.state.lock().unwrap();
+        let gen = st.generation.wrapping_add(1);
+        *st = State::default();
+        st.generation = gen;
     }
 
     /// Bind a table name to a coverage range: aggregate
@@ -1519,11 +1529,9 @@ impl CoverageMap {
     /// Non-aggregate reads are unaffected (partial reads of a
     /// recoverable table are the caller's explicit choice).
     pub fn bind_table_guard(&self, table: &str, start: u64, end: u64) {
-        self.state
-            .lock()
-            .unwrap()
-            .table_guards
-            .insert(table.to_lowercase(), (start, end));
+        let mut st = self.state.lock().unwrap();
+        st.generation = st.generation.wrapping_add(1);
+        st.table_guards.insert(table.to_lowercase(), (start, end));
     }
 
     /// Planner-level guard: walk a parsed statement and, for
@@ -1826,6 +1834,13 @@ fn expr_has_agg(e: &crate::ast::Expr) -> bool {
 /// and unbound tables always pass.
 /// Fast path for execution-time revalidation: false when
 /// no table guards are bound (the common case).
+/// Current global coverage generation (structural-change
+/// counter for cheap execution-time revalidation checks).
+#[cfg(feature = "coverage-map")]
+pub fn global_generation() -> u64 {
+    cov_map().lock().state.lock().unwrap().generation
+}
+
 pub fn global_has_table_guards() -> bool {
     !cov_map()
         .lock()

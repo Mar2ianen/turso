@@ -241,6 +241,9 @@ pub struct Statement {
     query_timeout_override: Option<Option<Duration>>,
     /// True once [Self::step] has returned a [Row].
     has_returned_row: bool,
+    /// Coverage-map generation captured at execution start
+    /// (T25 mid-execution revalidation; feature-gated use).
+    coverage_gen: u64,
     /// Byte offset in the original SQL string where this statement ends.
     /// Used by sqlite3_prepare_v2 to set the *pzTail output parameter.
     tail_offset: usize,
@@ -354,6 +357,7 @@ impl Statement {
             busy_handler_state: None,
             query_timeout_override: None,
             has_returned_row: false,
+            coverage_gen: 0,
             tail_offset,
             stepped: false,
             origin,
@@ -655,6 +659,21 @@ impl Statement {
             && self.origin.is_top_level()
         {
             self.revalidate_coverage()?;
+            self.coverage_gen = crate::storage::coverage_map::global_generation();
+        }
+        // Mid-execution revalidation: coverage revoked after
+        // execution started (eviction/reset/peer sync bumps
+        // the generation) must error on the next step instead
+        // of streaming a partial aggregate to completion.
+        // Cheap when unchanged (one lock + compare, only when
+        // table guards are bound); full recheck on change.
+        #[cfg(feature = "coverage-map")]
+        if self.origin.is_top_level() && crate::storage::coverage_map::global_has_table_guards() {
+            let gen = crate::storage::coverage_map::global_generation();
+            if gen != self.coverage_gen {
+                self.revalidate_coverage()?;
+                self.coverage_gen = crate::storage::coverage_map::global_generation();
+            }
         }
         if matches!(self.state.execution_state, ProgramExecutionState::Init)
             || !self.counted_as_active_root

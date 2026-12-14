@@ -8950,6 +8950,45 @@ fn test_cov_planner_guard_toctou_revalidation(tmp_db: TempDatabase) {
     q1("cov_reset()");
 }
 
+/// Mid-execution revocation: coverage revoked after the
+/// first row of a prepared GROUP BY aggregate has been
+/// produced must error on the next step (generation bump →
+/// recheck), not stream the remaining groups to completion.
+#[cfg(feature = "coverage-map")]
+#[turso_macros::test]
+fn test_cov_planner_guard_mid_execution_revocation(tmp_db: TempDatabase) {
+    let conn = tmp_db.connect_limbo();
+    conn.execute("CREATE TABLE msgs(id INTEGER PRIMARY KEY, v TEXT)")
+        .unwrap();
+    for id in 0..60i64 {
+        conn.execute(format!("INSERT INTO msgs VALUES ({id}, 'g{}')", id % 5))
+            .unwrap();
+    }
+    let q1 = |sql: &str| limbo_exec_rows(&conn, &format!("SELECT {sql}"));
+    q1("cov_reset()");
+    q1("cov_bind_table('msgs', 0, 1000)");
+    q1("cov_mark_absent(0, 1000)");
+
+    let mut stmt = conn
+        .prepare("SELECT v, count(*) FROM msgs GROUP BY v ORDER BY v")
+        .unwrap();
+    // First group row arrives while coverage is complete.
+    loop {
+        match stmt.step().unwrap() {
+            turso_core::StepResult::Row => break,
+            turso_core::StepResult::IO => stmt.get_pager().io.step().unwrap(),
+            other => panic!("expected first group row, got {other:?}"),
+        }
+    }
+    // Revoke mid-execution.
+    q1("cov_reset()");
+    q1("cov_bind_table('msgs', 0, 1000)");
+    let err = stmt.step().unwrap_err().to_string();
+    assert!(err.contains("incomplete coverage"), "got: {err}");
+    assert!(err.contains("(0, 1000)"), "got: {err}");
+    q1("cov_reset()");
+}
+
 // ---- T24.5 persistent-page mirror in pager (feature `persistent-compressed-pages`) ----
 
 #[cfg(feature = "persistent-compressed-pages")]
