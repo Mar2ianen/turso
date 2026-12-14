@@ -859,3 +859,74 @@ mod tests {
         assert_eq!(v[2], -63);
     }
 }
+
+// ---------------------------------------------------------------------------
+// Kani proofs (feature `kani-verifier` is dev-only; these run
+// only under `cargo kani test`, never in normal builds).
+// ---------------------------------------------------------------------------
+
+#[cfg(kani)]
+mod kani_proofs {
+    use super::*;
+
+    /// The type invariant: anything `try_from_i8` accepts has
+    /// every lane in [-63, 63] — the precondition that licenses
+    /// the maddubs kernel (no i16 pair overflow, see below).
+    #[kani::proof]
+    fn try_from_i8_invariant() {
+        let v: [i8; 128] = kani::any();
+        if let Some(q) = QuantizedQuery8::try_from_i8(v) {
+            for x in q.as_slice() {
+                assert!((-63..=63).contains(x));
+            }
+        }
+    }
+
+    /// quantize_i8_63 output invariant for arbitrary float
+    /// inputs (incl. NaN/Inf bit patterns): every emitted lane
+    /// is in [-63, 63] (NaN maps to 0 by the saturating cast).
+    #[kani::proof]
+    fn quantize_output_invariant() {
+        let v: [f32; 8] = kani::any();
+        if let Some((q, _scale)) = QuantizedQuery8::quantize_i8_63(&v) {
+            for x in q.as_slice() {
+                assert!((-63..=63).contains(x));
+            }
+        }
+    }
+
+    /// Maddubs pair bound: for u8 lanes and |q| <= 63 lanes, the
+    /// pairwise product sum fits i16 exactly, so the saturating
+    /// pmaddubsw can never saturate. (Worst cases: 2*255*63 =
+    /// 32130 <= 32767 and -32130 >= -32768.)
+    #[kani::proof]
+    fn maddubs_pair_bound() {
+        let a0: u8 = kani::any();
+        let a1: u8 = kani::any();
+        let b0: i8 = kani::any();
+        let b1: i8 = kani::any();
+        kani::assume((-63..=63).contains(&b0));
+        kani::assume((-63..=63).contains(&b1));
+        let s = a0 as i32 * b0 as i32 + a1 as i32 * b1 as i32;
+        assert!(s >= i16::MIN as i32 && s <= i16::MAX as i32);
+    }
+
+    /// The 128-lane wide dot is exact in i32 for bounded
+    /// queries: |sum| <= 128*255*63 = 2,057,280 < i32::MAX, and
+    /// the wide scalar accumulation agrees with the i64 oracle.
+    #[kani::proof]
+    fn int_dot_128_bound() {
+        let bytes: [u8; 128] = kani::any();
+        let q: [i8; 128] = kani::any();
+        kani::assume(q.iter().all(|x| (-63..=63).contains(x)));
+        let qq = QuantizedQuery8::try_from_i8(q).expect("bounded by assumption");
+        let got = u8_i8_dot_scalar_wide(&bytes, qq.as_slice());
+        let expect: i64 = bytes
+            .iter()
+            .zip(qq.as_slice().iter())
+            .map(|(b, x)| *b as i64 * *x as i64)
+            .sum();
+        assert_eq!(got as i64, expect);
+        assert!(expect.abs() <= 128 * 255 * 63);
+    }
+}
