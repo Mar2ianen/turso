@@ -8633,6 +8633,84 @@ fn test_pbq_vector_persists_across_reopen(tmp_db: TempDatabase) {
     assert_eq!(indexed, scanned, "post-reopen write path stays consistent");
 }
 
+/// A manifest publish IO failure in the infallible commit
+/// hook must not panic: the row stays committed and
+/// searchable (staged overlay), and the next write retries
+/// the publish (fail-closed if IO still fails) instead of
+/// diverging. Obstacle: a directory squatting on the
+/// manifest tmp path (`manifest.tmp-<pid>`), which
+/// `write_manifest` cannot create a file over.
+#[cfg(all(feature = "pbq-index", unix))]
+#[turso_macros::test]
+fn test_pbq_vector_publish_failure_defers_and_retries(tmp_db: TempDatabase) {
+    let conn = tmp_db.connect_limbo();
+    pbq_setup(&conn, 20, 256);
+    let db_path = tmp_db.path.to_str().unwrap().to_string();
+    let store_dir = std::path::PathBuf::from(format!("{db_path}.pbq-vectors_idx"));
+    assert!(store_dir.join("manifest").exists(), "store resolved");
+    let read_gen = |dir: &std::path::Path| -> u64 {
+        let data = std::fs::read(dir.join("manifest")).unwrap();
+        u64::from_le_bytes(data[12..20].try_into().unwrap())
+    };
+    let gen_before = read_gen(&store_dir);
+
+    let blocker = store_dir.join(format!("manifest.tmp-{}", std::process::id()));
+    std::fs::create_dir(&blocker).unwrap();
+    // Autocommit INSERT: DB commits, hook publish fails. The
+    // statement must succeed (no panic) and the row must be
+    // visible through the index (staged overlay) and table.
+    let v100 = dense_query_vector(256, 4242);
+    conn.execute(format!("INSERT INTO vectors VALUES (100, {v100})"))
+        .unwrap();
+    assert_eq!(
+        read_gen(&store_dir),
+        gen_before,
+        "manifest not flipped while blocked"
+    );
+    let indexed = limbo_exec_rows(
+        &conn,
+        &format!("SELECT id FROM vectors ORDER BY vector_distance_cos(embedding, {v100}) LIMIT 1"),
+    );
+    assert_eq!(
+        indexed[0][0],
+        rusqlite::types::Value::Integer(100),
+        "committed row searchable via staged overlay before retry"
+    );
+    // Next write while still blocked: fail-closed error, no
+    // silent divergence (statement aborts, row absent).
+    let v200 = dense_query_vector(256, 777);
+    let err = conn
+        .execute(format!("INSERT INTO vectors VALUES (200, {v200})"))
+        .unwrap_err()
+        .to_string();
+    assert!(!err.is_empty(), "retry failure must surface as error");
+    let scanned = limbo_exec_rows(&conn, "SELECT count(*) FROM vectors NOT INDEXED");
+    assert_eq!(
+        scanned[0][0],
+        rusqlite::types::Value::Integer(21),
+        "failed retry left no partial row"
+    );
+    // Clear obstacle: next write retries pending publish
+    // first (lands row 100's generation), then stages 200.
+    std::fs::remove_dir(&blocker).unwrap();
+    conn.execute(format!("INSERT INTO vectors VALUES (200, {v200})"))
+        .unwrap();
+    assert!(
+        read_gen(&store_dir) > gen_before,
+        "manifest advanced after retry"
+    );
+    let indexed = limbo_exec_rows(
+        &conn,
+        &format!("SELECT id FROM vectors ORDER BY vector_distance_cos(embedding, {v200}) LIMIT 1"),
+    );
+    assert_eq!(indexed[0][0], rusqlite::types::Value::Integer(200));
+    let indexed = limbo_exec_rows(
+        &conn,
+        &format!("SELECT id FROM vectors ORDER BY vector_distance_cos(embedding, {v100}) LIMIT 1"),
+    );
+    assert_eq!(indexed[0][0], rusqlite::types::Value::Integer(100));
+}
+
 // ---- T25 coverage-map SQL aggregate path (feature `coverage-map`) ----
 
 #[cfg(feature = "coverage-map")]
