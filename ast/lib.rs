@@ -2376,6 +2376,9 @@ pub enum PragmaName {
     CacheSize,
     /// set the cache spill behavior
     CacheSpill,
+    /// Compressed page-cache tier counters (hits, misses,
+    /// entries, bytes); zeros when the tier is disabled.
+    CompressedTierStats,
     /// List the collating sequences defined for the connection
     CollationList,
     /// When ON, each INSERT, UPDATE and DELETE returns one row with the

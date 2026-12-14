@@ -373,6 +373,13 @@ pub struct CompressedTier {
     tail: Option<PageCacheKey>,
     tick: u64,
     scratch_peak: usize,
+    /// Tier consultation counters since construction:
+    /// hits = promotions that served a page; misses =
+    /// consultations that found nothing usable (page then
+    /// read from disk/WAL). Exposed via
+    /// `PRAGMA compressed_tier_stats`.
+    hits: u64,
+    misses: u64,
     recents_bytes: usize,
     /// (tick, count, last promoted codec) of recent promotions
     /// per key, for demotion hysteresis: a page promoted
@@ -434,6 +441,8 @@ impl CompressedTier {
             tail: None,
             tick: 0,
             scratch_peak: 0,
+            hits: 0,
+            misses: 0,
             recents_bytes: 0,
             recently_promoted: HashMap::default(),
             warm_bytes: 0,
@@ -455,6 +464,11 @@ impl CompressedTier {
 
     pub fn len(&self) -> usize {
         self.entries.len()
+    }
+
+    /// (hits, misses) tier consultation counters.
+    pub fn counters(&self) -> (u64, u64) {
+        (self.hits, self.misses)
     }
 
     /// (entries, recents, scratch_peak_bytes): metadata sizes
@@ -783,7 +797,10 @@ impl CompressedTier {
     /// well-formed. Records the promotion for hysteresis and
     /// returns the raw image plus its retained WAL identity.
     pub fn promote(&mut self, key: PageCacheKey) -> Option<PromotedPage> {
-        let entry = self.detach(key)?;
+        let Some(entry) = self.detach(key) else {
+            self.misses += 1;
+            return None;
+        };
         let codec = entry.codec;
         let raw = match codec {
             #[cfg(feature = "compressed-page-cache-zstd")]
@@ -803,6 +820,7 @@ impl CompressedTier {
             EntryCodec::Lz4 => decompress_lz4(&entry.data, entry.raw_len)?,
             _ => decompress(&entry.data, entry.raw_len)?,
         };
+        self.hits += 1;
         let tick = self.next_tick();
         self.record_recent(key, tick, codec);
         Some((raw, entry.wal_tag))
@@ -973,6 +991,23 @@ mod tests {
 
     fn key(id: usize) -> PageCacheKey {
         PageCacheKey::new(id)
+    }
+
+    #[test]
+    fn counters_track_promote_hits_and_misses() {
+        let mut tier = CompressedTier::new(1 << 20);
+        let page = pat_page(7, 4096);
+        assert!(tier.retain(key(1), &page, None));
+        // Miss: unknown key consultation.
+        assert!(tier.promote(key(99)).is_none());
+        assert_eq!(tier.counters(), (0, 1));
+        // Hit: retained key promotes and serves bytes.
+        let (back, _) = tier.promote(key(1)).unwrap();
+        assert_eq!(back, page);
+        assert_eq!(tier.counters(), (1, 1));
+        // Second consultation now misses (entry consumed).
+        assert!(tier.promote(key(1)).is_none());
+        assert_eq!(tier.counters(), (1, 2));
     }
 
     #[test]

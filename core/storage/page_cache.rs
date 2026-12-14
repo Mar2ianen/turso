@@ -276,6 +276,15 @@ impl PageCache {
         self.compressed.as_ref().map(|t| (t.len(), t.bytes()))
     }
 
+    /// (hits, misses, entries, compressed_bytes) tier
+    /// consultation counters, if the tier is enabled.
+    #[cfg(feature = "compressed-page-cache")]
+    pub fn compressed_tier_stats(&self) -> Option<(u64, u64, usize, usize)> {
+        self.compressed
+            .as_ref()
+            .map(|t| (t.counters().0, t.counters().1, t.len(), t.bytes()))
+    }
+
     /// Decompress a retained page and reinsert it hot.
     /// Returns the page even if reinsertion cannot cache it.
     #[cfg(feature = "compressed-page-cache")]

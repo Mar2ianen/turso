@@ -42,6 +42,10 @@ pub fn pragma_for(pragma: &PragmaName) -> Pragma {
             PragmaFlags::NoColumns1 | PragmaFlags::Result0,
             &["application_id"],
         ),
+        CompressedTierStats => Pragma::new(
+            PragmaFlags::Result0 | PragmaFlags::NoColumns1,
+            &["hits", "misses", "entries", "bytes"],
+        ),
         CacheSize => Pragma::new(
             PragmaFlags::NeedSchema
                 | PragmaFlags::Result0
