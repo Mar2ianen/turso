@@ -310,6 +310,7 @@ pub struct CompressedTier {
 /// Adaptive policy (both library codecs compiled) activates at
 /// or above this total tier budget; smaller budgets keep the
 /// historical single-tier behavior (tests, tiny caches).
+#[allow(dead_code)] // used only in both-codecs builds
 const POLICY_MIN_BUDGET_BYTES: usize = 256 * 1024;
 /// Warm (lz4) sub-budget fraction of the total tier budget.
 const WARM_BUDGET_DIV: usize = 4;
@@ -363,6 +364,7 @@ impl CompressedTier {
     }
 
     #[cfg(test)]
+    #[allow(dead_code)] // used only by both-codecs adaptive tests
     pub(crate) fn codec_of(&self, key: PageCacheKey) -> Option<EntryCodec> {
         self.entries.get(&key).map(|e| e.codec)
     }
@@ -542,10 +544,10 @@ impl CompressedTier {
             let cold_thrash = recent.is_some_and(|(ptick, _, last)| {
                 last == EntryCodec::Zstd && tick.saturating_sub(ptick) < 1024
             });
-            let cold_threshold = if recently { 60 } else { 70 };
             if !cold_thrash && self.cold_recodes_in_window < MAX_COLD_RECODES_PER_WINDOW {
                 #[cfg(feature = "compressed-page-cache-zstd")]
                 {
+                    let cold_threshold = if recently { 60 } else { 70 };
                     let mut z = compress_zstd(raw);
                     self.scratch_peak = self.scratch_peak.max(z.capacity());
                     z.shrink_to_fit();
