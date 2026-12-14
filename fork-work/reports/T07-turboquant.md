@@ -687,3 +687,30 @@ rename verified by test). Batched async IO via the Turso pager
 belongs to the B-tree integration slice.
 Raw: `reports/raw/T07/cold-probe.log`.
 
+**Async pager-IO reads (`e35b7eb86c`, 2026-12-14).**
+`BlockwiseStore::open_async(Arc<dyn IO>)` reads through
+`core::io` completions instead of std pread: stage-0 codes via
+zero-copy `try_read_at_arc`, alpha/shift/normsq as one batched
+submission (single drain), window fills hold the filled
+`Arc<Buffer>` directly (no staging copy). `scan_topk_with_cancel`
+polls a token between batches/stages → `StoreError::Cancelled`,
+no partial results; submission errors cancel+drain in-flight
+completions. Generation pinning via the opened
+`Arc<dyn File>` tested (rename publishes gen2, async reader
+stays on gen1). Crash-atomicity tests: torn file rejected at
+open, stray `.tmp` ignored, corrupt byte CRC-rejected.
+Window tuned by measurement: 64 KiB async RU p50 10.06 ms,
+256 KiB 10.95 ms, **32 KiB 9.49 ms** (sync also improved
+8.93→8.41 ms). MIRACL async (`PBQ_ASYNC=1`, all qrels queries):
+RU recall 0.9346 / NDCG 0.8447 (gate ≥0.8427), warm p50
+9.49 ms, cold_first 1306 ms; EN recall 0.9160 / NDCG 0.7377
+(gate ≥0.7357), warm p50 8.89 ms, cold_first 1463 ms. Exact-size
+per-candidate reads measured worse (13.31 ms) and were
+rejected — window fills win warm. Honest scope: this is
+batched/cancellable submission through the pager IO trait with
+blocking waits (same model as pager sync paths), not a
+non-blocking query state machine, and not yet the transactional
+index-method (INSERT/UPDATE/DELETE/savepoint/WAL/GC) — that
+remains the next slice-3 step. Raw: `raw/T07/pbq-async-*.log`,
+`pbq-sync-ru*.log`.
+
