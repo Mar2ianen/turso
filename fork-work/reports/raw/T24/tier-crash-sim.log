@@ -1,0 +1,22 @@
+[off] completed mixed workload rc=0 wall=19.97s
+[off] reopen integrity_ok=True nums=[3360, 3000, 4501500] disk_bytes=491520
+[off] pattern violations=[0]
+[off] chunk counts (first 10)=[9, 9, 9, 9, 9, 9, 9, 9, 9, 9] partial_chunks=0
+[off] invariants: PASS
+[on] completed mixed workload rc=0 wall=20.45s
+[on] reopen integrity_ok=True nums=[3360, 3000, 4501500] disk_bytes=491520
+[on] pattern violations=[0]
+[on] chunk counts (first 10)=[9, 9, 9, 9, 9, 9, 9, 9, 9, 9] partial_chunks=0
+[on] invariants: PASS
+complete-run wall off=19.97s on=20.45s disk off=491520 on=491520
+[off] killed after ~800 mixed statements, rc=-9, wall=17.71s
+[off] reopen integrity_ok=True nums=[3054, 3000, 4501500] disk_bytes=450560
+[off] pattern violations=[0]
+[off] chunk counts (first 10)=[9, 9, 9, 9, 9, 9, 0, 0, 0, 0] partial_chunks=0
+[off] invariants: PASS
+[on] killed after ~800 mixed statements, rc=-9, wall=17.48s
+[on] reopen integrity_ok=True nums=[3054, 3000, 4501500] disk_bytes=450560
+[on] pattern violations=[0]
+[on] chunk counts (first 10)=[9, 9, 9, 9, 9, 9, 0, 0, 0, 0] partial_chunks=0
+[on] invariants: PASS
+CRASHSIM: PASS

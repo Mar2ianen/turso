@@ -343,9 +343,28 @@ OS-warm caches; no measurable regression and no honest
 speedup claim at SQL level yet. The tier's value case is
 retaining working sets larger than hot capacity within the
 same total RAM (unit-level hit rates + Anatase ratios), not
-raw speed on OS-cached small workloads. Still open:
-simulator crash runs with tier on, production enablement
-decision, persistent compressed pages (T24.5).
+raw speed on OS-cached small workloads.
+
+**Simulator/crash with tier on (2026-12-14,
+`raw/T24/tier-crash-sim.log`).** Deterministic mixed workload
+(3000-row setup; 300 updates + 40 atomic BEGIN..COMMIT chunks
+of 10 inserts + interleaved deletes) at equal total RAM:
+tier-off = 160-page hot cache (640 KiB); tier-on = 32-page hot
++ env total budget 640 KiB. Completed runs: wall 19.97 s
+(off) vs 20.45 s (on), disk bytes identical 491,520 (RAM-only
+tier leaves no on-disk trace), final counts identical
+(3360 rows). Kill runs (SIGKILL mid-workload after ~800
+statements): both modes reopen integrity-ok with *identical*
+state (3054 rows, exactly 6 chunks committed, 0 partial
+chunks, 0 row-pattern violations), disk bytes identical
+450,560. Cache-level percentiles/hit rates are in the
+adaptive bench logs above (100% hits at saturated working
+set, p50 922 ns adaptive). Honest limits: kill point is
+time-based (~800 statements), not statement-counted;
+SQL-level hit rate is not exposed by any stats API, so
+hit-rate evidence is cache-bench-level. Production
+enablement decision remains open (tier still env-gated
+only, no default); persistent compressed pages are T24.5.
 
 ## Upstream lag (checked 2026-12-13)
 
