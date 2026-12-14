@@ -1,0 +1,8 @@
+test storage::coverage_map::tests::budget_enforced_on_put ... ok
+test storage::coverage_map::tests::completeness_guard ... ok
+test storage::coverage_map::tests::trichotomy_and_ttl ... ok
+test storage::coverage_map::tests::transactional_eviction_cost_order_and_pins ... ok
+test storage::coverage_map::tests::replay_determinism ... ok
+test storage::coverage_map::tests::coalesced_fetch_concurrent_single_provider_call_per_key ... ok
+test storage::coverage_map::tests::persistence_roundtrip_and_torn_rejected ... ok
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 2061 filtered out; finished in 0.18s

@@ -1,6 +1,28 @@
 # T25 — Adaptive Storage Lifecycle (research + design)
 
-Status: REVIEW (design grounded in owner source review + fork measurements; no implementation yet)
+Status: PROTOTYPE IMPLEMENTED 2026-12-14 (`468c2b3bac`, feature
+`coverage-map`, store-level; SQL wiring later) on top of the
+design below. Implemented: `Lookup::{Hit,Absent,NotCached}`
+over declared Durable/Recoverable ranges with versioned hole
+bookkeeping (put/delete/evict/fetch shrink/grow holes,
+mark_absent for provider-confirmed absence), TTL expiry with
+lazy hole re-opening, pinning, byte-budget accounting,
+transactional eviction (plan/commit with commit-time recheck;
+cost-aware order cheap-restore-first then LRU; durable items
+never evicted), `ensure_complete` guard returning exact hole
+ranges (uncovered subranges = incomplete, conservative),
+coalesced concurrent fetch (in-flight registry + condvar —
+each key fetched exactly once across 8 threads in test),
+CRC-checked snapshot persistence (tmp+fsync+rename,
+fail-closed recovery, stray tmps ignored). Tests 7/7:
+trichotomy+TTL, completeness guard, eviction order/pins/abort,
+budget, coalescing concurrency, 500-op replay determinism,
+persistence roundtrip + torn rejected
+(`raw/T25/t25-coverage-tests.log`). A deadlock in the first
+collect path (re-locking the state mutex) was caught by the
+concurrency test timing out and is fixed. Not yet done: SQL
+layer wiring (completeness errors from real aggregates,
+provider trait binding to IO), multi-connection locking.
 Sources: owner review of Telegram Android / TDLib / ZLeanStore sources (2026-12-13);
 fork measurements in T07/T24 reports. Items marked *(reported)* are
 owner-verified from upstream sources, not re-fetched here.
