@@ -380,10 +380,8 @@ impl PersistentPages {
                 .and_then(|n| n.parse::<u64>().ok())
                 .map(|g| !live.contains(&g))
                 .unwrap_or(false);
-            if is_tmp || orphan_seg {
-                if std::fs::remove_file(entry.path()).is_ok() {
-                    removed = true;
-                }
+            if (is_tmp || orphan_seg) && std::fs::remove_file(entry.path()).is_ok() {
+                removed = true;
             }
         }
         if removed {
@@ -485,8 +483,7 @@ impl PersistentPages {
     }
 
     fn write_segment(&self, gen: u64, frames: &[(u64, Option<StagedFrame>)]) -> PersistResult<()> {
-        let mut buf: Vec<u8> = Vec::new();
-        buf.resize(HEADER_LEN, 0);
+        let mut buf: Vec<u8> = vec![0; HEADER_LEN];
         let mut dirents: Vec<(u64, u64, u32, u8)> = Vec::with_capacity(frames.len());
         for (page_id, frame) in frames {
             let offset = buf.len() as u64;
