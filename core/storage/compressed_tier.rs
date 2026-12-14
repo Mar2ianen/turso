@@ -210,6 +210,35 @@ pub fn decompress_lzma2(input: &[u8], expected: usize) -> Option<Vec<u8>> {
     (out.len() == expected).then_some(out)
 }
 
+/// Zstd compress with an explicit dictionary (CCtx per call —
+/// cold admissions are rare by policy; context reuse is a
+/// follow-up optimization).
+#[cfg(feature = "compressed-page-cache-zstd")]
+pub fn compress_zstd_dict(input: &[u8], dict: &[u8]) -> Vec<u8> {
+    use zstd::zstd_safe::{CCtx, CParameter};
+    let mut cctx = CCtx::create();
+    cctx.set_parameter(CParameter::CompressionLevel(ZSTD_LEVEL))
+        .expect("zstd dict set level");
+    cctx.load_dictionary(dict).expect("zstd dict load");
+    let bound = zstd::zstd_safe::compress_bound(input.len());
+    let mut out = vec![0u8; bound];
+    let n = cctx.compress2(&mut out, input).expect("zstd dict compress");
+    out.truncate(n);
+    out
+}
+
+/// Zstd decompress with an explicit dictionary; exact-length
+/// checked, malformed -> None.
+#[cfg(feature = "compressed-page-cache-zstd")]
+pub fn decompress_zstd_dict(input: &[u8], dict: &[u8], expected: usize) -> Option<Vec<u8>> {
+    use zstd::zstd_safe::DCtx;
+    let mut dctx = DCtx::create();
+    dctx.load_dictionary(dict).ok()?;
+    let mut out = vec![0u8; expected];
+    let n = dctx.decompress(&mut out, input).ok()?;
+    (n == expected).then_some(out)
+}
+
 /// Compress with the configured codec: `zstd` when feature
 /// `compressed-page-cache-zstd` is on, else `lz4_flex` when
 /// `compressed-page-cache-lz4` is on, else the LZ77 baseline.
@@ -272,6 +301,8 @@ pub(crate) enum EntryCodec {
     Baseline,
     Lz4,
     Zstd,
+    /// Zstd with the tier's frozen trained dictionary.
+    ZstdDict,
 }
 
 struct TierEntry {
@@ -336,6 +367,14 @@ pub struct CompressedTier {
     /// `RECODE_WINDOW_RETAINS` retain calls (policy mode only).
     retains_in_window: u32,
     cold_recodes_in_window: u32,
+    /// Sample bytes collected toward the cold dictionary
+    /// (first bytes of retained pages, capped at 64 KiB).
+    dict_buf: Vec<u8>,
+    /// Trained dictionary, frozen once `dict_buf` fills; cold
+    /// admissions after that use it (EntryCodec::ZstdDict).
+    /// Out-of-sample Anatase measurement: −22..−43% size vs
+    /// plain zstd-3 on held-out pages (see T24 report).
+    frozen_dict: Option<Vec<u8>>,
 }
 
 /// Adaptive policy (both library codecs compiled) activates at
@@ -370,6 +409,8 @@ impl CompressedTier {
             cold_bytes: 0,
             retains_in_window: 0,
             cold_recodes_in_window: 0,
+            dict_buf: Vec::new(),
+            frozen_dict: None,
         }
     }
 
@@ -421,7 +462,7 @@ impl CompressedTier {
         let entry = self.entries.remove(&key)?;
         self.bytes -= charged(&entry);
         match entry.codec {
-            EntryCodec::Zstd => self.cold_bytes -= charged(&entry),
+            EntryCodec::Zstd | EntryCodec::ZstdDict => self.cold_bytes -= charged(&entry),
             _ => self.warm_bytes -= charged(&entry),
         }
         match entry.prev {
@@ -453,7 +494,7 @@ impl CompressedTier {
             let is_cold = self
                 .entries
                 .get(&k)
-                .map(|e| e.codec == EntryCodec::Zstd)
+                .map(|e| matches!(e.codec, EntryCodec::Zstd | EntryCodec::ZstdDict))
                 .unwrap_or(false);
             if is_cold == cold {
                 self.detach(k);
@@ -512,6 +553,27 @@ impl CompressedTier {
             feature = "compressed-page-cache-zstd"
         ))]
         let policy_active = self.budget >= POLICY_MIN_BUDGET_BYTES;
+        #[cfg(all(
+            feature = "compressed-page-cache-lz4",
+            feature = "compressed-page-cache-zstd"
+        ))]
+        if policy_active && self.frozen_dict.is_none() {
+            // Collect dictionary samples from retained pages
+            // (bounded 64 KiB), then freeze a trained dictionary
+            // once full. One-time training cost, amortized.
+            let take = (64 * 1024usize)
+                .saturating_sub(self.dict_buf.len())
+                .min(raw.len());
+            self.dict_buf.extend_from_slice(&raw[..take]);
+            if self.dict_buf.len() >= 64 * 1024 {
+                let samples: Vec<&[u8]> = self.dict_buf.chunks_exact(4096).collect();
+                if let Ok(trained) = zstd::dict::from_samples(&samples, 64 * 1024) {
+                    self.frozen_dict = Some(trained);
+                }
+                self.dict_buf.clear();
+                self.dict_buf.shrink_to_fit();
+            }
+        }
         #[cfg(not(all(
             feature = "compressed-page-cache-lz4",
             feature = "compressed-page-cache-zstd"
@@ -573,19 +635,23 @@ impl CompressedTier {
             // suppressed right after a cold promotion
             // (anti-thrash) and bounded per window (recode cap).
             let cold_thrash = recent.is_some_and(|(ptick, _, last)| {
-                last == EntryCodec::Zstd && tick.saturating_sub(ptick) < 1024
+                matches!(last, EntryCodec::Zstd | EntryCodec::ZstdDict)
+                    && tick.saturating_sub(ptick) < 1024
             });
             if !cold_thrash && self.cold_recodes_in_window < MAX_COLD_RECODES_PER_WINDOW {
                 #[cfg(feature = "compressed-page-cache-zstd")]
                 {
                     let cold_threshold = if recently { 60 } else { 70 };
-                    let mut z = compress_zstd(raw);
+                    let (mut z, zcodec) = match &self.frozen_dict {
+                        Some(dict) => (compress_zstd_dict(raw, dict), EntryCodec::ZstdDict),
+                        None => (compress_zstd(raw), EntryCodec::Zstd),
+                    };
                     self.scratch_peak = self.scratch_peak.max(z.capacity());
                     z.shrink_to_fit();
                     let zcharge = z.capacity() + ENTRY_OVERHEAD_BYTES;
                     if z.len() * 100 < raw.len() * cold_threshold && zcharge <= self.budget {
                         self.cold_recodes_in_window += 1;
-                        admitted = Some((z, EntryCodec::Zstd, zcharge));
+                        admitted = Some((z, zcodec, zcharge));
                     }
                 }
             }
@@ -606,7 +672,7 @@ impl CompressedTier {
                 }
             }
         }
-        if policy_active && codec == EntryCodec::Zstd {
+        if policy_active && matches!(codec, EntryCodec::Zstd | EntryCodec::ZstdDict) {
             let cold_budget = self.budget - self.budget / WARM_BUDGET_DIV;
             if charge <= cold_budget {
                 while self.cold_bytes + charge > cold_budget {
@@ -647,7 +713,7 @@ impl CompressedTier {
         self.tail = Some(key);
         self.bytes += charge;
         match codec {
-            EntryCodec::Zstd => self.cold_bytes += charge,
+            EntryCodec::Zstd | EntryCodec::ZstdDict => self.cold_bytes += charge,
             _ => self.warm_bytes += charge,
         }
         // A successful (re)demotion consumes the hysteresis record.
@@ -662,6 +728,14 @@ impl CompressedTier {
         let entry = self.detach(key)?;
         let codec = entry.codec;
         let raw = match codec {
+            #[cfg(feature = "compressed-page-cache-zstd")]
+            EntryCodec::ZstdDict => {
+                let dict = self
+                    .frozen_dict
+                    .as_deref()
+                    .expect("dict frozen for cold entries");
+                decompress_zstd_dict(&entry.data, dict, entry.raw_len)?
+            }
             #[cfg(feature = "compressed-page-cache-zstd")]
             EntryCodec::Zstd => decompress_zstd(&entry.data, entry.raw_len)?,
             #[cfg(feature = "compressed-page-cache-lz4")]
@@ -691,6 +765,8 @@ impl CompressedTier {
         self.tail = None;
         self.warm_bytes = 0;
         self.cold_bytes = 0;
+        self.dict_buf.clear();
+        self.frozen_dict = None;
         self.recently_promoted.clear();
         self.recents_bytes = 0;
         self.bytes = 0;
@@ -1057,6 +1133,65 @@ mod tests {
                     dict.len(),
                     pages.len()
                 );
+
+                // Out-of-sample: train a real zstd dictionary on
+                // the first half of pages, measure on the disjoint
+                // second half (vs plain zstd-3 on the same half).
+                let half = pages.len() / 2;
+                let (train_pages, test_pages) = pages.split_at(half);
+                let samples: Vec<&[u8]> = train_pages.to_vec();
+                let trained =
+                    zstd::dict::from_samples(&samples, 64 * 1024).expect("train zstd dict");
+                for (label, use_dict) in [("zstd3-oos-half", false), ("zstd3-dict64k-oos", true)] {
+                    let t0 = std::time::Instant::now();
+                    let mut total = 0usize;
+                    let mut cap_total = 0usize;
+                    for p in test_pages {
+                        let c = if use_dict {
+                            compress_dict(p, &trained)
+                        } else {
+                            compress_zstd(p)
+                        };
+                        let back = if use_dict {
+                            decompress_dict(&c, &trained, p.len())
+                        } else {
+                            decompress_zstd(&c, p.len())
+                        };
+                        assert_eq!(back.unwrap(), *p);
+                        total += c.len();
+                        cap_total += c.capacity();
+                    }
+                    let enc_s = t0.elapsed().as_secs_f64();
+                    let comp_all: Vec<Vec<u8>> = test_pages
+                        .iter()
+                        .map(|p| {
+                            if use_dict {
+                                compress_dict(p, &trained)
+                            } else {
+                                compress_zstd(p)
+                            }
+                        })
+                        .collect();
+                    let t0 = std::time::Instant::now();
+                    for c in &comp_all {
+                        if use_dict {
+                            let _ = decompress_dict(c, &trained, 4096).unwrap();
+                        } else {
+                            let _ = decompress_zstd(c, 4096).unwrap();
+                        }
+                    }
+                    let dec_s = t0.elapsed().as_secs_f64();
+                    let bytes = (test_pages.len() * 4096) as f64;
+                    eprintln!(
+                        "AB {cat} {label} ratio={:.4} enc={:.0}MB/s dec={:.0}MB/s scratch_cap_avg={} dict={} n={}",
+                        total as f64 / bytes,
+                        bytes / enc_s / 1e6,
+                        bytes / dec_s / 1e6,
+                        cap_total / test_pages.len().max(1),
+                        if use_dict { trained.len() } else { 0 },
+                        test_pages.len()
+                    );
+                }
             }
         }
     }
@@ -1104,6 +1239,29 @@ mod tests {
         // A warm-friendly page for the same key still admits warm.
         assert!(tier.retain(key(3), &pat_page(10, 4096), None));
         assert_eq!(tier.codec_of(key(3)), Some(EntryCodec::Lz4));
+    }
+
+    #[cfg(all(
+        feature = "compressed-page-cache-lz4",
+        feature = "compressed-page-cache-zstd"
+    ))]
+    #[test]
+    fn adaptive_cold_uses_frozen_dict_after_samples_fill() {
+        let mut tier = CompressedTier::new(1 << 20);
+        // 16 patterned pages fill the 64 KiB sample buffer and
+        // freeze a trained dictionary.
+        for i in 0..16usize {
+            assert!(tier.retain(key(100 + i), &pat_page(i as u8, 4096), None));
+        }
+        assert!(
+            tier.frozen_dict.is_some(),
+            "dictionary frozen after 64KiB samples"
+        );
+        // Cold candidate now compresses with the dictionary.
+        let cold_raw = mask_page(777);
+        assert!(tier.retain(key(500), &cold_raw, None));
+        assert_eq!(tier.codec_of(key(500)), Some(EntryCodec::ZstdDict));
+        assert_eq!(tier.promote(key(500)).unwrap().0, cold_raw);
     }
 
     #[cfg(all(
