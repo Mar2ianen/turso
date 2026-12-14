@@ -984,18 +984,13 @@ impl Database {
         let db_size = db_file.size()?;
 
         let shared_page_cache = {
-            #[allow(unused_mut)]
-            let mut cache = PageCache::default();
-            // RAM compressed tier: retain compressed copies of
-            // evicted clean pages up to the default budget.
-            // Enabled only with the library codec
-            // (`compressed-page-cache-lz4`); the LZ77 baseline
-            // behind `compressed-page-cache` alone stays a
-            // test-only A/B reference and is never auto-enabled.
-            #[cfg(feature = "compressed-page-cache-lz4")]
-            cache.set_compressed_cache_budget(Some(
-                crate::storage::page_cache::DEFAULT_COMPRESSED_CACHE_BUDGET_BYTES,
-            ));
+            // The RAM compressed tier is NOT auto-enabled here:
+            // it stays off until the production gate (real-DB
+            // equal-budget measurements, WAL/savepoint
+            // conformance) passes. Explicit configuration via
+            // PageCache::set_compressed_cache_total_budget is
+            // the only enable path; see T24 report.
+            let cache = PageCache::default();
             Arc::new(RwLock::new(cache))
         };
         let syms = SymbolTable::new();

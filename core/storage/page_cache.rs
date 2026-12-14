@@ -29,12 +29,6 @@ pub const MINIMUM_PAGE_CACHE_SIZE_IN_PAGES: usize = 200;
 /// The spill threshold as a fraction of capacity.
 const DEFAULT_SPILL_THRESHOLD_PERCENT: usize = 90;
 
-/// Default byte budget for the RAM compressed page tier
-/// (feature `compressed-page-cache-lz4`): 32 MiB of compressed
-/// clean-page images retained in memory.
-#[cfg(feature = "compressed-page-cache-lz4")]
-pub(crate) const DEFAULT_COMPRESSED_CACHE_BUDGET_BYTES: usize = 32 * 1024 * 1024;
-
 #[derive(Debug, Copy, Eq, Hash, PartialEq, Clone)]
 #[repr(transparent)]
 pub struct PageCacheKey(usize);
@@ -128,6 +122,14 @@ pub struct PageCache {
     /// path; see `compressed_tier` module docs.
     #[cfg(feature = "compressed-page-cache")]
     compressed: Option<crate::storage::compressed_tier::CompressedTier>,
+    /// Optional total RAM budget (hot pages + compressed tier)
+    /// as `(total_bytes, page_size)`. When set, the tier's
+    /// allowance at each retain is
+    /// `total - hot_len * page_size`, so the tier is not an
+    /// add-on on top of the hot cache. Soft bound only: hot
+    /// capacity itself is soft in the pager.
+    #[cfg(feature = "compressed-page-cache")]
+    compressed_total: Option<(usize, usize)>,
     /// The number of times a spec asked whether to walk all entries. See
     /// `skips_spec_walk`.
     #[cfg(anodized_panic)]
@@ -193,6 +195,8 @@ impl PageCache {
             // exact pre-feature eviction semantics.
             #[cfg(feature = "compressed-page-cache")]
             compressed: None,
+            #[cfg(feature = "compressed-page-cache")]
+            compressed_total: None,
             #[cfg(anodized_panic)]
             spec_walk_asks: std::sync::atomic::AtomicUsize::new(0),
         }
@@ -226,11 +230,45 @@ impl PageCache {
         }
     }
 
-    /// Enable/configure the RAM compressed tier with a byte
-    /// budget (`None` disables it and drops retained pages).
+    /// Enable/configure the RAM compressed tier with a tier-only
+    /// byte budget (`None` disables it and drops retained pages).
+    /// Production wiring should prefer
+    /// `set_compressed_cache_total_budget`, which bounds
+    /// hot + tier together. Not auto-enabled anywhere pending
+    /// the production gate.
     #[cfg(feature = "compressed-page-cache")]
     pub fn set_compressed_cache_budget(&mut self, budget: Option<usize>) {
         self.compressed = budget.map(crate::storage::compressed_tier::CompressedTier::new);
+        self.compressed_total = None;
+    }
+
+    /// Bound hot + compressed-tier RAM together: `total_bytes`
+    /// covers `hot_len * page_size` plus tier charges. The tier
+    /// allowance is recomputed at each retain from the current
+    /// hot length. Soft bound (pager capacity is soft), never
+    /// advertised as a hard RSS cap.
+    #[cfg(feature = "compressed-page-cache")]
+    pub fn set_compressed_cache_total_budget(
+        &mut self,
+        total_bytes: Option<usize>,
+        page_size: usize,
+    ) {
+        match total_bytes {
+            Some(total) => {
+                // Reserve the full hot capacity up front: the
+                // allowance must not depend on the instantaneous
+                // hot length mid-eviction.
+                let allowance = total.saturating_sub(self.capacity * page_size);
+                self.compressed = Some(crate::storage::compressed_tier::CompressedTier::new(
+                    allowance,
+                ));
+                self.compressed_total = Some((total, page_size));
+            }
+            None => {
+                self.compressed = None;
+                self.compressed_total = None;
+            }
+        }
     }
 
     /// (entries, compressed_bytes) currently retained, if enabled.
@@ -243,12 +281,18 @@ impl PageCache {
     /// Returns the page even if reinsertion cannot cache it.
     #[cfg(feature = "compressed-page-cache")]
     fn promote_compressed(&mut self, key: PageCacheKey) -> Option<PageRef> {
-        let raw = self.compressed.as_mut()?.promote(key)?;
+        let (raw, wal_tag) = self.compressed.as_mut()?.promote(key)?;
         let page = Arc::new(crate::storage::pager::Page::new(key.0 as i64));
         {
             let inner = page.get();
             inner.set_buffer(Arc::new(crate::Buffer::new_temporary(raw.len())));
             inner.as_ptr().copy_from_slice(&raw);
+        }
+        // Restore the source page's WAL identity so downstream
+        // frame/epoch checks see the same metadata as a page
+        // that had stayed hot.
+        if let Some((frame, epoch)) = wal_tag {
+            page.set_wal_tag(frame, epoch);
         }
         page.set_loaded();
         let _ = self._insert(key, page.clone(), false, false);
@@ -863,8 +907,15 @@ impl PageCache {
                 #[cfg(feature = "compressed-page-cache")]
                 if self.compressed.is_some() && !page.is_dirty() && page.is_loaded() {
                     let raw: Vec<u8> = page.get_contents().as_ptr().to_vec();
+                    let wal_tag = page.has_wal_tag().then(|| page.wal_tag_pair());
                     if let Some(tier) = self.compressed.as_mut() {
-                        tier.retain(key, &raw);
+                        // Total-budget mode: shrink the tier
+                        // allowance by current hot residency.
+                        if let Some((total, page_size)) = self.compressed_total {
+                            let allowance = total.saturating_sub(self.capacity * page_size);
+                            tier.set_budget(allowance);
+                        }
+                        tier.retain(key, &raw, wal_tag);
                     }
                 }
                 // Clean the page
@@ -2704,6 +2755,40 @@ mod tests {
         cache.delete_clean_pages_after_wal_frame(0).unwrap();
         assert_eq!(cache.compressed_cache_stats().unwrap().0, 0);
         assert!(cache.get(&create_key(4)).unwrap().is_none());
+    }
+
+    #[test]
+    #[cfg(feature = "compressed-page-cache")]
+    fn compressed_tier_preserves_wal_tag_on_promotion() {
+        let mut cache = PageCache::new(1);
+        cache.set_compressed_cache_budget(Some(1 << 20));
+        {
+            let p2 = page_with_pattern(2, 10);
+            p2.set_wal_tag(7, 1);
+            cache.insert(create_key(2), p2).unwrap();
+        }
+        cache
+            .insert(create_key(3), page_with_pattern(3, 20))
+            .unwrap();
+        assert_eq!(cache.compressed_cache_stats().unwrap().0, 1);
+        let got = cache.get(&create_key(2)).unwrap().expect("promoted");
+        assert!(got.has_wal_tag(), "WAL tag restored on promotion");
+        assert_eq!(got.wal_tag_pair(), (7, 1));
+    }
+
+    #[test]
+    #[cfg(feature = "compressed-page-cache")]
+    fn compressed_tier_total_budget_includes_hot() {
+        // Total = 2 hot pages (8192) + 1024 tier allowance.
+        let mut cache = PageCache::new(2);
+        cache.set_compressed_cache_total_budget(Some(2 * 4096 + 1024), 4096);
+        for id in 2..30usize {
+            cache
+                .insert(create_key(id), page_with_pattern(id, id as u8))
+                .unwrap();
+            let (_entries, bytes) = cache.compressed_cache_stats().unwrap();
+            assert!(bytes <= 1024, "tier bytes {bytes} exceed total allowance");
+        }
     }
 
     #[test]
