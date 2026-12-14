@@ -235,3 +235,30 @@ garbage snapshot fails closed at init. Remaining T25
 limitations: no automatic invalidation (refresh is
 explicit), builtin-aggregate detection only, prepare-time
 guard (intra-statement TOCTOU still open).
+
+## Execution-time TOCTOU revalidation (`7196fad5a7`, 2026-12-14)
+
+The compile-time guard left a prepare→execute window:
+coverage revoked after prepare (eviction, reset+rebind, or
+a peer process's sync) would still serve partial aggregates
+from the prepared program. `Statement::_step` now re-runs
+the planner guard at execution start (`Init` state — first
+step after prepare/reset, top-level origin only) against
+current coverage by re-parsing the stored SQL; incomplete
+bound ranges error before any row. Fast path
+(`global_has_table_guards()` emptiness) keeps unguarded
+statements at one check. Subprograms are exempt (consistent
+with the compile-time Root-only hook).
+
+Evidence: `test_cov_planner_guard_toctou_revalidation` —
+prepared `count(*)` runs while complete; coverage revoked
+post-prepare → step errors naming `(0, 1000)` instead of
+returning the count; completeness restored → same prepared
+statement works. Mutation control executed: disabling the
+revalidation call makes the test fail (step returns `Row`)
+— `raw/T25/t25-toctou-mutation.log`. Cov suites green:
+integration 4/4, unit 9/9 (`raw/T25/t25-toctou-cov-tests.log`).
+Residual narrowed and documented: revocation *during* a
+single execution (between row steps) is not rechecked;
+custom-aggregate detection and automatic refresh
+invalidation remain open.
