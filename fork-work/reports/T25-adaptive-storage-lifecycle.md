@@ -344,3 +344,22 @@ the DB file lock. Mutation control executed: disabling
 auto-refresh makes the revocation phase FAIL as expected
 (`raw/T25/cov-autorefresh-mutation.log`). Integration 6/6.
 Remaining open: within-step race only (documented above).
+
+## AggFinal revalidation (`0dcc14303e`, 2026-12-14)
+
+Step-entry (Init + per-step generation) checks cannot see
+coverage revoked *during* a step's own scan. `op_agg_final`
+now revalidates at finalization when guards are bound and
+the coverage generation changed since the last finalize
+check (cached in `ProgramState::coverage_finalize_gen`;
+auto-refresh applied first), erroring incomplete-coverage
+instead of emitting the finalized value. Window aggregates
+(`op_window_value`) remain step-entry-checked only.
+Test `test_cov_planner_guard_within_step_revocation`
+revokes via `cov_reset()+cov_bind_table(...)` evaluated
+inside the aggregate argument during the single finalizing
+step; mutation control executed (check disabled → result
+row emitted, test fails). Suites: integration 7/7, unit
+11/11 (`raw/T25/t25-aggfinal-*.log`). Residual bound to a
+sub-step race after the AggFinal check but before ResultRow
+emission, where no user code can interleave in-process.
