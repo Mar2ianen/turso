@@ -31,6 +31,43 @@ Statuses: TODO / CLAIMED / BLOCKED / REVIEW / VERIFIED. Claim in a coordinated u
 | T24 | DB diagnostics & compression | T00 | REVIEW |
 | T25 | Adaptive storage lifecycle | T24 | REVIEW |
 
+## Four-slice objective — acceptance status (amended 2026-12-15)
+
+The four-slice objective (compressed-cache hardening +
+adaptive codecs; SIMD conformance; PBQ storage; T24/T25
+dbstat + coverage-map) is governed by this registry. Two
+items are closed **as amended by explicit owner decision**
+(2026-12-15), not by the original literal text:
+
+- **Slice 2 — Archmage on pinned MSRV 1.88: CLOSED BY
+  WAIVER.** Every published archmage/magetypes release
+  (0.3.0–0.9.33) declares `rust-version = "1.89"` upstream
+  (executed sweep, `reports/raw/T07/archmage-msrv188-waiver.log`);
+  no 1.88-compatible pin exists. Backend conformance is
+  verified on rustc 1.95 (21/21); production-path conformance
+  on the 1.88 pin is complete (AVX2/NEON/WASM/ASan/Miri/Kani/
+  10M fuzz/exhaustive maddubs). Owner chose keeping the
+  waiver over bumping the workspace pin to ≥1.89. Revisit
+  only on upstream MSRV drop or an independent pin bump.
+- **Slice 1 — tier enable-by-default: CLOSED AS OPT-IN.**
+  The enable-by-default criterion was measured and NOT met
+  (cold Anatase equal-RAM: hits=2/2425 = 0.08%, latency
+  parity/order-dependent; instrumentation criterion met via
+  `PRAGMA compressed_tier_stats`). Owner chose continued
+  env-gated opt-in (`TURSO_COMPRESSED_CACHE_TOTAL`) over
+  default-on. Revisit only with a locality-heavy workload
+  or far larger budget-to-working-set ratio.
+
+All other slices/items close on their measured evidence as
+recorded per-task below (slice 3: PBQ async + non-blocking
+scan, deferred publish, quiet-load MIRACL RU NDCG 0.8447 /
+p50 9.56 ms, EN 0.7377 / 9.08 ms; slice 4: dbstat
+reconciliation, full-Anatase FTS batch-16384, T25 coverage
+guard chain compile→start→per-step→finalize/window→
+ResultRow, cross-process sharing with auto-refresh).
+Amendment history: `fork-work/BASELINE.md` § Objective
+amendments.
+
 Dependencies are gates for completion, not a ban on early independent research. Re-run affected workloads after integration. T19 and T21 do not block T22.
 
 Coordination log:

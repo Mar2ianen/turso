@@ -31,7 +31,11 @@ Baseline checks are run and recorded in `reports/T00-baseline.md`.
 
 Formal amendments to the four-slice objective, each with
 executed evidence (missing evidence is not a result; gates
-are not weakened silently — amendments are explicit):
+are not weakened silently — amendments are explicit). The
+acceptance status of the objective as amended is recorded
+in `AUDIT-QUEUE.md` § "Four-slice objective — acceptance
+status (amended 2026-12-15)"; the tier item below is the
+second amendment:
 
 - **2026-12-15 — Slice 2 (Archmage on pinned MSRV 1.88):
   closed by waiver, owner decision.** The objective's
@@ -52,3 +56,14 @@ are not weakened silently — amendments are explicit):
   (2026-12-15). Revisit only if upstream lowers MSRV or the
   pin is independently bumped. Toolchain pin above unchanged
   (`rust-toolchain.toml` = 1.88).
+
+- **2026-12-15 — Slice 1 (tier production enablement):
+  closed as opt-in, owner decision.** Enable-by-default
+  criterion (1) (cold equal-RAM win) measured NOT met
+  (hits=2/2425 = 0.08%, latency parity/order-dependent;
+  `reports/raw/T24/tier-cold-hitrate*.log`); criterion (2)
+  (SQL hit-rate instrumentation) met via
+  `PRAGMA compressed_tier_stats`. Owner chose continued
+  env-gated opt-in over default-on. Revisit only with
+  locality-heavy evidence or a far larger
+  budget-to-working-set ratio.
