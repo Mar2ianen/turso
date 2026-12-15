@@ -9138,6 +9138,50 @@ fn test_cov_planner_guard_window_agg_within_step(tmp_db: TempDatabase) {
     q1("cov_reset()");
 }
 
+/// Post-finalize revocation: scalar cov_* calls in the
+/// result-row expression revoke coverage *after* AggFinal
+/// has already passed its revalidation, still within the
+/// same step. ResultRow-time revalidation must error
+/// instead of emitting the row.
+#[cfg(feature = "coverage-map")]
+#[turso_macros::test]
+fn test_cov_planner_guard_resultrow_revocation(tmp_db: TempDatabase) {
+    let conn = tmp_db.connect_limbo();
+    conn.execute("CREATE TABLE msgs(id INTEGER PRIMARY KEY, v TEXT)")
+        .unwrap();
+    for id in 1..=3i64 {
+        conn.execute(format!("INSERT INTO msgs VALUES ({id}, 'x{id}')"))
+            .unwrap();
+    }
+    let q1 = |sql: &str| limbo_exec_rows(&conn, &format!("SELECT {sql}"));
+    q1("cov_reset()");
+    q1("cov_bind_table('msgs', 0, 1000)");
+    q1("cov_mark_absent(0, 1000)");
+
+    // Sanity: plain aggregate executes while complete.
+    assert_eq!(
+        limbo_exec_rows(&conn, "SELECT sum(id) FROM msgs")[0][0],
+        rusqlite::types::Value::Integer(6)
+    );
+
+    let mut stmt = conn
+        .prepare("SELECT sum(id) + cov_reset()*0 + cov_bind_table('msgs', 0, 1000) FROM msgs")
+        .unwrap();
+    let err = loop {
+        match stmt.step() {
+            Ok(turso_core::StepResult::Row) => {
+                panic!("post-finalize revocation must error at ResultRow, got a row")
+            }
+            Ok(turso_core::StepResult::IO) => stmt.get_pager().io.step().unwrap(),
+            Ok(other) => panic!("expected incomplete-coverage error, got {other:?}"),
+            Err(e) => break e.to_string(),
+        }
+    };
+    assert!(err.contains("incomplete coverage"), "got: {err}");
+    assert!(err.contains("(0, 1000)"), "got: {err}");
+    q1("cov_reset()");
+}
+
 // ---- T24.5 persistent-page mirror in pager (feature `persistent-compressed-pages`) ----
 
 #[cfg(feature = "persistent-compressed-pages")]

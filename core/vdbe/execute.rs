@@ -3759,12 +3759,22 @@ pub fn op_blob_write(
 // pointer-identity check.
 #[cfg_attr(not(test), inline(always))]
 pub fn op_result_row(
-    _program: &Program,
+    program: &Program,
     state: &mut ProgramState,
     insn: &Insn,
-    _connection: &Arc<Connection>,
+    connection: &Arc<Connection>,
     _pager: &Arc<Pager>,
 ) -> InsnResult {
+    // T25 last-line revalidation at row emission: scalar
+    // cov_* calls evaluated after AggFinal (e.g. in the
+    // result-row expression) can revoke coverage between
+    // finalization and emission within the same step. The
+    // generation-gated helper errors here instead of
+    // emitting the row. Fast path when no guards are bound.
+    #[cfg(feature = "coverage-map")]
+    coverage_revalidate_at_finalize(state, program, connection)?;
+    #[cfg(not(feature = "coverage-map"))]
+    let _ = (program, connection);
     load_insn!(ResultRow { start_reg, count }, insn);
     let row = Row {
         values: &state.registers[*start_reg] as *const Register,
