@@ -200,3 +200,33 @@ and regression-battery verified vs SQLite 3.55
 - N19: COMPAT downgraded to Partial (CREATE VIRTUAL TABLE
   USING dbstat unsupported framework-wide, like dbpage).
 Round-2 independent re-review in progress at time of writing.
+
+## Round-2 fixes (`65f4363059`, 2026-12-15)
+
+Round-2 review verdicts: N1/N2/N4/N6/N17/N18 FIXED and
+upstream-ready; remaining defects were in corrupt-interior
+traversal, float/blob argv conversion, and freeblock link
+validation. Fixed and verified vs SQLite 3.55:
+- R2-1: float argv via `numeric::format_float` (SQLite
+  rendering: 1e20 → `1.0e+20`, 1.5e-7 → `1.5e-07`,
+  9e999 → `Inf`). Residual: 1e16 renders `1.0e+16` in core
+  CAST too (exponent threshold divergence in core dtoa —
+  affects CAST everywhere, not dbstat-specific; documented,
+  core fix out of scope).
+- R2-2: blob `name=` argv never matches (blob != text);
+  schema argv still converts blob bytes (SQLite asymmetry
+  preserved).
+- R2-4: empirical SQLite corrupt-interior rules —
+  rightmost==0 → root row only; on interior cell error
+  discard collected subtrees and descend only rightmost
+  (segment 0); bad interior payload varint stops collection
+  and zeroes mx_payload. Verified: cell:=0, rightmost:=0,
+  varint:=FF fixtures MATCH (agg page counts included).
+- R2-5: freeblock links must advance ≥4 and fb-corrupt rows
+  are zeroed like SQLite (next=100/202/203 corrupted,
+  204/205 leaf — MATCH).
+Round-3 verification in progress at time of writing.
+Remaining documented residuals: truncated-page pager
+zero-padding (core), mixed-case attach alias label (core
+qualifier lowercases), N19 Partial (framework), core
+float-render threshold for 1e16.
