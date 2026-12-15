@@ -1,0 +1,9 @@
+
+[vacuum] MATCH rows=118/118
+[autovacuum-full] MATCH rows=107/107
+[autovacuum-incr] MATCH rows=107/107
+[page512] MATCH rows=409/409
+[page65536] MATCH rows=3/3
+[readonly] oracle_rows=2 turso_match=True
+[cancel] HANG after SIGINT+EOF (also on plain COUNT control — engine-wide residual, not counted)
+FIXTURES: PASS

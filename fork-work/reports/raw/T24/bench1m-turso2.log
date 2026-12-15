@@ -1,0 +1,6 @@
+engine=turso file=4.24 GB pages~1036044
+full: cold=48.10s read=4274425856 cpu=1.63s warm_median=1.26s warm_p95=1.27s warm_min=1.25s
+aggregate: cold=47.74s read=4243632128 cpu=1.51s warm_median=1.16s warm_p95=1.18s warm_min=1.15s
+filtered: cold=47.80s read=4243619840 cpu=0.97s warm_median=0.63s warm_p95=0.64s warm_min=0.62s
+limit10: cold=0.11s read=335872 cpu=0.01s warm_median=0.02s warm_p95=0.02s warm_min=0.02s
+maxrss_children=38.7 MiB

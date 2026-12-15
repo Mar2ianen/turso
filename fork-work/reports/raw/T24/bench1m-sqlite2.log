@@ -1,0 +1,6 @@
+engine=sqlite file=4.24 GB pages~1036044
+full: cold=122.20s read=5616476160 cpu=2.15s warm_median=1.21s warm_p95=2.51s warm_min=1.20s
+aggregate: cold=77.03s read=4760387584 cpu=1.63s warm_median=0.95s warm_p95=2.84s warm_min=0.94s
+filtered: cold=58.98s read=4243619840 cpu=0.97s warm_median=0.58s warm_p95=0.59s warm_min=0.58s
+limit10: cold=0.05s read=90112 cpu=0.00s warm_median=0.00s warm_p95=0.00s warm_min=0.00s
+maxrss_children=14.7 MiB

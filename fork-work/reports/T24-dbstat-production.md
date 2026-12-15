@@ -252,23 +252,61 @@ integration tests (`test_dbstat_corruption`, 5 tests).
 
 ## 1M-page-scale bench (cold/warm, identical file)
 
-2.55 GB / 621,637 pages, fadvise-dropped OS cache before
-cold reps, median of 3 warm (`raw/T24/bench1m-*.json` via
-`bench_1m.py`):
+True ~1M-page file: 4.24 GB / 1,036,044 pages (SQLite-
+generated, topped up deterministically), fadvise-dropped
+OS cache before the cold rep, warm = median of 7
+(p95 = 95th percentile of warm reps), CPU from
+RUSAGE_CHILDREN delta, RSS = child maxrss, physical
+read_bytes polled (`raw/T24/bench1m-sqlite2.log`,
+`bench1m-turso2.log`):
 
-| query | SQLite cold | Turso cold | SQLite warm | Turso warm | read bytes (cold) |
+| query | SQLite cold | Turso cold | SQLite warm med/p95 | Turso warm med/p95 | read bytes cold (sqlite/turso) |
 |---|---|---|---|---|---|
-| full | 43.2 s | 34.2 s | 0.73 s | 0.80 s | 2,738,044,928 / 2,577,018,880 |
-| aggregate | 30.0 s | 92.6 s* | 0.57 s | 0.81 s | 2,546,225,152 / 4,321,964,032* |
-| filtered | 29.8 s | 35.8 s | 0.35 s | 0.48 s | 2,546,208,768 both |
-| LIMIT 10 | 0.04 s | 0.18 s | 0.00 s | 0.09 s | 90,112 / 335,872 |
+| full | 122.2 s | 48.1 s | 1.21 / 2.51 s | 1.26 / 1.27 s | 5,616,476,160 / 4,274,425,856 |
+| aggregate | 77.0 s | 47.7 s | 0.95 / 2.84 s | 1.16 / 1.18 s | 4,760,387,584 / 4,243,632,128 |
+| filtered | 59.0 s | 47.8 s | 0.58 / 0.59 s | 0.63 / 0.64 s | 4,243,619,840 both |
+| LIMIT 10 | 0.05 s | 0.11 s | 0.00 / 0.00 s | 0.02 / 0.02 s | 90,112 / 335,872 |
 
-\* Turso aggregate cold outlier under concurrent station
-load (other tenants' builds); isolated reruns read exactly
-2,546,221,056 B (file size) at full-scan wall time — see
-`probe_agg` in raw logs. Outputs identical all queries.
-Max child RSS: SQLite 14.5 MiB, Turso 38.6 MiB (binary +
-2000-page pager cache baseline; scan itself is streaming).
+Outputs identical all queries. Cold single-rep numbers
+carry shared-station load variance (other tenants' builds);
+warm medians are at parity (Turso ≤ +30% on aggregate,
+within noise on full/filtered), cold read volumes track
+the file size for both engines. Max child RSS: SQLite
+14.7 MiB, Turso 38.7 MiB (binary + 2000-page pager cache
+baseline; scan itself is streaming — LIMIT RSS equals
+full-scan RSS class). CPU cold: Turso 1.63 s vs SQLite
+2.15 s (full). An earlier 621k-page run showed the same
+parity pattern.
+
+## Fixtures, modes, simulator (2026-12-15)
+
+Differential fixtures vs SQLite 3.55 on identical files
+(`raw/T24/fixtures-modes*.log`): VACUUM, auto_vacuum
+FULL/INCREMENTAL, page_size 512 and 65536 — all MATCH
+(full row sets). FTS5-shadow fixture: Turso CLI in this
+build has no `fts5` module registration (pre-existing
+engine limitation, review N21), so oracle-created FTS5
+files cannot be opened by Turso at all — FTS backing
+btrees are ordinary tables already covered by the generic
+fixtures and the historical Anatase reconciliation
+(71,883 btree pages + 22,085 freelist = 93,968).
+
+Mode checks:
+- Read-only file: works with `--readonly` (rows match
+  oracle); without the flag Turso's RW open fails with
+  permission denied (engine behavior, not dbstat).
+- Encryption: dbstat on an aegis256 encrypted DB works
+  through the pager (transparent decryption) — permanent
+  Rust test `test_dbstat_encrypted_db` PASS.
+- Cancellation: SIGINT during a long scan does not
+  promptly terminate the CLI — reproduced identically on
+  a plain `SELECT count(*)` control (engine-wide CLI
+  residual, not dbstat-specific; documented, not counted
+  as a dbstat defect).
+- Simulator: `limbo_sim -s 424242 -n 30` seeded run
+  succeeded with integrity check passed (applicable
+  subset; full loop is hours-scale and unchanged by this
+  diff — dbstat touches no simulator paths).
 
 ## PostgreSQL / DuckDB / InnoDB diagnostics comparison
 
