@@ -230,3 +230,23 @@ Remaining documented residuals: truncated-page pager
 zero-padding (core), mixed-case attach alias label (core
 qualifier lowercases), N19 Partial (framework), core
 float-render threshold for 1e16.
+
+## Round-3 verification (`e233b0da78`, 2026-12-15)
+
+Independent re-review (round 3) verdict: **all required
+variants FIXED** — R2-1 (float argv via core renderer;
+1e16 divergence is core CAST-level, dbstat follows its own
+engine exactly), R2-2 (blob name), R2-4 (corrupt interior:
+cell0/cell1/varint/rightmost-0 fixtures byte-identical incl.
+aggregate counts), R2-5 (freeblock links/sizes), plus
+regression spot-checks (deep trees, empty, LIMIT, cache
+bounds) all pass. Two residual edges found and dispositioned:
+cellptr:=4094/4095 on interior-index (pre-existing zero-pad
+OOB divergence, not a regression — documented) and embedded
+NUL in schema argv (**fixed** in `e233b0da78`: label
+truncated at NUL like SQLite's C string; verified both
+engines return full main rows). Branch state: 4 commits on
+`upstream/main` 870f919318 (port ×2, contract, perf,
+review rounds 1–2 fixes, NUL edge), diff 5 files/+1266,
+pushed to fork only (`t24-dbstat-upstream`); upstream PR
+draft above awaits owner approval — none opened.
