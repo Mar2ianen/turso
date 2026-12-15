@@ -3809,6 +3809,16 @@ pub fn op_result_row(
     connection: &Arc<Connection>,
     _pager: &Arc<Pager>,
 ) -> InsnResult {
+    // T25 last-line revalidation at row emission: scalar
+    // cov_* calls evaluated after AggFinal (e.g. in the
+    // result-row expression) can revoke coverage between
+    // finalization and emission within the same step. The
+    // generation-gated helper errors here instead of
+    // emitting the row. Fast path when no guards are bound.
+    #[cfg(feature = "coverage-map")]
+    coverage_revalidate_at_finalize(state, program, connection)?;
+    #[cfg(not(feature = "coverage-map"))]
+    let _ = (program, connection);
     load_insn!(ResultRow { start_reg, count }, insn);
     for (column, element_output) in program.prepared.result_array_decode.iter().enumerate() {
         if let (Some(element_output), true) = (element_output, column < *count) {
