@@ -82,6 +82,13 @@ GT 1030 only; `/srv/storage`; root ≥20 GiB free; read-only
 originals; fork-only pushes; no gate weakening without
 agreement).
 
+**Acceptance (owner, in-session 2026-12-15):** the amended
+objective text above is formally accepted by the owner as
+the closure basis for slices 1–2 (waiver for Archmage
+MSRV-1.88; env-gated tier), superseding report-only
+amendment notes. Toolchain pin remains 1.88; tier remains
+env-gated opt-in.
+
 ## Four-slice objective — acceptance status (amended 2026-12-15)
 
 The four-slice objective (compressed-cache hardening +
