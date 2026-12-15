@@ -331,6 +331,62 @@ bounds, aggregate folding) but define metrics in Turso-PG
 layout terms (heap tuple dead/live semantics differ) —
 separate candidate, not part of this branch.
 
+## Allocations, fixtures, gates (2026-12-15)
+
+- **Allocations**: LD_PRELOAD malloc-count shim on the
+  1.04M-page file — SQLite full scan: 3,109,090 mallocs /
+  262.9 MB requested (≈3.0/page); aggregate: 1,037,007
+  mallocs (≈1.0/page). Turso links mimalloc statically, so
+  shim counts are not visible and no valgrind/heaptrack
+  exists on this station; Turso allocation evidence is
+  RSS-flatness (full-scan maxrss 26.7 MiB vs LIMIT-10
+  baseline 26.9 MiB in isolated invocations) plus the
+  construction bound (≤2 allocs/page per-page mode —
+  path string + row conversion; ~0–1 in aggregate mode
+  after perf pass). Exact Turso count: not measurable with
+  available tooling (documented, not claimed).
+- **Fixtures differential** (`raw/T24/fixtures-modes*.log`):
+  VACUUM, auto_vacuum FULL/INCREMENTAL, page_size 512 and
+  65536 — all MATCH row-for-row.
+- **Reserved bytes**: DB created via C API
+  `SQLITE_FCNTL_RESERVE_BYTES=100` (usable 3996): full
+  dbstat output MATCHES SQLite including overflow
+  payload 3992 = usable−4. (Header-byte patching alone is
+  an invalid fixture — SQLite rejects it at open;
+  Turso tolerates it, noted.)
+- **FTS backing tables**: Anatase invariant re-verified on
+  this branch — 71,883 dbstat pages (incl. 22,736
+  `__turso_internal_fts%` shadow pages) + 22,085 freelist
+  = 93,968 file pages. Oracle-created FTS5 files cannot be
+  opened by Turso CLI (no fts5 module registration in this
+  build — pre-existing engine limitation, review N21);
+  FTS shadow btrees are ordinary tables for the walker.
+- **Read-only**: works with `--readonly` (rows match);
+  without the flag Turso's RW open fails EACCES (engine
+  behavior, documented).
+- **Encryption**: permanent Rust test PASS (aegis256,
+  transparent pager decryption).
+- **Cancellation**: SIGINT during long scans does not
+  promptly terminate the CLI — reproduced identically on a
+  plain `count(*)` control (engine-wide residual, not
+  dbstat-specific).
+- **Simulator**: seeded runs PASS (seeds 424242, 1, 777,
+  31337; integrity check passed). Full loop is
+  hours-scale; dbstat touches no simulator paths.
+- **Conformance subset**: dbstat 3/3 + btree_dump 15/15 +
+  btree-large-page-overflow 1/1 + page1 2/2 PASS (cli
+  backend). Full-corpus conformance not run (hours-scale;
+  this diff is additive — one new module, one sqltest).
+
+Final branch state: `t24-dbstat-upstream` @ `0f71db0bce`
+(fork only). Known residuals, all documented: core float
+render threshold (1e16), pager short-read zero-padding
+(truncated files), attach-alias case preservation in core
+qualifier, ORDER BY sorter elision (engine flag unconsumed
+for internal vtabs), N19 Partial (CREATE VIRTUAL TABLE
+framework limitation), FTS5 module registration (engine).
+No known correctness blockers in the supported contract.
+
 ## Round-3 verification (`e233b0da78`, 2026-12-15)
 
 Independent re-review (round 3) verdict: **all required
