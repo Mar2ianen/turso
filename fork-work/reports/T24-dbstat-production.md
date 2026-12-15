@@ -231,6 +231,68 @@ zero-padding (core), mixed-case attach alias label (core
 qualifier lowercases), N19 Partial (framework), core
 float-render threshold for 1e16.
 
+## Round-3 verification verdict (`65f4363059`+`e233b0da78`)
+
+Independent re-review confirmed: R2-1/R2-2/R2-4/R2-5 FIXED
+(core CAST-level 1e16 float-render residual documented, not
+dbstat); regression spot-checks PASS. One new micro-edge
+found and fixed: schema argv containing NUL now truncates
+at NUL like SQLite's C string (`e233b0da78`).
+
+## Seeded corruption fuzz (`raw/T24/fuzz-dbstat*.log`)
+
+Deterministic harness (seed 20261215 random + 424242
+header-biased, single-byte mutations of a 3000-row fixture,
+stdout compared vs SQLite 3.55): random mutations 60/60
+identical; header-biased 80/80 identical after aligning
+corrupted-row stats (signed unused formula, freeblock
+inclusion in partial stats, header-threshold relaxation to
+hdr+hdr_size). Permanent cases are preserved as Rust
+integration tests (`test_dbstat_corruption`, 5 tests).
+
+## 1M-page-scale bench (cold/warm, identical file)
+
+2.55 GB / 621,637 pages, fadvise-dropped OS cache before
+cold reps, median of 3 warm (`raw/T24/bench1m-*.json` via
+`bench_1m.py`):
+
+| query | SQLite cold | Turso cold | SQLite warm | Turso warm | read bytes (cold) |
+|---|---|---|---|---|---|
+| full | 43.2 s | 34.2 s | 0.73 s | 0.80 s | 2,738,044,928 / 2,577,018,880 |
+| aggregate | 30.0 s | 92.6 s* | 0.57 s | 0.81 s | 2,546,225,152 / 4,321,964,032* |
+| filtered | 29.8 s | 35.8 s | 0.35 s | 0.48 s | 2,546,208,768 both |
+| LIMIT 10 | 0.04 s | 0.18 s | 0.00 s | 0.09 s | 90,112 / 335,872 |
+
+\* Turso aggregate cold outlier under concurrent station
+load (other tenants' builds); isolated reruns read exactly
+2,546,221,056 B (file size) at full-scan wall time — see
+`probe_agg` in raw logs. Outputs identical all queries.
+Max child RSS: SQLite 14.5 MiB, Turso 38.6 MiB (binary +
+2000-page pager cache baseline; scan itself is streaming).
+
+## PostgreSQL / DuckDB / InnoDB diagnostics comparison
+
+Semantic comparison from upstream documentation (no
+PG/MySQL/DuckDB binaries exist on this station — measured
+comparison not run; layouts and metric semantics differ
+fundamentally, so byte/time cross-engine claims would be
+meaningless):
+
+| Aspect | SQLite dbstat (this work) | PostgreSQL pgstattuple/pgstatindex | DuckDB storage_info | InnoDB INFORMATION_SCHEMA |
+|---|---|---|---|---|
+| Unit | per B-tree page (or per-B-tree aggregate) | per-relation / per-index aggregate counts | per table/index segment stats | per-tablespace/table estimated sizes |
+| Model | exact page decode (payload/unused per page) | exact tuple scan (pgstattuple) or FSM/VM-based approx (pgstattuple_approx) | catalog metadata from storage segments (no page decode) | dictionary statistics (sampled, updated by optimizer) |
+| Snapshot | caller read-txn snapshot via pager | explicit non-snapshot (docs: "not an instantaneous snapshot") | transaction snapshot of catalog | stats are approximate/cached |
+| Pushdown | name/schema/aggregate consumed in xBestIndex | n/a (function args) | n/a (table function) | n/a (catalog views) |
+| Corruption | corrupted rows, scan continues | errors on corrupt pages (pageinspect family required superuser) | errors on corrupt files | errors on missing tablespaces |
+| Access | superuser-only in Turso (PG: pg_stat_scan_tables role default) | role-gated by default | any reader | catalog visibility rules |
+
+Takeaway for a future Turso-PG adapter: reuse the walker
+*pattern* (streaming page decode, bitmap visited, checked
+bounds, aggregate folding) but define metrics in Turso-PG
+layout terms (heap tuple dead/live semantics differ) —
+separate candidate, not part of this branch.
+
 ## Round-3 verification (`e233b0da78`, 2026-12-15)
 
 Independent re-review (round 3) verdict: **all required
