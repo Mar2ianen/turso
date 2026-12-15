@@ -387,6 +387,28 @@ for internal vtabs), N19 Partial (CREATE VIRTUAL TABLE
 framework limitation), FTS5 module registration (engine).
 No known correctness blockers in the supported contract.
 
+## Full conformance corpus + long simulator (2026-12-15)
+
+- **Full sqlite-sqltests corpus** (release, cli backend,
+  -j6, `raw/T24/conformance-full.log`): **14,444 passed,
+  11 failed, 4 skipped, 2 errors** in 620 s. All 11
+  failures (`where/small.sqltest` ×10,
+  `pragma/user_version_10.sqltest` ×1) reproduce
+  identically on a **pure upstream/main-built binary** —
+  pre-existing upstream failures in this environment, not
+  caused by this diff (verified file-by-file). The 2
+  ERRORs are `big-db`/`big-db-mvcc` 120 s per-test
+  timeouts under station load.
+- **Simulator long loop**: seed 555, `-t 900 -n 300` —
+  succeeded, integrity check passed (plus earlier seeds
+  424242/1/777/31337/987654).
+- **PostgreSQL measured** (embedded 17.4.0 binaries from
+  zonkyio jar, local cluster): 1.2M-row table 1.23 GB —
+  `pg_relation_size` instant, `pgstattuple_approx` median
+  0.175 s, `pgstattuple` exact 0.163 s (warm server-side;
+  MVCC visibility semantics documented in the comparison
+  table). MySQL: no binary available (docs-only).
+
 ## Allocations, DuckDB measurement, expanded gates (2026-12-15)
 
 - **Allocations**: SQLite (C, LD_PRELOAD shim) on the
