@@ -170,3 +170,33 @@ pre-existing WAL readlock failure.
 **Gating:** compiled under `cli_only` like `sqlite_dbpage`
 (read raw pages; opt-in for library embedders), superuser-
 only like other file-exposing internal vtabs.
+
+## Round-1 review fixes (`ee52430f8a`, 2026-12-15)
+
+Independent correctness review (round 1) findings addressed
+and regression-battery verified vs SQLite 3.55
+(`raw/T24/regress_dbstat.py`, PASS):
+- N1 (BLOCKER): schema-root scan dropped rightmost subtrees
+  of interior sqlite_schema pages → traversal pushes the
+  computed child before retiring the parent frame.
+- N2: duplicate argv_index on redundant constraints →
+  first-per-column designation; engine rechecks the rest.
+- N3/N4/N5/N13: sqlite3_value_text/int argv semantics
+  (NULL sentinel → no rows; numeric/blob conversion; prefix
+  int parse), aggregate declared BOOLEAN HIDDEN and
+  rechecked (omit=false) like SQLite, canonical schema
+  label from the resolved database name.
+- N6: outer-dependent Eq terms on name/schema/aggregate
+  rejected with ConstraintViolation, forcing dbstat to the
+  inner loop (join counts match SQLite: 5/2/101).
+- N7: unreadable pages emit `corrupted` rows, scan continues
+  (stderr ERROR log from pager remains on truncated files).
+- N8/N9/N10/N11: valid pending children still descend on
+  corrupt cells; corrupted rows carry partial header stats;
+  freeblock sizes summed SQLite-style (bounds/cycle guards
+  only); cell offsets validated against header area.
+- N17: header page_count=0 falls back to file size.
+- N18: MVCC gate applied after db resolution (temp exempt).
+- N19: COMPAT downgraded to Partial (CREATE VIRTUAL TABLE
+  USING dbstat unsupported framework-wide, like dbpage).
+Round-2 independent re-review in progress at time of writing.
