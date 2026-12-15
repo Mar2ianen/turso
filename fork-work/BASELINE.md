@@ -26,3 +26,29 @@ Resource budget for this machine (all tasks):
 - Never delete active worktrees or another agent's worktree.
 
 Baseline checks are run and recorded in `reports/T00-baseline.md`.
+
+## Objective amendments
+
+Formal amendments to the four-slice objective, each with
+executed evidence (missing evidence is not a result; gates
+are not weakened silently — amendments are explicit):
+
+- **2026-12-15 — Slice 2 (Archmage on pinned MSRV 1.88):
+  closed by waiver, owner decision.** The objective's
+  "Archmage conformance on pinned 1.88" is amended to
+  "Archmage conformance verified on rustc 1.95; MSRV-1.88
+  build waived". Evidence: executed version sweep
+  (`reports/raw/T07/archmage-msrv188-waiver.log`) — every
+  published archmage/magetypes release 0.3.0–0.9.33 declares
+  `rust-version = "1.89"` upstream; no 1.88-compatible pin
+  exists; `cargo check -F simd-lib` on 1.88 fails at resolve.
+  Backend conformance on 1.95: turboquant suite 21/21 PASS
+  (`reports/raw/T07/archmage-msrv-simd195.log`). Production
+  path (`turso_vector_simd`) conformance on the 1.88 pin is
+  complete as originally specified (AVX2 native / NEON QEMU /
+  WASM Node / ASan / Miri / Kani / 10M fuzz / exhaustive
+  maddubs — see T07 report). Owner explicitly chose
+  "keep waiver" over bumping the workspace pin to ≥1.89
+  (2026-12-15). Revisit only if upstream lowers MSRV or the
+  pin is independently bumped. Toolchain pin above unchanged
+  (`rust-toolchain.toml` = 1.88).
