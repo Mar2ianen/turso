@@ -31,6 +31,57 @@ Statuses: TODO / CLAIMED / BLOCKED / REVIEW / VERIFIED. Claim in a coordinated u
 | T24 | DB diagnostics & compression | T00 | REVIEW |
 | T25 | Adaptive storage lifecycle | T24 | REVIEW |
 
+## Objective text (amended 2026-12-15, owner decision)
+
+Four independent slices: correctness → real measurements →
+integration. Amended clauses are marked **[AMENDED]**;
+all other clauses stand as originally written.
+
+1. **Compressed cache hardening + adaptive codecs** —
+   FIFO bounds, WAL-tag/epoch checks, differential/crash
+   tests, codec comparisons on real Anatase pages, adaptive
+   HOT/WARM/COLD policy at equal total RAM.
+   **[AMENDED]** Production enablement is env-gated opt-in
+   (`TURSO_COMPRESSED_CACHE_TOTAL`), not default-on: the
+   enable-by-default criterion (cold equal-RAM win) was
+   measured and not met (hits=2/2425 = 0.08%, latency
+   parity/order-dependent on cold Anatase), while SQL
+   hit-rate instrumentation now exists
+   (`PRAGMA compressed_tier_stats`). Owner decision
+   2026-12-15; revisit only on locality-heavy evidence.
+2. **SIMD conformance** — minimal crate, hand AVX2,
+   Archmage and used SimSIMD kernels: independent oracle,
+   forced tiers, exhaustive maddubs, all lengths/alignments,
+   extrema/nonfinite policy; NEON/QEMU, WASM/Node, AVX2
+   native; ASan/guard pages, Miri, Kani; differential fuzz
+   ≥10M executions with seeds/coverage; MSRV 1.88.
+   **[AMENDED]** Archmage/magetypes conformance on the
+   pinned 1.88 toolchain is waived: every published version
+   (0.3.0–0.9.33) requires rustc 1.89 upstream and the 1.88
+   build fails at resolve. Archmage backend conformance is
+   verified on rustc 1.95; production-path (`turso_vector_simd`)
+   conformance on the 1.88 pin is complete. Owner decision
+   2026-12-15 (keep waiver over pin bump to ≥1.89).
+3. **PBQ storage** — bounded pread → async pager IO,
+   batching, cancellation; transactional index-method with
+   stable rowids, savepoints, snapshots, WAL/recovery,
+   immutable generations + GC, crash injection, no FP32
+   duplicate; MIRACL RU/EN gates (NDCG ≥0.8427/0.7357,
+   warm p50 ≤10 ms). *(unchanged)*
+4. **T24/T25** — dbstat overflow/path/bounds fixes with
+   per-page differential vs SQLite; FTS batch 16384
+   verified on full Anatase; coverage-map with durable
+   default, recoverable ranges, Hit/Absent/NotCached,
+   versioned completeness, transactional eviction, pin,
+   TTL/byte budget, coalesced refill; incomplete SQL
+   aggregates must error, never return partials; replay/
+   concurrency/crash tests. *(unchanged)*
+
+Hardware/resource constraints stand as written (5600X/
+GT 1030 only; `/srv/storage`; root ≥20 GiB free; read-only
+originals; fork-only pushes; no gate weakening without
+agreement).
+
 ## Four-slice objective — acceptance status (amended 2026-12-15)
 
 The four-slice objective (compressed-cache hardening +
