@@ -1,0 +1,172 @@
+# T24 dbstat → production-ready upstream contribution
+
+Branch: `t24-dbstat-upstream` on fork `Mar2ianen/turso`
+(base `upstream/main` `870f919318`; ported from fork patches
+`72dff72f72` + `f2959c8184`, then hardened on upstream APIs).
+Push target: fork only. **No upstream PR opened** (per owner
+instruction; PR text below is a draft for owner approval).
+Diff vs upstream/main: 5 files, +1266 lines
+(`core/dbstat.rs` new ~1214 incl. tests, `core/lib.rs` +2,
+`core/schema/builtin.rs` +1, `COMPAT.md` +1,
+`sqlite/conformance/sqlite-sqltests/dbstat.sqltest` new).
+
+## Strategy alignment (Turso “LLVM of databases”, 2026-07-16)
+
+Turso is becoming one modern Rust core with many SQL
+frontends (SQLite first, Postgres next). Storage diagnostics
+follow the same split:
+
+- **Frontend-independent core** (`Walker` in `core/dbstat.rs`):
+  page-format knowledge only (B-tree page types, cell layout,
+  overflow chains, freeblocks), driven through the existing
+  `Pager` abstraction. No SQL, no dialect types.
+- **SQLite adapter** (this file's vtab shell): the SQLite
+  `dbstat` contract — 10 visible columns + hidden
+  `schema`/`aggregate`, table-valued invocation, aggregate
+  mode, path encoding.
+- **PostgreSQL adapter candidates** (separate, later):
+  `pgstatindex`/`pgstattuple` equivalents would reuse the
+  walker *pattern* (streaming page walk, bitmap visited set,
+  checked decoding) against Turso's PG frontend page layout —
+  deliberately not designed now (no speculative abstraction);
+  Turso PG storage layout differs from real PG heap/index
+  files, so metrics must be defined in Turso-PG terms first.
+
+## Contract implemented (vs SQLite 3.55 oracle, identical files)
+
+- Columns/order/types: name, path, pageno, pagetype
+  (`leaf`/`internal`/`overflow`/`corrupted`), ncell, payload,
+  unused, mx_payload, pgoffset, pgsize + hidden `schema`,
+  `aggregate`.
+- Aggregate mode: one row per B-tree; path/pagetype/pgoffset
+  NULL; pageno = page count; ncell/payload/unused summed;
+  mx_payload = max; pgsize = pages × page size.
+- Table-valued invocation `dbstat(schema[, aggregate])` and
+  WHERE pushdown on name/schema/aggregate (binary-collation
+  name matching like SQLite; schema resolved via the
+  connection catalog: main/temp/attached; unknown → 0 rows).
+- Overflow determined by traversal context (never first byte);
+  partial final overflow pages report remaining payload.
+- Corruption: bad type byte, out-of-range pgno, invalid cell
+  varints (payload > i32::MAX), invalid freeblock chains →
+  one `corrupted` row (zeroed counters, real pgsize/pgoffset),
+  scan continues with other btrees; no panics/hangs (bounded
+  walks). Depth cap 32 (= SQLite's `aPage[32]`).
+- Snapshot: pages read through the caller connection's pager
+  inside its read transaction (consistent snapshot; WAL
+  visibility normal). Empty DB → 0 rows. Read-only and
+  encrypted DBs work through the same pager path.
+  **MVCC databases return an explicit error** (live roots are
+  MVCC-store ids, not file B-trees; precedent: other raw-file
+  tools). `superuser_only = true` like `sqlite_dbpage`.
+- Streaming cursor: rows emitted incrementally, memory
+  O(depth + fanout frames + seen bitmap), no materialization.
+  Aggregate mode consumes no path strings at all.
+  `ORDER BY name[,path]`: roots name-sorted and the
+  `order_by_consumed` flag set, but the VDBE sorter decision
+  does not yet read it for internal vtabs (EXPLAIN still
+  shows USE SORTER; output is already in order) — documented
+  in code, engine-side follow-up.
+
+Roots are collected by an in-order scan of the `sqlite_schema`
+B-tree (page 1) — the same source SQLite uses — giving
+rowid order, duplicate-root handling (WITHOUT ROWID table +
+PK autoindex share a root: reported once, matching SQLite),
+FTS shadow tables, and indexes under zero-root tables.
+
+## Invariants (physical, engine-independent)
+
+- For every btree: `sum(pgsize) == pageno * page_size`;
+  per page `payload + unused + header(8/12 + 2*ncell) <= usable + reserved`
+  accounting matches SQLite byte-for-byte on all fixtures.
+- Aggregate invariants: pageno = count of per-page rows;
+  payload/unused/ncell = sums; mx_payload = max.
+- Page balance on Anatase (fork reconciliation, pre-port):
+  71,883 dbstat pages + 22,085 freelist = 93,968 total.
+
+## Performance (measured, identical files, cold OS cache)
+
+188.6 MB SQLite-generated file (200k rows + index), fadvise-
+dropped cache before each run, median of 3, physical
+`read_bytes` polled from `/proc/<pid>/io`
+(`raw/T24/bench-dbstat2.log` after perf pass):
+
+| query | SQLite 3.55 | Turso (this branch) | read bytes (both) |
+|---|---|---|---|
+| full scan | 2.67 s | 2.80 s | 188,583,936 |
+| aggregate | 2.25 s | 2.30 s | 188,583,936 |
+| name-filtered | 2.21 s | 2.24 s | 188,534,784 |
+| LIMIT 10 | 0.002 s | 0.044 s (startup-dominated) | 331,776 |
+
+Outputs identical in all modes. Cold HDD-bound (≈62 MB/s);
+warm-cache per-page cost ≈1.4–1.7 µs/page (independent perf
+review). QD1 page reads are at parity with SQLite today;
+batched group reads (`read_page_into` + CompletionGroup) are
+the identified follow-up (expected 2–4× cold on NVMe), not
+required for parity.
+
+## Alternatives considered
+
+- **Schema-HashMap roots** (original fork implementation):
+  arbitrary row order, misses indexes under zero-root tables,
+  leaks visibility issues — replaced by sqlite_schema scan.
+- **HashSet seen-set**: O(pages) memory with high constant;
+  replaced by bitmap (2 MiB at 16M pages, cap 2^28 pages →
+  hash fallback beyond).
+- **Materializing rows then filtering/sorting**: rejected —
+  cursor streams; aggregate mode is O(1) per root.
+- **Claiming ORDER BY consumption without root sort**: would
+  be incorrect; roots are name-sorted only when requested
+  (idx_num bit 8), default order = SQLite creation order.
+- **Resolving MVCC roots via MVCC store**: deferred —
+  explicit error is the honest upstream-shaped behavior
+  (matches raw-file tool precedents).
+
+## Verification evidence
+
+- Differential vs SQLite 3.55 on identical files: all
+  columns/modes/orders match (full, aggregate, TVF,
+  pushdown, hidden cols, unordered) — `raw/T24/` logs from
+  the port session; corrupt fixtures emit oracle-identical
+  `corrupted` rows and continue.
+- `sqlite/conformance/sqlite-sqltests/dbstat.sqltest`:
+  3/3 PASS under the conformance runner (cli backend).
+- `cargo test -p turso_core --features cli_only --lib`:
+  2029 passed, 1 pre-existing failure
+  (`storage::wal::test::test_wal_readlock0_optimization_behavior`,
+  fails on the pre-port base too, unrelated to dbstat).
+- fmt + clippy (`-D warnings`, cli_only, lib+tests) clean.
+- Independent reviews: correctness review (BLOCKER/MAJOR
+  findings B1–B3/M1–M7 addressed; re-review in progress at
+  time of writing), performance review (4 MAJOR addressed:
+  aggregate path skipping, Arc<str> names, manual hex paths,
+  ORDER BY bit; batching noted as follow-up).
+
+## PR draft (for owner approval — do not open yet)
+
+**Title:** `core: add dbstat virtual table`
+
+**Summary:** Implements SQLite's `dbstat` virtual table
+(`SELECT * FROM dbstat`) reporting per-page B-tree storage
+statistics: all 10 documented columns plus hidden
+`schema`/`aggregate`, table-valued invocation
+`dbstat(schema[, aggregate])`, aggregate mode, and
+name/schema/aggregate predicate pushdown. Overflow chains
+are followed by traversal context; corrupt pages emit
+`corrupted` rows instead of aborting the scan. MVCC
+databases return an explicit unsupported error. The walker
+is streaming (no materialization) and frontend-independent
+over the pager abstraction, leaving room for equivalent
+diagnostics in the Postgres frontend later.
+
+**Testing:** new conformance sqltests (`dbstat.sqltest`,
+3 tests incl. aggregate/TVF/hidden-column cases);
+differential-verified against SQLite 3.55 on identical
+files across page sizes, deep trees, WITHOUT ROWID,
+overflow chains, freeblocks, attached DBs and corrupt
+fixtures; full `turso_core` lib suite green except one
+pre-existing WAL readlock failure.
+
+**Gating:** compiled under `cli_only` like `sqlite_dbpage`
+(read raw pages; opt-in for library embedders), superuser-
+only like other file-exposing internal vtabs.

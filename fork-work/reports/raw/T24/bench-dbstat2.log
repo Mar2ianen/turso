@@ -1,0 +1,15 @@
+Exception in thread Thread-11 (poll):
+Traceback (most recent call last):
+  File "/home/arch/.local/share/uv/python/cpython-3.11.18-linux-x86_64-gnu/lib/python3.11/threading.py", line 1045, in _bootstrap_inner
+    self.run()
+  File "/home/arch/.local/share/uv/python/cpython-3.11.18-linux-x86_64-gnu/lib/python3.11/threading.py", line 982, in run
+    self._target(*self._args, **self._kwargs)
+  File "/srv/storage/research/work/dbstat-prod/bench_dbstat2.py", line 32, in poll
+    for ln in f:
+ProcessLookupError: [Errno 3] No such process
+file=188.6 MB
+full: sqlite median=2.415s read=188583936 | turso median=2.382s read=188583936 | match=True
+aggregate: sqlite median=2.422s read=188583936 | turso median=2.527s read=188583936 | match=True
+filtered: sqlite median=2.438s read=188534784 | turso median=2.519s read=188534784 | match=True
+limit10: sqlite median=0.002s read=331776 | turso median=0.044s read=331776 | match=True
+BENCH2: PASS

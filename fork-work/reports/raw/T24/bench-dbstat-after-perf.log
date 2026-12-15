@@ -1,0 +1,6 @@
+file=188.6 MB
+full: sqlite median=2.673s read=188583936 | turso median=2.797s read=188583936 | match=True
+aggregate: sqlite median=2.252s read=188583936 | turso median=2.299s read=188583936 | match=True
+filtered: sqlite median=2.209s read=188534784 | turso median=2.239s read=188534784 | match=True
+limit10: sqlite median=0.002s read=331776 | turso median=0.044s read=331776 | match=True
+BENCH2: PASS
