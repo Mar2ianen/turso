@@ -633,6 +633,13 @@ default. A revisit needs a locality-heavy workload or a far
 larger budget-to-working-set ratio where retained pages
 actually hit.
 
+**Owner decision recorded (2026-12-15): tier stays env-gated.**
+Explicit owner choice between enable-by-default and continued
+opt-in, given criterion (1) measured not met: keep
+`TURSO_COMPRESSED_CACHE_TOTAL` opt-in, no default enablement.
+Revisit only with a locality-heavy workload or a far larger
+budget-to-working-set ratio demonstrating retained-page hits.
+
 ## Upstream lag (checked 2026-12-13)
 
 integration vs upstream/main: **753 behind, 166 ahead**;

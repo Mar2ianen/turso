@@ -363,3 +363,20 @@ row emitted, test fails). Suites: integration 7/7, unit
 11/11 (`raw/T25/t25-aggfinal-*.log`). Residual bound to a
 sub-step race after the AggFinal check but before ResultRow
 emission, where no user code can interleave in-process.
+
+## Window-aggregate finalize revalidation (`63c368d018`, 2026-12-14)
+
+The AggFinal check is extracted into
+`coverage_revalidate_at_finalize` and called in
+`op_agg_final` *before* window dispatch, so
+`op_window_value` is covered by the same generation-gated
+recheck. Test
+`test_cov_planner_guard_window_agg_within_step` revokes
+coverage via `cov_reset()+cov_bind_table(...)` inside the
+window aggregate's argument during the finalizing step →
+incomplete-coverage error instead of rows. Mutation
+control executed (helper call disabled → result row
+emitted, test fails). Suites: integration 8/8
+(`raw/T25/t25-winagg-*.log`). Residual: sub-step race after
+the finalize check, before ResultRow emission (no
+in-process interleaving point).

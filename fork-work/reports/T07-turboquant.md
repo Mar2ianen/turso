@@ -909,6 +909,14 @@ upstream lowers MSRV or the workspace toolchain pin bumps
 (owner decision). No code change (worktree experiments
 reverted; pins/lockfile untouched).
 
+**Owner decision recorded (2026-12-15): waiver stands.**
+Explicit owner choice: keep the MSRV-1.88 waiver
+permanently — workspace pin stays 1.88, `simd-lib` remains
+opt-in and ≥1.89-only, production default remains
+hand-written/`turso_vector_simd` on the pin. Revisit only
+if upstream lowers its MSRV or the owner independently
+bumps the workspace toolchain for other reasons.
+
 **Deferred manifest publish (`4023db5034`, 2026-12-14).**
 `on_transaction_committed` no longer panics on manifest IO
 failure. `TxPbqStore::publish` now borrows `PreparedCommit`

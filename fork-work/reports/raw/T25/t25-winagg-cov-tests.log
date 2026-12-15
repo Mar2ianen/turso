@@ -1,0 +1,104 @@
+warning: unexpected `cfg` condition name: `kani`
+   --> vector-simd/src/lib.rs:868:7
+    |
+868 | #[cfg(kani)]
+    |       ^^^^
+    |
+    = help: expected names are: `anodized_discard_specs`, `anodized_panic`, `anodized_print`, `antithesis`, `avx512_unstable`, `docsrs`, `feature`, `loom`, `nightly`, `shuttle`, and `test` and 31 more
+    = help: consider using a Cargo feature instead
+    = help: or consider adding in `Cargo.toml` the `check-cfg` lint config for the lint:
+             [lints.rust]
+             unexpected_cfgs = { level = "warn", check-cfg = ['cfg(kani)'] }
+    = help: or consider adding `println!("cargo::rustc-check-cfg=cfg(kani)");` to the top of the `build.rs`
+    = note: see <https://doc.rust-lang.org/nightly/rustc/check-cfg/cargo-specifics.html> for more information about checking conditional configuration
+    = note: requested on the command line with `-W unexpected-cfgs`
+
+warning: `turso_vector_simd` (lib) generated 1 warning
+   Compiling turso_core v0.9.0-pre.8 (/home/arch/turso-work/wt/t25-winagg/core)
+warning: method `try_read_at_arc` is never used
+   --> core/vector/blockwise_store.rs:734:8
+    |
+506 | impl Storage {
+    | ------------ method in this implementation
+...
+734 |     fn try_read_at_arc(&self, offset: u64, len: usize) -> StoreResult<Option<Arc<Buffer>>> {
+    |        ^^^^^^^^^^^^^^^
+    |
+    = note: `#[warn(dead_code)]` on by default
+
+warning: variant `Owned` is never constructed
+    --> core/vector/blockwise_store.rs:1152:5
+     |
+1150 | enum ScanStore<'a> {
+     |      --------- variant in this enum
+1151 |     Borrowed(&'a BlockwiseStore),
+1152 |     Owned(Arc<BlockwiseStore>),
+     |     ^^^^^
+
+warning: associated function `new_owned` is never used
+    --> core/vector/blockwise_store.rs:1231:19
+     |
+1221 | impl<'a> AsyncScan<'a> {
+     | ---------------------- associated function in this implementation
+...
+1231 |     pub(crate) fn new_owned(
+     |                   ^^^^^^^^^
+
+warning: function `fp8_dot_scalar` is never used
+    --> core/vector/turboquant.rs:1084:15
+     |
+1084 | pub(crate) fn fp8_dot_scalar(bytes: &[u8], qv: &[f32]) -> f32 {
+     |               ^^^^^^^^^^^^^^
+
+warning: function `fp8_dot_int_scalar` is never used
+    --> core/vector/turboquant.rs:1169:15
+     |
+1169 | pub(crate) fn fp8_dot_int_scalar(bytes: &[u8], qint: &[i8]) -> i32 {
+     |               ^^^^^^^^^^^^^^^^^^
+
+warning: function `fp8_dot_int` is never used
+    --> core/vector/turboquant.rs:1208:15
+     |
+1208 | pub(crate) fn fp8_dot_int(bytes: &[u8], qint: &[i8], _mode: DotMode) -> i32 {
+     |               ^^^^^^^^^^^
+
+warning: function `quantize_query_i8` is never used
+    --> core/vector/turboquant.rs:1245:15
+     |
+1245 | pub(crate) fn quantize_query_i8(qseg: &[f32]) -> ([i8; 128], f32) {
+     |               ^^^^^^^^^^^^^^^^^
+
+   Compiling turso_sqlite v0.9.0-pre.8 (/home/arch/turso-work/wt/t25-winagg/sqlite/frontend)
+   Compiling sql_generation v0.9.0-pre.8 (/home/arch/turso-work/wt/t25-winagg/sql_generation)
+   Compiling turso-dbhash v0.9.0-pre.8 (/home/arch/turso-work/wt/t25-winagg/tools/dbhash)
+warning: `turso_core` (lib) generated 7 warnings
+   Compiling turso_sdk_kit v0.9.0-pre.8 (/home/arch/turso-work/wt/t25-winagg/sdk-kit)
+   Compiling turso v0.9.0-pre.8 (/home/arch/turso-work/wt/t25-winagg/bindings/rust)
+   Compiling core_tester v0.9.0-pre.8 (/home/arch/turso-work/wt/t25-winagg/tests)
+warning: associated function `new_with_random_db_and_io` is never used
+  --> tests/integration/mvcc/test_db.rs:48:12
+   |
+24 | impl MvccTestDbNoConn {
+   | --------------------- associated function in this implementation
+...
+48 |     pub fn new_with_random_db_and_io(io: Arc<dyn IO>, opts: DatabaseOpts) -> Self {
+   |            ^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: `#[warn(dead_code)]` on by default
+
+warning: `core_tester` (test "integration_tests") generated 1 warning
+    Finished `release` profile [optimized + debuginfo] target(s) in 3m 15s
+     Running integration/mod.rs (/srv/storage/research/cargo-target/release/deps/integration_tests-47e8697ddb85ab9a)
+
+running 8 tests
+test index_method::test_cov_custom_aggregate_registry ... ok
+test index_method::test_cov_planner_guard_aggregates ... ok
+test index_method::test_cov_planner_guard_mid_execution_revocation ... ok
+test index_method::test_cov_planner_guard_toctou_revalidation ... ok
+test index_method::test_cov_planner_guard_window_agg_within_step ... ok
+test index_method::test_cov_planner_guard_within_step_revocation ... ok
+test index_method::test_cov_sql_guard_fetch_and_count ... ok
+test index_method::test_cov_table_scan_provider_refill ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 2583 filtered out; finished in 23.70s
+
