@@ -1,0 +1,6 @@
+generating rows...
+generated
+pg_relation_size: median=0.000s min=0.000s out=(1228800000, 1299587072)
+pgstattuple_approx: median=0.175s min=0.175s out=(1228800000, 1200000, 19800072)
+pgstattuple_exact: median=0.163s min=0.162s out=(1228800000, 1200000, 0, 19800072)
+relsize: ('1172 MB',)

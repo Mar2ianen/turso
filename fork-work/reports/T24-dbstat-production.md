@@ -389,19 +389,23 @@ No known correctness blockers in the supported contract.
 
 ## Allocations, DuckDB measurement, expanded gates (2026-12-15)
 
-- **Allocations**: no valgrind/heaptrack on this station
-  and Turso links mimalloc statically (LD_PRELOAD shim
-  sees only libc-facing calls; mimalloc stats expose no
-  per-alloc counts in this build). SQLite (C, shim-counted)
-  on the 1.04M-page file: full scan 3,109,090 mallocs /
-  262.9 MB requested; aggregate 1,037,007 / 187.9 MB.
-  Turso evidence: RSS flat between LIMIT-10 baseline
-  (26.9 MiB) and full scan (26.7 MiB) in isolated
-  invocations, `perf stat` minor-faults 906 total for a
-  full 1M-page scan, 3.67B instructions — construction
-  bound is ≤2 allocs/page (per-page mode) and ~0–1
-  (aggregate). Exact Turso alloc count: not measurable
-  with station tooling (documented, not claimed).
+- **Allocations**: SQLite (C, LD_PRELOAD shim) on the
+  1.04M-page file: full scan 3,109,090 mallocs / 262.9 MB
+  requested (≈3.0/page); aggregate 1,037,007 (≈1.0/page).
+  Turso measured with a temporary counting GlobalAlloc
+  wrapper around mimalloc (env-gated, reverted after
+  measurement; startup baseline ≈3,162 allocs subtracted):
+  full scan **7,255,768 allocs / 421 MB requested
+  (≈7.0/page)**, aggregate **6,219,752 (≈6.0/page)** —
+  the per-page pager read path (`io.block` +
+  `wait_for_completion`, fresh Page/Buffer/completion per
+  page) dominates, consistent with the perf review's
+  batching opportunity (group reads via
+  `read_page_into`+CompletionGroup would cut both latency
+  and allocations; parity today). RSS evidence remains:
+  full-scan maxrss 26.7 MiB vs LIMIT-10 baseline 26.9 MiB
+  (streaming, no materialization growth); perf stat
+  minor-faults 906 total for a full 1M-page scan.
 - **DuckDB 2.0.1 measured locally** (pip wheel, separate
   venv + file; columnar layout, string compression —
   semantics not comparable byte-wise): `pragma_database_size`
@@ -409,9 +413,18 @@ No known correctness blockers in the supported contract.
   reads (median 4.2 ms, 603 blocks reported for the
   150 MiB file) — no page decode. This confirms the
   comparison-table point: DuckDB diagnostics ≠ page-walk
-  statistics. PG/MySQL binaries remain unavailable on the
-  station (no sudo installs); their sections above stay
-  documentation-based.
+  statistics.
+- **PostgreSQL 17 measured locally** (embedded binaries from
+  zonkyio jar, `/srv` cluster, warm server-side):
+  1.2M-row table (1.23 GB heap, ~300k 8 KiB pages) —
+  `pg_relation_size` instant (catalog), `pgstattuple_approx`
+  median 0.175 s, `pgstattuple` exact median 0.163 s
+  (`raw/T24/pg-bench.log`). PG numbers are server-process
+  warm-cache figures with MVCC visibility semantics
+  (documented non-snapshot); layout/semantics differ from
+  Turso/SQLite file pages — comparison is semantic, not
+  byte/time-equivalent. MySQL: no binary available
+  (documentation-only above).
 - **Conformance subset expanded**: dbstat 3 + btree_dump
   15 + btree-backward-scan 2 + btree-tiny-cell-divider 3 +
   btree-interior-divider 2 + btree-large-page-overflow 1 +
@@ -436,8 +449,10 @@ cellptr:=4094/4095 on interior-index (pre-existing zero-pad
 OOB divergence, not a regression — documented) and embedded
 NUL in schema argv (**fixed** in `e233b0da78`: label
 truncated at NUL like SQLite's C string; verified both
-engines return full main rows). Branch state: 4 commits on
+engines return full main rows). Branch state: 7 commits on
 `upstream/main` 870f919318 (port ×2, contract, perf,
-review rounds 1–2 fixes, NUL edge), diff 5 files/+1266,
-pushed to fork only (`t24-dbstat-upstream`); upstream PR
+review rounds 1–2 fixes, NUL edge, freeblock/test commit,
+encryption test), diff 7 files (incl. permanent corruption
+integration tests + tests/Cargo cli_only), pushed to fork
+only (`t24-dbstat-upstream` @ `0f71db0bce`); upstream PR
 draft above awaits owner approval — none opened.
