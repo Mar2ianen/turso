@@ -640,10 +640,19 @@ opt-in, given criterion (1) measured not met: keep
 Revisit only with a locality-heavy workload or a far larger
 budget-to-working-set ratio demonstrating retained-page hits.
 
-## Upstream lag (checked 2026-12-13)
+## Upstream lag (checked 2026-12-15, rebased)
 
-integration vs upstream/main: **753 behind, 166 ahead**;
-merge-base `0a340583ea` (2026-12-05); upstream tip `f015625af0`
-(2026-12-12); integration tip `a2b8729d08` at last check. A rebase/sync slice is
-separate work; dbstat and the FTS-build residue fix are upstream
-candidates when the owner gives permission.
+integration vs upstream/main: **0 behind, 154 ahead**
+(rebased 2026-12-15 onto upstream/main `870f919318` from
+stale base `0a340583ea`; pre-rebase tip preserved on
+`preservation/integration-pre-upstream-rebase-20261215`;
+new tip `0ebf8669b1` incl. post-rebase compile fixups).
+Conflicts resolved semantically across hash_table,
+optimizer (dual-param merge), Connection::new adoption,
+BUILTINS registration, pager ownership. Verified:
+turso_core lib 2160 passed (1 pre-existing failure),
+cov/pbq/persist integration 15/15. Owner's RU-tokenizer PR
+already upstream — patch-equivalent fork commits were
+auto-skipped by the rebase. dbstat and the FTS-build
+residue fix remain upstream candidates when the owner
+gives permission.

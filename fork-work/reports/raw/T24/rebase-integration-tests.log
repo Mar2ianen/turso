@@ -1,0 +1,386 @@
+   Compiling serde_core v1.0.228
+   Compiling cfg-if v1.0.0
+   Compiling serde v1.0.228
+   Compiling stable_deref_trait v1.2.0
+   Compiling memchr v2.7.6
+   Compiling once_cell v1.21.3
+   Compiling libc v0.2.186
+   Compiling typenum v1.18.0
+   Compiling serde_derive v1.0.228
+   Compiling regex-syntax v0.8.5
+   Compiling zerofrom v0.1.6
+   Compiling itoa v1.0.15
+   Compiling pin-project-lite v0.2.16
+   Compiling yoke v0.8.2
+   Compiling num-traits v0.2.19
+   Compiling log v0.4.27
+   Compiling prettyplease v0.2.34
+   Compiling zstd-sys v2.2.0+zstd.1.6.0
+   Compiling generic-array v0.14.7
+   Compiling zerovec v0.11.6
+   Compiling getrandom v0.2.15
+   Compiling aho-corasick v1.1.3
+   Compiling getrandom v0.3.2
+   Compiling rand_core v0.6.4
+   Compiling powerfmt v0.2.0
+   Compiling writeable v0.6.3
+   Compiling crypto-common v0.1.6
+   Compiling bitflags v2.13.2
+   Compiling crossbeam-utils v0.8.21
+   Compiling num-conv v0.2.1
+   Compiling crunchy v0.2.3
+   Compiling byteorder v1.5.0
+   Compiling time-core v0.1.8
+   Compiling slab v0.4.9
+   Compiling tracing-core v0.1.33
+   Compiling futures-core v0.3.31
+   Compiling regex-automata v0.4.13
+   Compiling tinystr v0.8.3
+   Compiling futures-task v0.3.31
+   Compiling equivalent v1.0.2
+   Compiling ryu v1.0.20
+   Compiling zstd-safe v7.4.2
+   Compiling pin-utils v0.1.0
+   Compiling strsim v0.11.1
+   Compiling fnv v1.0.7
+   Compiling litemap v0.8.2
+   Compiling ident_case v1.0.1
+   Compiling icu_locale_core v2.2.0
+   Compiling futures-util v0.3.31
+   Compiling potential_utf v0.1.5
+   Compiling darling_core v0.20.11
+   Compiling zerocopy v0.8.26
+   Compiling zerotrie v0.2.4
+   Compiling deranged v0.5.8
+   Compiling ownedbytes v0.9.0
+   Compiling async-trait v0.1.89
+   Compiling smallvec v1.15.1
+   Compiling either v1.15.0
+   Compiling time v0.3.47
+   Compiling cpufeatures v0.2.17
+   Compiling foldhash v0.2.0
+   Compiling serde_json v1.0.140
+   Compiling utf8_iter v1.0.4
+   Compiling allocator-api2 v0.2.21
+   Compiling typeid v1.0.3
+   Compiling rustix v1.0.7
+   Compiling icu_collections v2.2.0
+   Compiling ppv-lite86 v0.2.21
+   Compiling tracing v0.1.41
+   Compiling icu_provider v2.2.0
+   Compiling darling_macro v0.20.11
+   Compiling bitpacking v0.9.3
+   Compiling crossbeam-epoch v0.9.18
+   Compiling inout v0.1.4
+   Compiling rand_core v0.9.3
+   Compiling linux-raw-sys v0.9.3
+   Compiling utf8-ranges v1.0.5
+   Compiling erased-serde v0.4.10
+   Compiling anstyle v1.0.10
+   Compiling scopeguard v1.2.0
+   Compiling subtle v2.6.1
+   Compiling rayon-core v1.12.1
+   Compiling lazy_static v1.5.0
+   Compiling universal-hash v0.5.1
+   Compiling sharded-slab v0.1.7
+   Compiling lock_api v0.4.13
+   Compiling tantivy-fst v0.5.0
+   Compiling rand_chacha v0.9.0
+   Compiling thiserror v2.0.16
+   Compiling tantivy-common v0.11.0
+   Compiling cipher v0.4.4
+   Compiling crossbeam-deque v0.8.6
+   Compiling darling v0.20.11
+   Compiling matchers v0.2.0
+   Compiling libm v0.2.11
+   Compiling parking_lot_core v0.9.11
+   Compiling itertools v0.14.0
+   Compiling tracing-log v0.2.0
+   Compiling num-integer v0.1.46
+   Compiling thread_local v1.1.8
+   Compiling unicode-width v0.1.14
+   Compiling murmurhash32 v0.3.1
+   Compiling nu-ansi-term v0.50.1
+   Compiling utf8parse v0.2.2
+   Compiling minimal-lexical v0.2.1
+   Compiling typetag v0.2.21
+   Compiling opaque-debug v0.3.1
+   Compiling nom v7.1.3
+   Compiling anstyle-parse v0.2.6
+   Compiling polyval v0.6.2
+   Compiling tracing-subscriber v0.3.20
+   Compiling clang-sys v1.8.1
+   Compiling miette v7.6.0
+   Compiling tantivy-stacker v0.7.0
+   Compiling bytemuck v1.23.1
+   Compiling zstd v0.13.6
+   Compiling num-bigint v0.4.6
+   Compiling strum v0.26.3
+   Compiling parking_lot v0.12.4
+   Compiling bon-macros v3.8.2
+   Compiling rand v0.9.4
+   Compiling icu_normalizer_data v2.2.0
+   Compiling icu_locale_data v2.2.0
+   Compiling regex v1.12.2
+   Compiling hashbrown v0.16.1
+   Compiling crossbeam-channel v0.5.15
+   Compiling anodized-core v0.5.1
+   Compiling ordered-float v5.3.0
+   Compiling aegis v0.9.8
+   Compiling typetag-impl v0.2.21
+   Compiling inventory v0.3.24
+   Compiling sha1_smol v1.0.1
+   Compiling colorchoice v1.0.3
+   Compiling utf16_iter v1.0.5
+   Compiling fastrand v2.3.0
+   Compiling rustix v0.38.44
+   Compiling is_terminal_polyfill v1.70.1
+   Compiling write16 v1.0.0
+   Compiling iana-time-zone v0.1.62
+   Compiling io-uring v0.7.6
+   Compiling linux-raw-sys v0.4.15
+   Compiling anstyle-query v1.1.2
+   Compiling fastdivide v0.4.2
+   Compiling downcast-rs v2.0.2
+   Compiling anstream v0.6.18
+   Compiling chrono v0.4.42
+   Compiling icu_normalizer v2.2.0
+   Compiling tempfile v3.20.0
+   Compiling turso_core v0.9.0-pre.10 (/home/arch/turso-work/wt/integration-rebase/core)
+   Compiling anodized-macros v0.5.1
+   Compiling uuid v1.17.0
+   Compiling tantivy-query-grammar v0.26.0
+   Compiling tantivy-bitpacker v0.10.0
+   Compiling lru v0.16.4
+   Compiling tantivy-sstable v0.7.0
+   Compiling bon v3.8.2
+   Compiling anodized-logic v0.5.1
+   Compiling icu_locale v2.2.0
+   Compiling fs4 v0.13.1
+   Compiling rayon v1.10.0
+   Compiling turso_ast v0.9.0-pre.10 (/home/arch/turso-work/wt/integration-rebase/ast)
+   Compiling tantivy-columnar v0.7.0
+   Compiling ghash v0.5.1
+   Compiling memoffset v0.9.1
+   Compiling getrandom v0.4.2
+   Compiling icu_collator_data v2.2.0
+   Compiling aes v0.8.4
+   Compiling ctr v0.9.2
+   Compiling icu_properties v2.2.0
+   Compiling tantivy-tokenizer-api v0.7.0
+   Compiling rust-stemmers v1.2.0
+   Compiling sketches-ddsketch v0.4.0
+   Compiling aead v0.5.2
+   Compiling memmap2 v0.9.5
+   Compiling measure_time v0.9.0
+   Compiling crc32fast v1.4.2
+   Compiling rapidhash v4.1.1
+   Compiling datasketches v0.2.0
+   Compiling siphasher v1.0.1
+   Compiling base64 v0.22.1
+   Compiling census v0.4.2
+   Compiling oneshot v0.1.13
+   Compiling lz4_flex v0.13.0
+   Compiling rustc-hash v2.1.1
+   Compiling levenshtein_automata v0.2.1
+   Compiling softaes v0.1.3
+   Compiling htmlescape v0.3.1
+   Compiling arc-swap v1.7.1
+   Compiling fallible-iterator v0.3.0
+   Compiling tantivy v0.26.2
+   Compiling fastbloom v0.14.1
+   Compiling libloading v0.8.6
+   Compiling aristo v0.4.1
+   Compiling aes-gcm v0.10.3
+   Compiling icu_collator v2.2.0
+   Compiling polling v3.7.4
+   Compiling turso_ext v0.9.0-pre.10 (/home/arch/turso-work/wt/integration-rebase/extensions/core)
+   Compiling intrusive-collections v0.9.7
+   Compiling anodized v0.5.1
+   Compiling branches v0.4.3
+   Compiling crc32c v0.6.8
+   Compiling simsimd v6.5.3
+   Compiling uncased v0.9.10
+   Compiling twox-hash v2.1.1
+   Compiling pack1 v1.0.0
+   Compiling roaring v0.11.2
+   Compiling allocator-api2 v0.4.0
+   Compiling cfg_block v0.1.1
+   Compiling turso_vector_simd v0.9.0-pre.10 (/home/arch/turso-work/wt/integration-rebase/vector-simd)
+warning: unexpected `cfg` condition name: `kani`
+   --> vector-simd/src/lib.rs:868:7
+    |
+868 | #[cfg(kani)]
+    |       ^^^^
+    |
+    = help: expected names are: `anodized_discard_specs`, `anodized_panic`, `anodized_print`, `antithesis`, `avx512_unstable`, `docsrs`, `feature`, `loom`, `nightly`, `shuttle`, and `test` and 31 more
+    = help: consider using a Cargo feature instead
+    = help: or consider adding in `Cargo.toml` the `check-cfg` lint config for the lint:
+             [lints.rust]
+             unexpected_cfgs = { level = "warn", check-cfg = ['cfg(kani)'] }
+    = help: or consider adding `println!("cargo::rustc-check-cfg=cfg(kani)");` to the top of the `build.rs`
+    = note: see <https://doc.rust-lang.org/nightly/rustc/check-cfg/cargo-specifics.html> for more information about checking conditional configuration
+    = note: requested on the command line with `-W unexpected-cfgs`
+
+warning: `turso_vector_simd` (lib) generated 1 warning
+   Compiling simdutf8 v0.1.5
+   Compiling home v0.5.11
+   Compiling hex v0.4.3
+   Compiling bindgen v0.69.5
+   Compiling bumpalo v3.17.0
+   Compiling which v4.4.2
+   Compiling cexpr v0.6.0
+   Compiling itertools v0.10.5
+   Compiling lazycell v1.3.0
+   Compiling thiserror v1.0.69
+   Compiling rustc-hash v1.1.0
+   Compiling turso_parser v0.9.0-pre.10 (/home/arch/turso-work/wt/integration-rebase/sqlite/parser)
+   Compiling env_filter v0.1.3
+   Compiling libmimalloc-sys v0.1.43
+   Compiling thiserror-impl v1.0.69
+   Compiling ref-cast v1.0.24
+   Compiling env_logger v0.11.7
+   Compiling block-buffer v0.10.4
+   Compiling castaway v0.2.4
+   Compiling serde_derive_internals v0.29.1
+   Compiling ref-cast-impl v1.0.24
+   Compiling predicates-core v1.0.9
+   Compiling static_assertions v1.1.0
+   Compiling anyhow v1.0.98
+   Compiling turso_sdk_kit v0.9.0-pre.10 (/home/arch/turso-work/wt/integration-rebase/sdk-kit)
+   Compiling doc-comment v0.3.3
+   Compiling clap_lex v0.7.4
+   Compiling clap_builder v4.5.47
+   Compiling schemars_derive v1.0.4
+   Compiling compact_str v0.8.1
+   Compiling digest v0.10.7
+   Compiling tracing-appender v0.2.3
+   Compiling indexmap v2.11.1
+   Compiling clap_derive v4.5.47
+   Compiling garde_derive v0.22.0
+   Compiling turso_sdk_kit_macros v0.9.0-pre.10 (/home/arch/turso-work/wt/integration-rebase/sdk-kit-macros)
+   Compiling assert_cmd v2.0.16
+   Compiling termtree v0.5.1
+   Compiling difflib v0.4.0
+   Compiling dtor-proc-macro v0.0.6
+   Compiling dyn-clone v1.0.19
+   Compiling dtor v0.1.0
+   Compiling schemars v1.0.4
+   Compiling garde v0.22.0
+   Compiling predicates v3.1.3
+   Compiling predicates-tree v1.0.12
+   Compiling sha1 v0.10.6
+   Compiling clap v4.5.47
+   Compiling anarchist-readable-name-generator-lib v0.2.0
+   Compiling bstr v1.11.3
+   Compiling mio v1.0.3
+   Compiling wait-timeout v0.2.1
+   Compiling socket2 v0.6.0
+   Compiling signal-hook-registry v1.4.2
+   Compiling tokio-macros v2.5.0
+   Compiling sdd v3.0.10
+   Compiling ctor-proc-macro v0.0.6
+   Compiling unicode-segmentation v1.12.0
+   Compiling mimalloc v0.1.47
+   Compiling bytes v1.11.1
+   Compiling rusqlite v0.37.0
+   Compiling scc v2.4.0
+   Compiling ctor v0.5.0
+   Compiling sdiff v0.1.1
+   Compiling hashbrown v0.17.1
+   Compiling similar v2.7.0
+   Compiling tokio v1.47.0
+   Compiling futures-executor v0.3.31
+   Compiling fslock v0.2.1
+   Compiling console v0.15.11
+   Compiling float-cmp v0.10.0
+   Compiling serial_test_derive v3.3.1
+   Compiling test-log v0.2.17
+   Compiling similar-asserts v1.7.0
+   Compiling asserting v0.16.0
+   Compiling serial_test v3.3.1
+warning: method `try_read_at_arc` is never used
+   --> core/vector/blockwise_store.rs:734:8
+    |
+506 | impl Storage {
+    | ------------ method in this implementation
+...
+734 |     fn try_read_at_arc(&self, offset: u64, len: usize) -> StoreResult<Option<Arc<Buffer>>> {
+    |        ^^^^^^^^^^^^^^^
+    |
+    = note: `#[warn(dead_code)]` on by default
+
+warning: function `fp8_dot_scalar` is never used
+    --> core/vector/turboquant.rs:1084:15
+     |
+1084 | pub(crate) fn fp8_dot_scalar(bytes: &[u8], qv: &[f32]) -> f32 {
+     |               ^^^^^^^^^^^^^^
+
+warning: function `fp8_dot_int_scalar` is never used
+    --> core/vector/turboquant.rs:1169:15
+     |
+1169 | pub(crate) fn fp8_dot_int_scalar(bytes: &[u8], qint: &[i8]) -> i32 {
+     |               ^^^^^^^^^^^^^^^^^^
+
+warning: function `fp8_dot_int` is never used
+    --> core/vector/turboquant.rs:1208:15
+     |
+1208 | pub(crate) fn fp8_dot_int(bytes: &[u8], qint: &[i8], _mode: DotMode) -> i32 {
+     |               ^^^^^^^^^^^
+
+warning: function `quantize_query_i8` is never used
+    --> core/vector/turboquant.rs:1245:15
+     |
+1245 | pub(crate) fn quantize_query_i8(qseg: &[f32]) -> ([i8; 128], f32) {
+     |               ^^^^^^^^^^^^^^^^^
+
+   Compiling turso_sqlite v0.9.0-pre.10 (/home/arch/turso-work/wt/integration-rebase/sqlite/frontend)
+   Compiling sql_generation v0.9.0-pre.10 (/home/arch/turso-work/wt/integration-rebase/sql_generation)
+   Compiling turso-dbhash v0.9.0-pre.10 (/home/arch/turso-work/wt/integration-rebase/tools/dbhash)
+warning: `turso_core` (lib) generated 5 warnings
+   Compiling turso v0.9.0-pre.10 (/home/arch/turso-work/wt/integration-rebase/bindings/rust)
+   Compiling core_tester v0.9.0-pre.10 (/home/arch/turso-work/wt/integration-rebase/tests)
+warning: unused variable: `tmp_db`
+    --> tests/integration/index_method/mod.rs:9315:46
+     |
+9315 | fn test_persistent_mirror_writes_and_resyncs(tmp_db: TempDatabase) {
+     |                                              ^^^^^^ help: if this is intentional, prefix it with an underscore: `_tmp_db`
+     |
+     = note: `#[warn(unused_variables)]` on by default
+
+warning: associated function `new_with_random_db_and_io` is never used
+  --> tests/integration/mvcc/test_db.rs:48:12
+   |
+24 | impl MvccTestDbNoConn {
+   | --------------------- associated function in this implementation
+...
+48 |     pub fn new_with_random_db_and_io(io: Arc<dyn IO>, opts: DatabaseOpts) -> Self {
+   |            ^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: `#[warn(dead_code)]` on by default
+
+warning: `core_tester` (test "integration_tests") generated 2 warnings
+    Finished `release` profile [optimized + debuginfo] target(s) in 4m 08s
+     Running integration/mod.rs (/srv/storage/research/cargo-target/release/deps/integration_tests-bf1f5e76b5354c63)
+
+running 15 tests
+test index_method::test_cov_custom_aggregate_registry ... ok
+test index_method::test_cov_planner_guard_aggregates ... ok
+test index_method::test_cov_planner_guard_mid_execution_revocation ... ok
+test index_method::test_cov_planner_guard_resultrow_revocation ... ok
+test index_method::test_cov_planner_guard_toctou_revalidation ... ok
+test index_method::test_cov_planner_guard_window_agg_within_step ... ok
+test index_method::test_cov_planner_guard_within_step_revocation ... ok
+test index_method::test_cov_sql_guard_fetch_and_count ... ok
+test index_method::test_cov_table_scan_provider_refill ... ok
+test index_method::test_pbq_vector_matches_scan ... ok
+test index_method::test_pbq_vector_persists_across_reopen ... ok
+test index_method::test_pbq_vector_publish_failure_defers_and_retries ... 2026-12-15T16:00:21.030832Z ERROR turso_core::index_method::pbq_vector: pbq_vector: deferred manifest publish failed (will retry on next write): pbq tx io: Is a directory (os error 21)
+2026-12-15T16:00:21.131232Z ERROR turso_core::index_method::pbq_vector: pbq_vector: deferred manifest publish failed (will retry on next write): pbq tx io: Is a directory (os error 21)
+ok
+test index_method::test_pbq_vector_tx_and_savepoint_rollback ... ok
+test index_method::test_pbq_vector_update_delete ... ok
+test index_method::test_persistent_mirror_writes_and_resyncs ... ok
+
+test result: ok. 15 passed; 0 failed; 0 ignored; 0 measured; 2660 filtered out; finished in 105.27s
+
