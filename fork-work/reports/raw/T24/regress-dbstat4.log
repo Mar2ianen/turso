@@ -1,0 +1,19 @@
+[N1] MATCH SELECT count(*) FROM dbstat WHERE name='t399'
+[N1] MATCH SELECT count(*) FROM dbstat
+[N1] MATCH SELECT name,pageno FROM dbstat('main',1) WHERE name='t399'
+[ARGV] MATCH SELECT count(*) FROM dbstat('main',1) WHERE aggregate=1
+[ARGV] MATCH SELECT count(*) FROM dbstat WHERE aggregate=2
+[ARGV] MATCH SELECT count(*) FROM dbstat WHERE aggregate=0
+[ARGV] MATCH SELECT count(*) FROM dbstat WHERE aggregate='true'
+[ARGV] MATCH SELECT count(*) FROM dbstat WHERE aggregate='01'
+[ARGV] MATCH SELECT count(*) FROM dbstat WHERE aggregate='1abc'
+[ARGV] MATCH SELECT count(*) FROM dbstat(NULL)
+[ARGV] MATCH SELECT count(*) FROM dbstat(123)
+[ARGV] MATCH SELECT count(*) FROM dbstat WHERE name=123
+[ARGV] MATCH SELECT count(*) FROM dbstat WHERE name=NULL
+[ARGV] MATCH SELECT schema FROM dbstat('MAIN') LIMIT 1
+[ARGV] MATCH SELECT count(*) FROM dbstat WHERE schema='MAIN'
+[N17] MATCH SELECT count(*) FROM dbstat
+  [stderr-note turso] 2026-12-15T17:58:07.670715Z ERROR ThreadId(01) turso_core::storage::sqlite3_ondisk: 582: short read on page 2: expected 
+[N7] MATCH SELECT count(*) FROM dbstat WHERE name='t'
+REGRESS: PASS
