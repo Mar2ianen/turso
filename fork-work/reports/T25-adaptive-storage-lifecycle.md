@@ -380,3 +380,21 @@ emitted, test fails). Suites: integration 8/8
 (`raw/T25/t25-winagg-*.log`). Residual: sub-step race after
 the finalize check, before ResultRow emission (no
 in-process interleaving point).
+
+## ResultRow emission revalidation (`0b4a19e066`, 2026-12-14)
+
+Closes that residual: scalar `cov_*` calls in the
+result-row expression can revoke coverage after AggFinal
+passed but before the row is emitted, within the same
+step. `op_result_row` now runs the same generation-gated
+finalize revalidation (shared helper) before emitting;
+incomplete coverage errors instead of returning the row.
+Test `test_cov_planner_guard_resultrow_revocation` revokes
+post-finalize via `cov_reset()+cov_bind_table(...)` in the
+select expression. Mutation control executed and precise:
+disabling only the ResultRow call (AggFinal check retained)
+fails with a row emitted. Suites: integration 9/9, unit
+11/11 (`raw/T25/t25-resultrow-*.log`). No in-process race
+remains: after ResultRow the row has left the engine.
+Guard chain is now compile → execution-start → per-step →
+AggFinal/window-finalize → ResultRow.
