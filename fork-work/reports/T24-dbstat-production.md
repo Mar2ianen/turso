@@ -387,6 +387,41 @@ for internal vtabs), N19 Partial (CREATE VIRTUAL TABLE
 framework limitation), FTS5 module registration (engine).
 No known correctness blockers in the supported contract.
 
+## Allocations, DuckDB measurement, expanded gates (2026-12-15)
+
+- **Allocations**: no valgrind/heaptrack on this station
+  and Turso links mimalloc statically (LD_PRELOAD shim
+  sees only libc-facing calls; mimalloc stats expose no
+  per-alloc counts in this build). SQLite (C, shim-counted)
+  on the 1.04M-page file: full scan 3,109,090 mallocs /
+  262.9 MB requested; aggregate 1,037,007 / 187.9 MB.
+  Turso evidence: RSS flat between LIMIT-10 baseline
+  (26.9 MiB) and full scan (26.7 MiB) in isolated
+  invocations, `perf stat` minor-faults 906 total for a
+  full 1M-page scan, 3.67B instructions — construction
+  bound is ≤2 allocs/page (per-page mode) and ~0–1
+  (aggregate). Exact Turso alloc count: not measurable
+  with station tooling (documented, not claimed).
+- **DuckDB 2.0.1 measured locally** (pip wheel, separate
+  venv + file; columnar layout, string compression —
+  semantics not comparable byte-wise): `pragma_database_size`
+  and `pragma_storage_info('msgs')` are catalog-metadata
+  reads (median 4.2 ms, 603 blocks reported for the
+  150 MiB file) — no page decode. This confirms the
+  comparison-table point: DuckDB diagnostics ≠ page-walk
+  statistics. PG/MySQL binaries remain unavailable on the
+  station (no sudo installs); their sections above stay
+  documentation-based.
+- **Conformance subset expanded**: dbstat 3 + btree_dump
+  15 + btree-backward-scan 2 + btree-tiny-cell-divider 3 +
+  btree-interior-divider 2 + btree-large-page-overflow 1 +
+  page1 2 + vacuum 7 + vacuum_into 13 + autoincr 49 =
+  **97/97 PASS** (cli backend).
+- **Simulator**: seeded runs 424242, 1, 777, 31337 (short)
+  and 987654 (-t 600 -n 200) — all PASS with integrity
+  check. Full loop (hours) not run; dbstat touches no
+  simulator paths.
+
 ## Round-3 verification (`e233b0da78`, 2026-12-15)
 
 Independent re-review (round 3) verdict: **all required
