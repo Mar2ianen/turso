@@ -7870,7 +7870,7 @@ dependencies = [
 
 [[package]]
 name = "turso_vector_simd"
-version = "0.9.0-pre.8"
+version = "0.9.0-pre.10"
 
 [[package]]
 name = "turso_whopper"

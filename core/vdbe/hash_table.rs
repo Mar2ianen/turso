@@ -1627,6 +1627,8 @@ impl HashTable {
             }
         }
         Ok(())
+    }
+
     /// Find the mutable entry for a GROUP BY key during hash aggregation.
     /// In spilled mode only the resident partition buffer is searched:
     /// updates cannot touch entries already written to disk, so a key

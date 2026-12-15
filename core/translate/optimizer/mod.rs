@@ -3010,17 +3010,13 @@ fn find_table_access_plan(
     };
     let maybe_order_target = match simple_aggregate_target {
         Some(target) => Some(target),
-<<<<<<< HEAD
         None => compute_order_target(
             order_by,
             group_by.as_deref_mut(),
             table_references,
             resolver,
-        )?,
-=======
-        None => compute_order_target(order_by, group_by.as_mut(), table_references, resolver)?
-            .or(distinct_order_target),
->>>>>>> ec0b2ec4 (core/optimizer: prefer covering index order for DISTINCT)
+        )?
+        .or(distinct_order_target),
     };
 
     add_implied_column_equalities(where_clause, table_references, resolver)?;

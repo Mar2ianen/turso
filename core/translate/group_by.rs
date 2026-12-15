@@ -1268,7 +1268,7 @@ pub fn group_by_emit_hash_agg_phase<'a>(
     let group_by = plan.group_by.as_ref().expect("group by not found");
     let GroupByMetadata { row_source, .. } = t_ctx
         .meta_group_by
-        .as_ref()
+        .as_deref()
         .expect("group by metadata not found");
     let GroupByRowSource::HashAgg(data) = row_source else {
         unreachable!("hash aggregation row source not set");

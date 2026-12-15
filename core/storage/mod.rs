@@ -17,12 +17,12 @@ pub use btree::CursorTrait;
 pub use btree::{BTreeWriteYieldPoint, BTREE_WRITE_YIELD_FAMILY};
 pub(crate) mod buffer_pool;
 pub(crate) mod checksum;
-pub(crate) mod cursor_registry;
 #[cfg(feature = "compressed-page-cache")]
 pub(crate) mod compressed_tier;
 #[cfg(feature = "coverage-map")]
 #[allow(dead_code)] // prototype: SQL wiring is a later slice
 pub mod coverage_map;
+pub(crate) mod cursor_registry;
 pub mod database;
 pub(crate) mod encryption;
 pub(crate) mod journal_mode;

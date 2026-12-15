@@ -584,6 +584,11 @@ fn test_drop_column_names_the_view_of_sqlite_after_reopen() {
                 .to_ascii_lowercase()
                 .contains(&format!("view {view}:")),
             "{setup}: turso: {error}, sqlite: {sqlite_error}"
+        );
+        conn.close().unwrap();
+    }
+}
+
 #[test]
 fn test_const_folded_unique_expression_index_upsert_after_reopen() {
     // Bind-time folding must be symmetric for stored schema expressions:

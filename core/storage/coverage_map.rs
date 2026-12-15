@@ -1920,6 +1920,12 @@ fn subqueries_in_exprs(
                 walk(base, out);
                 walk(index, out);
             }
+            Expr::TypedConst { .. } => {}
+            Expr::TypedCall { args, .. } => {
+                for a in args {
+                    walk(a, out);
+                }
+            }
         }
     }
     let mut out = Vec::new();
@@ -2003,6 +2009,8 @@ fn expr_has_agg(e: &crate::ast::Expr, custom: &BTreeSet<String>) -> bool {
         Expr::Subscript { base, index } => {
             expr_has_agg(base, custom) || expr_has_agg(index, custom)
         }
+        Expr::TypedCall { args, .. } => args.iter().any(|a| expr_has_agg(a, custom)),
+        Expr::TypedConst { .. } => false,
         _ => false,
     }
 }
